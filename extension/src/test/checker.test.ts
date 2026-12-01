@@ -40,7 +40,7 @@ function harness(extra: Partial<CheckerDeps> = {}, echoWindow = true) {
                     pending.push(response => {
                         const check = (response as { checkProse?: object }).checkProse;
                         const window = request.checkProse.window;
-                        resolve(echoWindow && check && window ? { ...response as object, checkProse: { ...check, window } } : response);
+                        resolve(echoWindow && check && window ? { ...(response as object), checkProse: { ...check, window } } : response);
                     });
                 }),
             },

@@ -15,7 +15,7 @@ export interface ServerIdentity {
 
 export function identityOf(wire: languagecheck.ServerIdentity.$Properties | null | undefined): ServerIdentity | undefined {
     if (!wire) return undefined;
-    return { pid: Number(wire.pid ?? 0), version: wire.version ?? '', executable: wire.executable ?? '' };
+    return { pid: wire.pid ?? 0, version: wire.version ?? '', executable: wire.executable ?? '' };
 }
 
 /** A server as one line: enough to find the process, or the file it runs from. */

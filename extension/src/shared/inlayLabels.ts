@@ -63,7 +63,7 @@ export function formatSuggestionLabel(
     if (suggestion === undefined) return null;
 
     // Harper "Insert ..." pattern (e.g. Insert "comma").
-    const insertMatch = suggestion.match(/^Insert "(.+)"$/);
+    const insertMatch = /^Insert "(.+)"$/.exec(suggestion);
     if (insertMatch) {
         const inserted = insertMatch[1]!;
         const shown = inserted.trim() === '' ? visualizeWhitespace(inserted) : inserted;
@@ -113,7 +113,7 @@ function capitalize(s: string): string {
 export function speedFixSuggestionLabel(originalText: string, suggestion: string): string {
     if (suggestion === '') return 'Remove text';
 
-    const insertMatch = suggestion.match(/^Insert "(.+)"$/);
+    const insertMatch = /^Insert "(.+)"$/.exec(suggestion);
     if (insertMatch) {
         const inserted = insertMatch[1]!;
         const shown = inserted.trim() === '' ? visualizeWhitespace(inserted) : inserted;

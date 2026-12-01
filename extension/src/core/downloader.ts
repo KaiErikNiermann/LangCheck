@@ -102,10 +102,10 @@ export async function downloadBinary(
     await downloadFile(
         archiveAsset.browser_download_url,
         archivePath,
-        (pct) => {
-            progress.report({ message: `(2/3) Downloading… ${pct}%` });
-        },
         {
+            onProgress: (pct) => {
+                progress.report({ message: `(2/3) Downloading… ${pct}%` });
+            },
             onRetry: (n, reason) => {
                 // Said out loud. A retry that looks like a stall is the same
                 // to the user as a stall.
@@ -191,7 +191,7 @@ async function expectedChecksum(
 ): Promise<string | undefined> {
     const localPath = path.join(binDir, CHECKSUMS_ASSET);
     try {
-        await downloadFile(url, localPath, undefined, { attempts: 2 });
+        await downloadFile(url, localPath, { attempts: 2 });
         const listing = fs.readFileSync(localPath, 'utf8');
         fs.unlinkSync(localPath);
         // `sha256sum` format: the digest, whitespace, then the file name.
@@ -273,6 +273,8 @@ export interface DownloadOptions {
     attempts?: number;
     timeoutMs?: number;
     get?: HttpGet;
+    /** Called with the percentage downloaded so far. */
+    onProgress?: (pct: number) => void;
     /** Called between attempts, so a caller can say what is happening. */
     onRetry?: (attempt: number, reason: string) => void;
 }
@@ -341,12 +343,12 @@ function pipeResponse(res: http.IncomingMessage, file: fs.WriteStream, hooks: Pi
 export function downloadFile(
     url: string,
     destPath: string,
-    onProgress?: (pct: number) => void,
     options: DownloadOptions = {},
 ): Promise<void> {
     const attempts = options.attempts ?? DOWNLOAD_ATTEMPTS;
     const timeoutMs = options.timeoutMs ?? STALL_TIMEOUT_MS;
     const get = options.get ?? https.get;
+    const onProgress = options.onProgress;
 
     const attempt = (): Promise<void> => new Promise((resolve, reject) => {
         const file = fs.createWriteStream(destPath);
