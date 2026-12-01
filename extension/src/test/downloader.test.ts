@@ -147,7 +147,7 @@ describe('downloadFile', () => {
 
     it('writes the file when the whole body arrives', async () => {
         const dest = path.join(dir, 'archive');
-        await downloadFile('https://example.org/a', dest, undefined, {
+        await downloadFile('https://example.org/a', dest, {
             get: fakeGet({ contentLength: 6, chunks: ['abc', 'def'] }),
             attempts: 1,
         });
@@ -159,7 +159,7 @@ describe('downloadFile', () => {
         // archive that the old code resolved as a successful download.
         const dest = path.join(dir, 'archive');
         await expect(
-            downloadFile('https://example.org/a', dest, undefined, {
+            downloadFile('https://example.org/a', dest, {
                 get: fakeGet({ contentLength: 10, chunks: ['abc'] }),
                 attempts: 1,
             }),
@@ -172,7 +172,7 @@ describe('downloadFile', () => {
         // run it.
         const dest = path.join(dir, 'archive');
         await expect(
-            downloadFile('https://example.org/a', dest, undefined, {
+            downloadFile('https://example.org/a', dest, {
                 get: fakeGet({ contentLength: 10, chunks: ['abc'] }),
                 attempts: 1,
             }),
@@ -183,7 +183,7 @@ describe('downloadFile', () => {
     it('rejects a connection dropped mid-stream', async () => {
         const dest = path.join(dir, 'archive');
         await expect(
-            downloadFile('https://example.org/a', dest, undefined, {
+            downloadFile('https://example.org/a', dest, {
                 get: fakeGet({ contentLength: 99, chunks: ['abc'], after: 'abort' }),
                 attempts: 1,
             }),
@@ -193,7 +193,7 @@ describe('downloadFile', () => {
     it('rejects a server that stops sending', async () => {
         const dest = path.join(dir, 'archive');
         await expect(
-            downloadFile('https://example.org/a', dest, undefined, {
+            downloadFile('https://example.org/a', dest, {
                 get: fakeGet({ contentLength: 99, chunks: ['abc'], after: 'silence' }),
                 attempts: 1,
                 timeoutMs: 30,
@@ -204,7 +204,7 @@ describe('downloadFile', () => {
     it('rejects an error status instead of saving the error page', async () => {
         const dest = path.join(dir, 'archive');
         await expect(
-            downloadFile('https://example.org/a', dest, undefined, {
+            downloadFile('https://example.org/a', dest, {
                 get: fakeGet({ statusCode: 404, chunks: ['not found'] }),
                 attempts: 1,
             }),
@@ -224,7 +224,7 @@ describe('downloadFile', () => {
         }) as unknown as HttpGet;
 
         const retries: string[] = [];
-        await downloadFile('https://example.org/a', dest, undefined, {
+        await downloadFile('https://example.org/a', dest, {
             get: flaky,
             attempts: 3,
             onRetry: (_n, reason) => retries.push(reason),
@@ -237,7 +237,7 @@ describe('downloadFile', () => {
     it('gives up after the last attempt and says how many it made', async () => {
         const dest = path.join(dir, 'archive');
         await expect(
-            downloadFile('https://example.org/a', dest, undefined, {
+            downloadFile('https://example.org/a', dest, {
                 get: fakeGet({ contentLength: 10, chunks: ['abc'] }),
                 attempts: 2,
             }),

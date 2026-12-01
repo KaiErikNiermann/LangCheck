@@ -16,7 +16,7 @@ export const DEFAULT_DEBOUNCE_MS = 500;
 
 /** Read `performance.debounce_ms` out of a YAML config, if it sets one. */
 export function parseDebounceMs(content: string): number {
-    const match = content.match(/^[ \t]*debounce_ms:\s*(\d+)\s*$/m);
+    const match = /^[ \t]*debounce_ms:\s*(\d+)\s*$/m.exec(content);
     if (!match?.[1]) return DEFAULT_DEBOUNCE_MS;
     const parsed = Number.parseInt(match[1], 10);
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_DEBOUNCE_MS;
@@ -38,7 +38,7 @@ export function parseYamlList(content: string, key: string): Set<string> {
     const match = content.match(re);
     if (!match?.[1]) return items;
     for (const line of match[1].split('\n')) {
-        const item = line.match(/^\s+-\s+(\S+)/);
+        const item = /^\s+-\s+(\S+)/.exec(line);
         if (item?.[1]) items.add(unquote(item[1]));
     }
     return items;

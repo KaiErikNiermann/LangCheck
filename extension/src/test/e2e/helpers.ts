@@ -42,7 +42,7 @@ export async function eventually<T>(
         // Read as `unknown`: `T` may itself be null or false, which is what the
         // caller's callback signals "not yet" with.
         const seen: unknown = last;
-        if (seen !== undefined && seen !== null && seen !== false) return last as T;
+        if (![undefined, null, false].includes(seen as undefined | null | false)) return last as T;
         if (Date.now() > deadline) {
             throw new Error(`timed out after ${timeoutMs}ms waiting for ${what}`);
         }
