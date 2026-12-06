@@ -58,7 +58,10 @@ spellcheck_wordlists.json
 .vale/styles/
 .languagecheck/
 
-# Local working state: the session log and scratch space (worktrees, repro
-# crates, captured logs). Never part of the repository.
+# Local working state: the session log, scratch space (worktrees, repro
+# crates, captured logs), the Backlog.md planning board and agent notes.
+# Never part of the repository.
 LOG.md
+/backlog/
+CLAUDE.md
 .scratch/
