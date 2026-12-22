@@ -248,12 +248,14 @@ export function oddCharacters(seed: number, bytes: number): string {
     // around it displays, which is the whole of the Trojan Source trick. No
     // NUL: VS Code will not open a file holding one ("seems to be binary"),
     // and the core's own fuzz covers it.
+    /* eslint-disable unicorn/no-magic-escape-sequences -- the escapes are the test data */
     const oddities = [
         '\u0007', '\u200b', '\u200d', '\u202e', 'e\u0301\u0302\u0303',
         '\u{1f469}\u200d\u{1f469}\u200d\u{1f467}\u200d\u{1f466}', '\u{1f3f3}\ufe0f\u200d\u{1f308}',
         '\u0645\u0631\u062d\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645', '\u05e9\u05dc\u05d5\u05dd',
         '\t\t', '\ufeff', '\u{1d518}\u{1d52b}\u{1d526}\u{1d520}\u{1d52c}\u{1d521}\u{1d522}',
     ];
+    /* eslint-enable unicorn/no-magic-escape-sequences */
     const parts: string[] = [`# Odd ${seed}`];
     let size = 0;
     while (size < bytes) {

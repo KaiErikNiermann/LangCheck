@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
 import { byteToCharConverter, charToByteConverter, coreByte, type CharOffset } from '../checking/offsets';
@@ -15,6 +15,7 @@ function decodePrefix(text: string, offset: number | undefined): number {
 /** Text built from every UTF-8 width, plus lone surrogates, which JS strings allow. */
 const text = fc.array(
     fc.oneof(
+        // eslint-disable-next-line unicorn/no-magic-escape-sequences -- test data
         fc.constantFrom('a', ' ', '\n', '\t', '\u0000'),
         fc.integer({ min: 0x80, max: 0x7ff }).map(point => String.fromCodePoint(point)),
         fc.integer({ min: 0x800, max: 0xffff })
@@ -47,6 +48,7 @@ describe('byteToCharConverter', () => {
     it('converts a large document with many findings without decoding it per finding', () => {
         // The case the table exists for: a megabyte of mixed-width text and
         // ten thousand offsets, which decoding per call took seconds over.
+        // eslint-disable-next-line unicorn/no-magic-escape-sequences -- test data
         const sample = 'Wisława Szymborska \u{1f600} prose '.repeat(30_000);
         const total = Buffer.byteLength(sample, 'utf8');
         const convert = byteToCharConverter(sample);
