@@ -102,19 +102,23 @@ suite('characterization: LaTeX hints and skip lists', () => {
 // Pinned from the extension as it was when these tests were written.
 const EXPECTED_SPANS = ['mispelled', 'Anothr', 'mispelled'];
 
+const SKIP_GLYPH = '\u2298';
+const SKIP_LABEL = ` ${SKIP_GLYPH} skip`;
+const FIX_ARROW = '\u2192';
+
 const envHints = (line: number, env: string): Hint => ({
     line,
-    label: ' \u2298 skip | hide hint',
+    label: `${SKIP_LABEL} | hide hint`,
     commands: [`language-check.skipLatexEnv(${env})`, `language-check.hideLatexEnvHint(${env})`],
 });
 const fixHint = (line: number, id: number, to: string): Hint => ({
     line,
-    label: ` \u2192 ${to}`,
+    label: ` ${FIX_ARROW} ${to}`,
     commands: [`language-check.applyFix(diag-${id},${to})`],
 });
 const commandHint = (line: number, name: string): Hint => ({
     line,
-    label: ' \u2298 skip',
+    label: SKIP_LABEL,
     commands: [`language-check.skipLatexCommand(${name})`],
 });
 

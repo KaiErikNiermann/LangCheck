@@ -13,6 +13,9 @@ import { BUILTIN_SKIP_COMMANDS, BUILTIN_SKIP_ENVS, PROSE_COMMANDS, PROSE_ENVS } 
 import { uriKey } from '../shared/documents';
 import { sureEnough, suggestionHints } from './suggestionHints';
 
+const SKIP_GLYPH = '\u2298';
+const SKIP_LABEL = ` ${SKIP_GLYPH} skip`;
+
 /** Whether the hints are shown at all, flipped by the toggle command. */
 export class InlayHintSwitch {
     enabled = true;
@@ -75,7 +78,7 @@ export function registerInlayHints(subscriptions: vscode.Disposable[], deps: Inl
                         pos,
                         [
                             {
-                                value: ' \u2298 skip',
+                                value: SKIP_LABEL,
                                 command: commandLink(COMMANDS.skipLatexEnv, 'Skip checking this environment', envName)
                             },
                             {
@@ -137,7 +140,7 @@ export function registerInlayHints(subscriptions: vscode.Disposable[], deps: Inl
                     const hint = new vscode.InlayHint(
                         pos,
                         [{
-                            value: ' \u2298 skip',
+                            value: SKIP_LABEL,
                             command: commandLink(COMMANDS.skipLatexCommand, 'Skip this LaTeX command', cmdName)
                         }],
                         vscode.InlayHintKind.Parameter

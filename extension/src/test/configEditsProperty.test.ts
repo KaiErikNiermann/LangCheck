@@ -7,7 +7,7 @@
  * keys, CRLF -- then edited, and the result parsed back: the edited value has
  * to be what was asked for, and everything else what it was.
  */
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 
