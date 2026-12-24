@@ -303,17 +303,19 @@
           <button class="scope-btn" class:active={scope === 'file'} onclick={() => { scope = 'file'; vscode.postMessage({ type: 'setScope', payload: 'file' }); }} type="button">File</button>
           <button class="scope-btn" class:active={scope === 'workspace'} onclick={() => { scope = 'workspace'; vscode.postMessage({ type: 'setScope', payload: 'workspace' }); }} type="button">Workspace</button>
         </div>
-        <div class="progress-text">
-          {diagnostics.length > 0 ? currentIndex + 1 : 0} / {diagnostics.length}
-          {#if scope === 'workspace' && filesWithIssues > 0}
-            <span class="files-remaining">({filesWithIssues} {filesWithIssues === 1 ? 'file' : 'files'})</span>
+        <div class="progress">
+          <div class="progress-text">
+            {diagnostics.length > 0 ? currentIndex + 1 : 0} / {diagnostics.length}
+            {#if scope === 'workspace' && filesWithIssues > 0}
+              <span class="files-remaining">({filesWithIssues} {filesWithIssues === 1 ? 'file' : 'files'})</span>
+            {/if}
+          </div>
+          {#if diagnostics.length > 0}
+            <div class="progress-bar">
+              <div class="progress-fill" style="width: {progressPercent}%"></div>
+            </div>
           {/if}
         </div>
-        {#if diagnostics.length > 0}
-          <div class="progress-bar">
-            <div class="progress-fill" style="width: {progressPercent}%"></div>
-          </div>
-        {/if}
       </div>
       <ul class="shortcuts">
         {#each HEADER_KEYS as { key, label }}
@@ -498,11 +500,10 @@
     gap: 12px;
   }
 
-  .header-left {
+  .header-left, .progress {
     display: flex;
     align-items: center;
     gap: 12px;
-    min-width: 0;
   }
 
   .progress-text {
@@ -550,6 +551,33 @@
   @container (max-width: 34rem) {
     .shortcut {
       display: none;
+    }
+  }
+
+  /* Too narrow for one row: the counter and its bar go below. A fixed width,
+     not a wrap, so a longer count does not move anything. */
+  @container (max-width: 22rem) {
+    .header-top {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px 12px;
+    }
+
+    .header-left {
+      display: contents;
+    }
+
+    .scope-toggle {
+      justify-self: start;
+    }
+
+    .progress {
+      grid-row: 2;
+      grid-column: 1 / -1;
+    }
+
+    .progress-bar {
+      flex: 1;
     }
   }
 

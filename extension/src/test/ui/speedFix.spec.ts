@@ -4,7 +4,7 @@
  * the browser extension's panel (speedFixScenarios.ts); what is here besides
  * them is about VS Code's window.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test, type FrameLocator } from '@playwright/test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -36,6 +36,26 @@ for (const scenario of SPEEDFIX_SCENARIOS) {
     test(scenario.name, () => scenario.run(driver, expect));
 }
 
+/** Every pair of the header's visible parts that lie over each other, and any part outside it. */
+async function headerOverlaps(panel: FrameLocator): Promise<string[]> {
+    return panel.locator('.header').evaluate((header) => {
+        const parts = [...header.querySelectorAll('.scope-btn, .progress-text, .progress-bar, .shortcut, .help-btn')]
+            .map((element) => ({ name: element.textContent?.trim() || element.className, box: element.getBoundingClientRect() }))
+            .filter(({ box }) => box.width > 0);
+        const outer = header.getBoundingClientRect();
+        const found = parts.filter(({ box }) => box.left < outer.left || box.right > outer.right).map(({ name }) => `${name} sticks out`);
+        for (const [i, a] of parts.entries()) {
+            for (const b of parts.slice(i + 1)) {
+                const across = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+                const down = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+                // Under half a pixel is rounding: the scope buttons share an edge.
+                if (across > 0.5 && down > 0.5) found.push(`${a.name} over ${b.name}`);
+            }
+        }
+        return found;
+    });
+}
+
 async function resize(width: number): Promise<void> {
     await window.app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0]!.setSize(w, 700), width);
 }
@@ -55,4 +75,39 @@ test('a narrow panel keeps the ? button and hides the rest of the legend', async
     await expect(legend.first()).toBeHidden();
     await panel.locator('.help-btn').click();
     await expect(panel.locator('dialog.help')).toBeVisible();
+});
+
+test('nothing in the header overlaps, down to the narrowest panel', async () => {
+    window = await launchVSCode('uiSpeedFix', 'grammar.md');
+    await waitForSquiggles(window.page);
+    const panel = await openSpeedFix(window.page);
+    const header = panel.locator('.header');
+    const progress = panel.locator('.progress-text');
+    // The header's own width is set, not the window's: 220 px is the narrowest
+    // VS Code makes an editor column, and every width above it is reachable.
+    const sweep = async (state: string): Promise<void> => {
+        const found: Record<string, string[]> = {};
+        for (let width = 220; width <= 800; width += 10) {
+            await header.evaluate((element, w) => { element.setAttribute('style', `width: ${w}px`); }, width);
+            const overlaps = await headerOverlaps(panel);
+            if (overlaps.length > 0) found[width] = overlaps;
+        }
+        expect(found, state).toEqual({});
+    };
+    await expect(progress).toHaveText('1 / 2');
+    await sweep('file scope, with findings');
+    await window.page.keyboard.press('w');
+    await expect(progress).toContainText('(1 file)');
+    await sweep('workspace scope, with findings');
+    await window.page.keyboard.press('i');
+    await expect(progress).toContainText('1 / 1');
+    // Refused while the first one's re-check is still renewing the findings,
+    // so pressed until it lands; with none left it does nothing.
+    await expect(async () => {
+        await window.page.keyboard.press('i');
+        await expect(panel.locator('.all-done-text')).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
+    await sweep('workspace scope, none left');
+    await window.page.keyboard.press('w');
+    await sweep('file scope, none left');
 });
