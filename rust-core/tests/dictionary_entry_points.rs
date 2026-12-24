@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 #[path = "common/lsp.rs"]
 mod lsp;
-use lsp::Server;
+use lsp::{Server, file_uri};
 
 const TEXT: &str = "The blorp met the wrodle and the vrije at the cafe.\n";
 
@@ -56,11 +56,11 @@ fn words<'a>(messages: impl Iterator<Item = &'a Value>) -> Vec<&'static str> {
 
 /// Opens `a.md` in `server`, and returns which of the three words it reports.
 fn open(server: &mut Server, root: &Path) -> Vec<&'static str> {
-    let uri = format!("file://{}", root.join("a.md").display());
+    let uri = file_uri(&root.join("a.md"));
     server.send(
         &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
             "processId": null,
-            "rootUri": format!("file://{}", root.display()),
+            "rootUri": file_uri(root),
             "capabilities": {},
         }}),
     );

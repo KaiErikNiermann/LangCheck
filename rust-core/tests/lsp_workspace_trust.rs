@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 #[path = "common/lsp.rs"]
 mod lsp;
-use lsp::Server;
+use lsp::{Server, file_uri};
 
 /// Open `a.md` in a workspace whose config names an external provider, and
 /// return whether the provider ran, every message the server sent, and the
@@ -30,12 +30,12 @@ fn open_with(workspace: &Path, options: Option<Value>) -> (bool, Vec<Value>, Ser
     .unwrap();
     let document = workspace.join("a.md");
     std::fs::write(&document, "Hello world.\n").unwrap();
-    let uri = format!("file://{}", document.display());
+    let uri = file_uri(&document);
 
     let mut server = Server::start();
     let mut params = json!({
         "processId": null,
-        "rootUri": format!("file://{}", workspace.display()),
+        "rootUri": file_uri(workspace),
         "capabilities": {},
     });
     if let Some(options) = options {

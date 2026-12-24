@@ -7,9 +7,15 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use tower_lsp::lsp_types::Url;
 
 /// Long enough for a cold debug build to load its dictionaries.
 const DEADLINE: Duration = Duration::from_secs(120);
+
+/// The `file:` URI of `path`, as the server writes it back on every platform.
+pub fn file_uri(path: &std::path::Path) -> String {
+    Url::from_file_path(path).unwrap().into()
+}
 
 pub struct Server {
     child: Child,
