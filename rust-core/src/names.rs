@@ -345,7 +345,7 @@ fn is_capitalised(token: &str) -> bool {
 /// Sentence-initial capitalisation is not evidence of a name, so the shape signal has to
 /// exclude it.
 fn starts_sentence(text: &str, start: usize) -> bool {
-    let preceding = text[..start.min(text.len())].trim_end();
+    let preceding = crate::text_util::safe_prefix(text, start).trim_end();
     preceding.chars().next_back().is_none_or(|c| {
         matches!(
             c,

@@ -608,6 +608,24 @@ async fn fix_path(
     Ok(())
 }
 
+/// The span a fix may replace, or `None` when it has to be left alone.
+///
+/// Engine-reported offsets are not trusted to sit on a char boundary — `suppression.rs` and
+/// `lsp.rs` route the same values through `safe_slice` for exactly this reason. Here they also
+/// drive a `replace_range`, which panics on a split char or a reversed span, so one bad finding
+/// would abort the whole `fix` run. A span that snapping would move is therefore refused, and so
+/// is one that reaches past `rewritten_from`, into what another engine's fix has replaced.
+fn replaceable_span(
+    text: &str,
+    start: usize,
+    end: usize,
+    rewritten_from: usize,
+) -> Option<(usize, usize)> {
+    let (lo, hi) = snap_range(text, start, end);
+    let snapping_moved_it = lo != start || hi != end;
+    (!snapping_moved_it && lo <= hi && hi <= rewritten_from).then_some((lo, hi))
+}
+
 async fn fix_file(
     path: &PathBuf,
     orchestrator: &mut Orchestrator,
@@ -666,23 +684,11 @@ async fn fix_file(
         let in_prose = ranges
             .iter()
             .any(|r| start >= r.start_byte && end <= r.end_byte);
-        if !in_prose {
+        let span = replaceable_span(&text, start, end, rewritten_from).filter(|_| in_prose);
+        let Some((lo, hi)) = span else {
             skipped += 1;
             continue;
-        }
-
-        // Engine-reported offsets are not trusted to sit on a char boundary — `suppression.rs`
-        // and `lsp.rs` route the same values through `safe_slice` for exactly this reason. Here
-        // the offsets also drive a `replace_range`, which panics on a split char, so a single
-        // mid-char offset from any engine would abort the whole `fix` run rather than skip one
-        // bad suggestion. Snap first, and skip if snapping moved the span. A span that ends
-        // before it starts panics just the same, and one that reaches into what another engine's
-        // fix rewrote would replace part of that fix.
-        let (lo, hi) = snap_range(&text, start, end);
-        if lo != start || hi != end || lo > hi || hi > rewritten_from {
-            skipped += 1;
-            continue;
-        }
+        };
 
         // Validate replacement doesn't alter the text in unexpected ways
         // (e.g. replacing across a boundary that now spans multiple words)

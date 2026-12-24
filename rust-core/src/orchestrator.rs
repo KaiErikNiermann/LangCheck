@@ -309,6 +309,7 @@ impl Orchestrator {
                 engine.check_many(&misses, &spell_language).await
             };
             for (&slot, result) in miss_slots.iter().zip(fresh) {
+                let result = result.map(|found| drop_reversed_spans(engine_name, found));
                 if let Ok(ref diagnostics) = result {
                     self.results.put(
                         engine_name,
@@ -553,6 +554,23 @@ fn interleave_suggestions(from_each_engine: &[Vec<String>]) -> Vec<String> {
     out
 }
 
+/// The findings whose span does not end before it starts.
+///
+/// Offsets come from the engine as they are, a user's own script included.
+/// Everything past here slices the text by them, which panics on such a span.
+fn drop_reversed_spans(engine: &str, mut found: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    let reported = found.len();
+    found.retain(|d| d.start_byte <= d.end_byte);
+    if found.len() < reported {
+        warn!(
+            engine,
+            dropped = reported - found.len(),
+            "Findings that end before they start were left out"
+        );
+    }
+    found
+}
+
 /// Normalise each engine answer and fold it into the per-text results.
 ///
 /// A free function because the caller holds `&mut self.engines` for the length
@@ -748,6 +766,41 @@ mod tests {
                 language: String::new(),
                 pack_installable: false,
             }])
+        }
+    }
+
+    /// Reports one finding that ends before it starts, and one that does not.
+    struct ReversedEngine;
+
+    #[async_trait::async_trait]
+    impl Engine for ReversedEngine {
+        fn name(&self) -> &'static str {
+            "reversed"
+        }
+
+        fn supported_languages(&self) -> Vec<String> {
+            Vec::new()
+        }
+
+        async fn check(&mut self, text: &str, language: &str) -> Result<Vec<Diagnostic>> {
+            let mut found = EchoEngine.check(text, language).await?;
+            found.extend(found.clone());
+            found[0].start_byte = 4;
+            found[0].end_byte = 1;
+            found[1].end_byte = 3;
+            Ok(found)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_finding_that_ends_before_it_starts_goes_no_further() {
+        let mut orchestrator = Orchestrator::new(Config::default());
+        orchestrator.engines = vec![Box::new(ReversedEngine)];
+        // Twice: the second answer comes from the result cache.
+        for _ in 0..2 {
+            let found = orchestrator.check("alpha", "en-US").await.unwrap();
+            let spans: Vec<_> = found.iter().map(|d| (d.start_byte, d.end_byte)).collect();
+            assert_eq!(spans, [(0, 3)]);
         }
     }
 
