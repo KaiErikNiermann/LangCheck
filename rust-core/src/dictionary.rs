@@ -93,7 +93,7 @@ impl Dictionary {
     /// The dictionary `config` describes for the workspace at `root`.
     ///
     /// The one way the command line, the servers and the editors build it, so
-    /// they accept the same words. `dictionaries` is passed apart from the rest
+    /// they accept the same words: the steps that read files are private to keep it so. `dictionaries` is passed apart from the rest
     /// because an editor adds its own settings to it. The second value says
     /// what could not be used, for the caller to report its own way.
     ///
@@ -197,15 +197,9 @@ impl Dictionary {
 
     /// Which dictionaries are accepted, as `dictionaries.site` says. Set before
     /// [`Self::derive_inflections`], which leaves out the words this turns off.
-    pub const fn set_site_mode(&mut self, mode: crate::config::SiteDictionaryMode) {
+    const fn set_site_mode(&mut self, mode: crate::config::SiteDictionaryMode) {
         self.use_own = mode.uses_own();
         self.use_site = mode.uses_site();
-    }
-
-    /// Whether accepted words bring their inflections. For a dictionary not
-    /// built by [`Self::for_workspace`]; on unless turned off.
-    pub const fn set_inflect(&mut self, inflect: bool) {
-        self.inflect = inflect;
     }
 
     /// Replaces the site's words.
@@ -250,7 +244,7 @@ impl Dictionary {
 
     /// Load dictionaries from a workspace root.
     /// Reads from .languagecheck/dictionary.txt (one word per line).
-    pub fn load(workspace_root: &Path) -> Result<Self> {
+    fn load(workspace_root: &Path) -> Result<Self> {
         let mut dict = Self::new();
         let dict_path = workspace_root.join(".languagecheck").join("dictionary.txt");
         dict.workspace_path = Some(dict_path.clone());
@@ -276,7 +270,7 @@ impl Dictionary {
     /// `dictionaries/THIRD_PARTY_NOTICES.md`, case-insensitively. An unrecognised
     /// name is warned about rather than rejected: a config that silently does
     /// nothing is harder to diagnose than one that says so.
-    pub fn load_bundled_except(&mut self, disabled: &[String]) {
+    fn load_bundled_except(&mut self, disabled: &[String]) {
         for name in disabled {
             if !bundled::ALL
                 .iter()
@@ -304,7 +298,7 @@ impl Dictionary {
     /// one word per line; lines starting with `#` and blank lines are skipped.
     ///
     /// Paths are resolved relative to `base` if they are not absolute.
-    pub fn load_wordlist_file(&mut self, path: &Path, base: &Path) -> Result<()> {
+    fn load_wordlist_file(&mut self, path: &Path, base: &Path) -> Result<()> {
         let resolved = Self::wordlist_path(path, base)?;
         let content = std::fs::read_to_string(&resolved)
             .map_err(|e| anyhow::anyhow!("Cannot read wordlist {}: {e}", resolved.display()))?;
@@ -493,10 +487,11 @@ impl Dictionary {
         let part = |c: char| c.is_alphanumeric() || HYPHENS.contains(&c);
         let from = before.trim_end_matches(part).len();
         let to = text.len() - after.trim_start_matches(part).len();
-        let whole = &text[from..to];
-        whole.len() > end - start
-            && whole.contains(HYPHENS)
-            && self.contains_exact(&whole.to_lowercase().replace(HYPHENS, "-"))
+        text.get(from..to).is_some_and(|whole| {
+            whole.len() > end - start
+                && whole.contains(HYPHENS)
+                && self.contains_exact(&whole.to_lowercase().replace(HYPHENS, "-"))
+        })
     }
 
     /// Look a single already-lowercased token up in all three sets.
