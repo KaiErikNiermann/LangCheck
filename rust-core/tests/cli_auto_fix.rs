@@ -145,3 +145,54 @@ fn a_file_with_nothing_to_fix_is_left_exactly_as_it_was() {
         "a file with no applicable rule was rewritten anyway"
     );
 }
+
+/// Run `fix` on `text` with one provider answering every check with `findings`.
+#[cfg(unix)]
+fn fix_with_findings(text: &str, findings: &str) -> String {
+    use std::os::unix::fs::PermissionsExt;
+
+    let workspace = temp_workspace("lang_check_autofix_provider");
+    let provider = workspace.path().join("provider.sh");
+    write(
+        workspace.path(),
+        "provider.sh",
+        &format!("#!/bin/sh\ncat > /dev/null\nprintf '%s' '{findings}'\n"),
+    );
+    std::fs::set_permissions(&provider, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write(
+        workspace.path(),
+        ".languagecheck.yaml",
+        &format!(
+            "engines:\n  harper: false\n  languagetool: false\n  external:\n    - name: probe\n      command: \"{}\"\n",
+            provider.display()
+        ),
+    );
+    write(workspace.path(), "doc.md", text);
+    fix(workspace.path(), "doc.md")
+}
+
+#[cfg(unix)]
+#[test]
+fn of_two_overlapping_corrections_one_is_applied() {
+    // Both spans were taken from the text as it was. Applying the second after
+    // the first had made it longer cut into what the first wrote.
+    assert_eq!(
+        fix_with_findings(
+            "we have alot of words\n",
+            r#"[{"start_byte":8,"end_byte":12,"message":"a","suggestions":["a lot"],"rule_id":"a","severity":2,"confidence":1.0},{"start_byte":3,"end_byte":12,"message":"b","suggestions":["have many"],"rule_id":"b","severity":2,"confidence":1.0}]"#,
+        ),
+        "we have a lot of words\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_finding_that_ends_before_it_starts_is_skipped() {
+    assert_eq!(
+        fix_with_findings(
+            "some plain words\n",
+            r#"[{"start_byte":10,"end_byte":5,"message":"m","suggestions":["x"],"rule_id":"r","severity":2,"confidence":1.0}]"#,
+        ),
+        "some plain words\n"
+    );
+}

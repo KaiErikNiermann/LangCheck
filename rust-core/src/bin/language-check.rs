@@ -650,6 +650,9 @@ async fn fix_file(
     all_diagnostics.sort_by_key(|d| std::cmp::Reverse(d.start_byte));
 
     let mut skipped = 0;
+    // Where the text already rewritten begins. Fixes run from the end of the
+    // file to its start, so every span before this is still where it was.
+    let mut rewritten_from = text.len();
     for d in all_diagnostics {
         if d.confidence < 0.8 || d.suggestions.is_empty() {
             continue;
@@ -672,9 +675,11 @@ async fn fix_file(
         // and `lsp.rs` route the same values through `safe_slice` for exactly this reason. Here
         // the offsets also drive a `replace_range`, which panics on a split char, so a single
         // mid-char offset from any engine would abort the whole `fix` run rather than skip one
-        // bad suggestion. Snap first, and skip if snapping moved the span.
+        // bad suggestion. Snap first, and skip if snapping moved the span. A span that ends
+        // before it starts panics just the same, and one that reaches into what another engine's
+        // fix rewrote would replace part of that fix.
         let (lo, hi) = snap_range(&text, start, end);
-        if lo != start || hi != end {
+        if lo != start || hi != end || lo > hi || hi > rewritten_from {
             skipped += 1;
             continue;
         }
@@ -688,12 +693,13 @@ async fn fix_file(
         }
 
         text.replace_range(lo..hi, replacement);
+        rewritten_from = lo;
         total_fixes += 1;
     }
 
     if skipped > 0 {
         println!(
-            "  {} {} (low confidence or outside prose)",
+            "  {} {} (outside prose, or overlapping another fix)",
             style("Skipped").dim(),
             skipped
         );
