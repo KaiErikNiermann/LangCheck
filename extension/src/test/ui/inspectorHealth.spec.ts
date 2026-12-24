@@ -10,7 +10,7 @@ import { expect, test, type FrameLocator, type Locator } from '@playwright/test'
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-import { freePort, startFakeLanguageTool, type FakeLanguageTool } from './fakeLanguageTool';
+import { freePort, startFakeLanguageTool, type FakeLanguageTool } from '../fakeLanguageTool';
 import { launchVSCode, openInspector, waitForSquiggles, type VSCodeWindow } from './vscodeWindow';
 
 /** Long enough for a config reload, or a recovery poll, and the check after it. */
@@ -63,6 +63,6 @@ test('LanguageTool coming back at the configured address shows it healthy', asyn
     await expect(languageToolCard(panel).locator('.health-status')).toHaveText(/degraded|down/i);
 
     // Nothing in the editor changes from here: no edit, no save, no click.
-    languageTool = await startFakeLanguageTool(port);
+    languageTool = await startFakeLanguageTool({ port });
     await expect(languageToolCard(panel).locator('.health-status')).toHaveText(/^ok$/i, { timeout: RECOVERY_MS });
 });

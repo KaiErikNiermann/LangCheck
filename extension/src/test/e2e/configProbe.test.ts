@@ -16,10 +16,9 @@
  * rather than papered over.
  */
 import * as assert from 'assert';
-import * as http from 'http';
-import type { AddressInfo } from 'net';
 import * as vscode from 'vscode';
 
+import { freePort, startFakeLanguageTool, type FakeLanguageTool } from '../fakeLanguageTool';
 import { eventually, fixture, openInEditor } from './helpers';
 
 const BUDGET_MS = 45_000;
@@ -39,62 +38,23 @@ interface Snapshot {
     parseError: string;
 }
 
-/**
- * A LanguageTool that serves `codes` and nothing else.
- *
- * Real HTTP on a real port: the probe's whole claim is that a request reached
- * a server, and a stub inside the extension host would leave the core's own
- * client, the URL handling and the timeout untested. The core is a
- * subprocess on this machine, so 127.0.0.1 is reachable from it.
- */
-class FakeLanguageTool {
-    private server: http.Server | null = null;
-    public url = '';
-
-    public async start(codes: [string, string][]): Promise<string> {
-        const body = JSON.stringify(
-            codes.map(([code, longCode]) => ({ name: 'Test', code, longCode })),
-        );
-        this.server = http.createServer((request, response) => {
-            if ((request.url ?? '').startsWith('/v2/languages')) {
-                response.writeHead(200, { 'content-type': 'application/json' });
-                response.end(body);
-                return;
-            }
-            response.writeHead(404);
-            response.end();
-        });
-        await new Promise<void>(resolve => this.server!.listen(0, '127.0.0.1', resolve));
-        const port = (this.server!.address() as AddressInfo).port;
-        this.url = `http://127.0.0.1:${port}`;
-        return this.url;
-    }
-
-    public async stop(): Promise<void> {
-        const server = this.server;
-        this.server = null;
-        if (server === null) return;
-        await new Promise<void>(resolve => {
-            server.closeAllConnections?.();
-            server.close(() => resolve());
-        });
-    }
-}
-
-/** A port nothing is listening on, found by binding one and letting it go. */
-async function deadPort(): Promise<number> {
-    const server = http.createServer();
-    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-    const port = (server.address() as AddressInfo).port;
-    await new Promise<void>(resolve => server.close(() => resolve()));
-    return port;
-}
-
 suite('config status, live', () => {
     let configUri: vscode.Uri;
     let configDocument: vscode.TextDocument;
     let originalConfig: string;
-    const languagetool = new FakeLanguageTool();
+    let languagetool: FakeLanguageTool | undefined;
+
+    /** Start a server for one language, and return its address. */
+    async function serve(code: string, longCode: string): Promise<string> {
+        await stopServing();
+        languagetool = await startFakeLanguageTool({ languages: [[code, longCode]] });
+        return languagetool.url;
+    }
+
+    async function stopServing(): Promise<void> {
+        await languagetool?.close();
+        languagetool = undefined;
+    }
 
     const snapshot = async (): Promise<Snapshot | undefined> =>
         vscode.commands.executeCommand<Snapshot | undefined>(
@@ -180,7 +140,7 @@ suite('config status, live', () => {
 
     suiteTeardown(async function () {
         this.timeout(BUDGET_MS);
-        await languagetool.stop();
+        await stopServing();
         await vscode.workspace.fs.writeFile(configUri, Buffer.from(originalConfig, 'utf8'));
     });
 
@@ -216,7 +176,7 @@ suite('config status, live', () => {
 
     test('a LanguageTool that is not there is marked down, and the url is squiggled', async function () {
         this.timeout(BUDGET_MS + 30_000);
-        const port = await deadPort();
+        const port = await freePort();
         await write(
             'engines:\n  harper: true\n  languagetool:\n    enabled: true\n' +
             `    url: "http://127.0.0.1:${port}"\n  spell_language: "en-US"\n`,
@@ -262,7 +222,7 @@ suite('config status, live', () => {
 
     test('starting the server flips the mark to resolved without a reload', async function () {
         this.timeout(BUDGET_MS + 60_000);
-        const port = await deadPort();
+        const port = await freePort();
         await write(
             'engines:\n  harper: true\n  languagetool:\n    enabled: true\n' +
             `    url: "http://127.0.0.1:${port}"\n  spell_language: "en-US"\n`,
@@ -271,7 +231,7 @@ suite('config status, live', () => {
 
         // The world changes, and nothing in the editor is touched but the
         // url. No reload, no command, no restart of the core.
-        const url = await languagetool.start([['en', 'en-US']]);
+        const url = await serve('en', 'en-US');
         await write(
             'engines:\n  harper: true\n  languagetool:\n    enabled: true\n' +
             `    url: "${url}"\n  spell_language: "en-US"\n`,
@@ -287,14 +247,14 @@ suite('config status, live', () => {
 
     test('stopping the server flips it back, in the same window', async function () {
         this.timeout(BUDGET_MS + 60_000);
-        const url = await languagetool.start([['en', 'en-US']]);
+        const url = await serve('en', 'en-US');
         await write(
             'engines:\n  harper: true\n  languagetool:\n    enabled: true\n' +
             `    url: "${url}"\n  spell_language: "en-US"\n`,
         );
         await marked('engines.languagetool', 'ok');
 
-        await languagetool.stop();
+        await stopServing();
         // The text has not changed, so nothing in the editor would fire on
         // its own. Touching the file is what a user would do; the assertion
         // is that the answer is recomputed rather than remembered.
@@ -311,7 +271,7 @@ suite('config status, live', () => {
         this.timeout(BUDGET_MS + 60_000);
         // The case a bare reachability check calls healthy and the user
         // experiences as LanguageTool silently doing nothing.
-        const url = await languagetool.start([['de', 'de-DE']]);
+        const url = await serve('de', 'de-DE');
         await write(
             'engines:\n  harper: true\n  languagetool:\n    enabled: true\n' +
             `    url: "${url}"\n  spell_language: "en-US"\n`,
@@ -326,8 +286,8 @@ suite('config status, live', () => {
 
     test('an unsaved edit is probed, so the answer arrives while it is being typed', async function () {
         this.timeout(BUDGET_MS + 60_000);
-        const url = await languagetool.start([['en', 'en-US']]);
-        const port = await deadPort();
+        const url = await serve('en', 'en-US');
+        const port = await freePort();
         await write(
             'engines:\n  harper: true\n  languagetool:\n    enabled: true\n' +
             `    url: "http://127.0.0.1:${port}"\n  spell_language: "en-US"\n`,
