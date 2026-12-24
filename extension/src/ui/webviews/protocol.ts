@@ -14,6 +14,7 @@ export interface SpeedFixDiagnostic {
     displayText: string;          // `text` with whitespace made visible (display only)
     context: string;    // The full line of text for context display
     ruleId: string;
+    spelling: boolean;  // Whether the word can go in the dictionary, which only holds back spelling findings
     fileName: string;
     lineNumber: number;
 }

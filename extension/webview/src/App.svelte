@@ -10,6 +10,7 @@
     displayText: string;
     context: string;
     ruleId: string;
+    spelling: boolean;
     fileName: string;
     lineNumber: number;
   }
@@ -52,7 +53,7 @@
     { keys: ['\u2191', '\u2193', 'j', 'k'], label: 'Select an action' },
     { keys: ['Enter'], label: 'Apply the selected action' },
     { keys: ['1\u20139', '0'], label: 'Apply that suggestion' },
-    { keys: ['A'], label: 'Add to dictionary' },
+    { keys: ['A'], label: 'Add to dictionary (misspellings)' },
     { keys: ['I'], label: 'Ignore' },
     { keys: ['S', 'Space'], label: 'Skip' },
     { keys: ['\u2190', '\u2192', 'h', 'l'], label: 'Previous / next issue' },
@@ -170,20 +171,29 @@
   function executeSelectedAction() {
     const current = diagnostics[currentIndex];
     if (!current) return;
-    const sugCount = current.suggestions.length;
-    if (selectedAction < sugCount) {
+    if (selectedAction < current.suggestions.length) {
       applyFix(selectedAction);
-    } else if (selectedAction === sugCount) {
-      addToDictionary();
-    } else if (selectedAction === sugCount + 1) {
-      ignore();
+      return;
     }
+    switch (otherActions(current)[selectedAction - current.suggestions.length]) {
+      case 'dictionary':
+        addToDictionary();
+        break;
+      case 'ignore':
+        ignore();
+        break;
+    }
+  }
+
+  /** What can be done besides applying a suggestion, in the order shown. */
+  function otherActions(diag: Diagnostic): ('dictionary' | 'ignore')[] {
+    return diag.spelling ? ['dictionary', 'ignore'] : ['ignore'];
   }
 
   let actionCount = $derived.by(() => {
     const current = diagnostics[currentIndex];
     if (!current) return 0;
-    return current.suggestions.length + 2; // +2 for Add to Dict and Ignore
+    return current.suggestions.length + otherActions(current).length;
   });
 
   function applyFix(suggestionIndex: number) {
@@ -200,7 +210,8 @@
 
   function addToDictionary() {
     const diag = diagnostics[currentIndex];
-    if (!diag) return;
+    // The dictionary only holds back spelling findings.
+    if (!diag?.spelling) return;
     // Extract the problematic word from context — it's the text at the diagnostic range
     // For dictionary, we send the word directly (extracted on extension side from context)
     vscode.postMessage({ type: 'addDictionary', payload: { word: getErrorWord() } });
@@ -375,25 +386,17 @@
           </div>
         {/if}
 
-        <button
-          class="action"
-          class:selected={selectedAction === current.suggestions.length}
-          onclick={addToDictionary}
-          type="button"
-        >
-          <span class="key">A</span>
-          <span class="action-title">Add to Dictionary</span>
-        </button>
-
-        <button
-          class="action"
-          class:selected={selectedAction === current.suggestions.length + 1}
-          onclick={ignore}
-          type="button"
-        >
-          <span class="key">I</span>
-          <span class="action-title">Ignore</span>
-        </button>
+        {#each otherActions(current) as action, i}
+          <button
+            class="action"
+            class:selected={selectedAction === current.suggestions.length + i}
+            onclick={action === 'dictionary' ? addToDictionary : ignore}
+            type="button"
+          >
+            <span class="key">{action === 'dictionary' ? 'A' : 'I'}</span>
+            <span class="action-title">{action === 'dictionary' ? 'Add to Dictionary' : 'Ignore'}</span>
+          </button>
+        {/each}
       </div>
 
       <!-- Navigation -->

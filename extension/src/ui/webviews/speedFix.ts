@@ -6,7 +6,7 @@ import * as vscode from 'vscode';
 
 import { COMMANDS, executeCommand } from '../../commands/ids';
 import { getSetting } from '../../config/settings';
-import { ruleIdOf, type ExtendedDiagnostic, type DiagId } from '../../diagnostics/diagnostic';
+import { isSpelling, ruleIdOf, type ExtendedDiagnostic, type DiagId } from '../../diagnostics/diagnostic';
 import type { FixTarget } from '../../diagnostics/fixTarget';
 import type { DiagnosticStore } from '../../diagnostics/store';
 import { displayOriginalText, speedFixSuggestionLabel } from '../../shared/inlayLabels';
@@ -63,6 +63,7 @@ function toSpeedFixDiagnostic(
         displayText: displayOriginalText(text),
         context: document.lineAt(d.range.start.line).text.trim(),
         ruleId: ruleIdOf(d, 'unknown'),
+        spelling: isSpelling(d),
         fileName,
         lineNumber: d.range.start.line + 1,
     };

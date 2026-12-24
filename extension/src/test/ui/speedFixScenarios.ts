@@ -14,7 +14,7 @@
 import type { Expect, FrameLocator, Locator } from '@playwright/test';
 
 /** The fixture documents, by file name in fixtures/uiSpeedFix. */
-export type SpeedFixFixture = 'apply.md' | 'dictionary.md' | 'ignore.md' | 'markup.md' | 'rapid.md' | 'several.md';
+export type SpeedFixFixture = 'apply.md' | 'dictionary.md' | 'grammar.md' | 'ignore.md' | 'markup.md' | 'rapid.md' | 'several.md';
 
 export interface SpeedFixDriver {
     /** Open `fixture`, wait for its findings, open SpeedFix and give it the keyboard. */
@@ -102,6 +102,39 @@ export const SPEEDFIX_SCENARIOS: readonly SpeedFixScenario[] = [
             await driver.press('a');
             await expect(panel.locator('.all-done-text')).toBeVisible();
             await expect.poll(() => driver.dictionary()).toContain('zorblatt');
+        },
+    },
+    {
+        name: 'a finding that is not about spelling has no dictionary action, and a does nothing',
+        async run(driver, expect) {
+            const panel = await driver.open('grammar.md');
+            const word = panel.locator('.error-text');
+            const progress = panel.locator('.progress-text');
+            const titles = panel.locator('.action .action-title');
+            const selected = panel.locator('.action.selected .action-title');
+            await expect(word).toHaveText('the the');
+            await expect(progress).toHaveText('1 / 2');
+            await expect(titles).toHaveText(['the', 'Ignore']);
+            await driver.press('a');
+            // Ignore follows the suggestion directly, and is the last action.
+            await driver.press('ArrowDown');
+            await expect(selected).toHaveText('Ignore');
+            await driver.press('ArrowDown');
+            await expect(selected).toHaveText('Ignore');
+            await expect(progress).toHaveText('1 / 2');
+            // The spelling finding beside it has all three.
+            await driver.press('l');
+            await expect(word).toHaveText('zorblatt');
+            await expect(titles.filter({ hasText: 'Add to Dictionary' })).toHaveCount(1);
+            await driver.press('h');
+            await expect(word).toHaveText('the the');
+            await driver.press('ArrowDown');
+            await driver.press('Enter');
+            await expect(word).toHaveText('zorblatt');
+            await expect(progress).toHaveText('1 / 1');
+            // Whitespace collapsed: VS Code's narrow editor wraps the line.
+            expect((await driver.editorText()).replaceAll(/\s+/gu, ' ')).toContain('the the');
+            expect(await driver.dictionary()).toBe('');
         },
     },
     {
