@@ -117,3 +117,31 @@ test('nothing in the header overlaps, down to the narrowest panel', async () => 
     await window.page.keyboard.press('w');
     await sweep('file scope, none left');
 });
+
+test('the buttons at the bottom are whole, down to the narrowest panel', async () => {
+    // Two findings, so that Next is there to press.
+    window = await launchVSCode('uiSpeedFix', 'grammar.md');
+    await waitForSquiggles(window.page);
+    const panel = await openSpeedFix(window.page);
+    await expect(panel.locator('.nav-btn')).toHaveText(['SSkip', '←Previous', '→Next', 'RRefresh']);
+    const found: Record<string, string[]> = {};
+    for (let width = 220; width <= 800; width += 10) {
+        const problems = await panel.locator('.panel-root').evaluate((root, w) => {
+            root.setAttribute('style', `width: ${w}px`);
+            const main = root.querySelector('.main')!;
+            const outer = main.getBoundingClientRect();
+            const wrong = main.scrollWidth > main.clientWidth ? ['the content scrolls sideways'] : [];
+            for (const button of main.querySelectorAll('.nav-btn')) {
+                const box = button.getBoundingClientRect();
+                const name = button.textContent;
+                if (box.left < outer.left || box.right > outer.right) wrong.push(`${name} sticks out`);
+                if (button.scrollWidth > button.clientWidth) wrong.push(`${name} is cut off`);
+                // One line of text and the padding take about 34 px.
+                if (box.height > 44) wrong.push(`${name} wraps`);
+            }
+            return wrong;
+        }, width);
+        if (problems.length > 0) found[width] = problems;
+    }
+    expect(found).toEqual({});
+});

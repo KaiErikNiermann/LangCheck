@@ -710,6 +710,7 @@
 
   /* ── Main content ── */
   .main {
+    container-type: inline-size;
     flex: 1;
     padding: 20px;
     overflow-y: auto;
@@ -879,6 +880,26 @@
     padding: 1px 5px;
     font-size: 11px;
     font-family: var(--vscode-font-family);
+  }
+
+  /* Too narrow for one row of buttons: two equal columns. */
+  @container (max-width: 28rem) {
+    .nav-buttons {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .nav-btn {
+      justify-content: center;
+      padding-inline: 8px;
+    }
+  }
+
+  /* No room for the key beside the word; the `?` list has every key. */
+  @container (max-width: 16rem) {
+    .nav-btn kbd {
+      display: none;
+    }
   }
 
   /* ── All done state ── */
