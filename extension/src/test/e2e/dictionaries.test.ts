@@ -18,7 +18,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
-import { eventually, fixture, openInEditor, ourDiagnostics } from './helpers';
+import { eventually, fixture, openInEditor, ourDiagnostics, untilReported } from './helpers';
 
 const BUDGET_MS = 45_000;
 
@@ -215,7 +215,10 @@ suite('dictionaries and morphology', () => {
         );
 
         try {
-            await vscode.commands.executeCommand('language-check.addToDictionary', 'subxyzzy');
+            // Reported before the cleanup below deletes it, or the core never
+            // hears that the word is gone again.
+            await untilReported('.languagecheck/dictionary.txt', () =>
+                vscode.commands.executeCommand('language-check.addToDictionary', 'subxyzzy'));
 
             await settlesTo(
                 document,

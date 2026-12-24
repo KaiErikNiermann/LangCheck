@@ -107,6 +107,33 @@ export function withoutGeneration(text: string): string {
     return text.replace(/diag-\d+-(\d+)/gu, 'diag-$1');
 }
 
+/** Whether VS Code has reported a file of the workspace created or changed, from this call on. */
+function watchFor(name: string): { reported: () => boolean; dispose: () => void } {
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(fixtureRoot(), name));
+    let reported = false;
+    const seen = () => { reported = true; };
+    watcher.onDidCreate(seen);
+    watcher.onDidChange(seen);
+    return { reported: () => reported, dispose: () => { watcher.dispose(); } };
+}
+
+/**
+ * Do something that writes a workspace file, and wait until VS Code has
+ * reported the write to extensions.
+ *
+ * For a test that then deletes the file: VS Code gathers events for a moment,
+ * and a file created and deleted within it is never reported at all.
+ */
+export async function untilReported(name: string, act: () => Thenable<unknown>): Promise<void> {
+    const watch = watchFor(name);
+    try {
+        await act();
+        await eventually(`VS Code to report ${name}`, () => watch.reported() || undefined, 45_000);
+    } finally {
+        watch.dispose();
+    }
+}
+
 /**
  * Write a workspace file from outside the editor, and wait until VS Code has
  * reported the change to extensions.
@@ -118,21 +145,17 @@ export function withoutGeneration(text: string): string {
  * measures is the extension's answer to a change it was told of.
  */
 export async function writeWatched(name: string, content: string): Promise<void> {
-    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(fixtureRoot(), name));
-    let reported = false;
-    const seen = () => { reported = true; };
-    watcher.onDidCreate(seen);
-    watcher.onDidChange(seen);
+    const watch = watchFor(name);
     try {
         const deadline = Date.now() + 45_000;
-        while (!reported) {
+        while (!watch.reported()) {
             assert.ok(Date.now() < deadline, `VS Code never reported a change to ${name}`);
             await vscode.workspace.fs.writeFile(fixture(name), Buffer.from(content, 'utf8'));
             // Several times the 75 ms or so over which VS Code gathers events.
             const again = Date.now() + 1_000;
-            while (!reported && Date.now() < again) await new Promise(resolve => setTimeout(resolve, 25));
+            while (!watch.reported() && Date.now() < again) await new Promise(resolve => setTimeout(resolve, 25));
         }
     } finally {
-        watcher.dispose();
+        watch.dispose();
     }
 }
