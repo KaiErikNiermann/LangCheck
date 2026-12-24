@@ -1,0 +1,74 @@
+name: Nix
+
+# The paths are what the flake reads (see the fileset in flake.nix), the scripts
+# that test it and this file.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "flake.nix"
+      - "flake.lock"
+      - "proto/checker.proto"
+      - "rust-core/Cargo.toml"
+      - "rust-core/Cargo.lock"
+      - "rust-core/build.rs"
+      - "rust-core/src/**"
+      - "rust-core/benches/**"
+      - "rust-core/data/**"
+      - "rust-core/dictionaries/affixes/**"
+      - "rust-core/dictionaries/bundled/**"
+      - "rust-core/dictionaries/names/names.fst"
+      - "rust-core/tree-sitter-*/src/**"
+      - "scripts/nix-check.sh"
+      - "scripts/check-cli-spelling.sh"
+      - ".github/workflows/nix.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "flake.nix"
+      - "flake.lock"
+      - "proto/checker.proto"
+      - "rust-core/Cargo.toml"
+      - "rust-core/Cargo.lock"
+      - "rust-core/build.rs"
+      - "rust-core/src/**"
+      - "rust-core/benches/**"
+      - "rust-core/data/**"
+      - "rust-core/dictionaries/affixes/**"
+      - "rust-core/dictionaries/bundled/**"
+      - "rust-core/dictionaries/names/names.fst"
+      - "rust-core/tree-sitter-*/src/**"
+      - "scripts/nix-check.sh"
+      - "scripts/check-cli-spelling.sh"
+      - ".github/workflows/nix.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flake:
+    name: Flake (${{ matrix.system }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: x86_64-linux
+            os: ubuntu-latest
+          - system: aarch64-linux
+            os: ubuntu-24.04-arm
+          - system: aarch64-darwin
+            os: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c  # v32.1.1
+
+      - name: Check, build and run the flake
+        run: ./scripts/nix-check.sh
