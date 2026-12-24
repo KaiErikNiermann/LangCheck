@@ -35,7 +35,7 @@ Overleaf and Typst mark misspellings themselves, and the browser can too. The op
 - "Show only LangCheck's" hides the site's marks and ignores what they found.
 - "Show both" shows the site's marks as well as LangCheck's.
 
-On Gmail the browser's own spellchecker cannot be read, so the first two choices both switch it off on the message body and put it back afterwards. On Notion the site sets the attribute back at once, so the browser's underline can still show.
+On Gmail the browser's own spellchecker cannot be read, so the first two choices both switch it off on the message body and put it back afterward. On Notion the site sets the attribute back at once, so the browser's underline can still show.
 
 Overleaf and Typst also keep a dictionary of words you taught them. LangCheck reads it in the page each time the project opens and when it may have changed, and uses it as one more wordlist, so a word you taught the site is not marked by LangCheck either. The project's config chooses what becomes of it with `dictionaries.site`, and where "Add to dictionary" writes with `dictionaries.add_to`. Both are described in the [configuration schema](../reference/config-schema.md#dictionaries). The words are kept in `.languagecheck/site-dictionary.txt` in the workspace, and the config view shows how many arrived.
 

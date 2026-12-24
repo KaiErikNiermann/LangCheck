@@ -28,7 +28,7 @@ Overleaf's own spellchecker checks text lazily as it scrolls into view and keeps
 ## Notion
 
 - Runs on `https://app.notion.com/*` and `https://www.notion.so/*`. The workspace is the workspace named in the page's URL. A bare page URL belongs to a default workspace.
-- Checks the prose of the open page, including a page shown in a side or centre peek, read as Markdown. Notion text is in ordinary text blocks, so headings, lists, quotes, to-dos, callouts and toggles are all checked, and so is the page title.
+- Checks the prose of the open page, including a page shown in a side or center peek, read as Markdown. Notion text is in ordinary text blocks, so headings, lists, quotes, to-dos, callouts and toggles are all checked, and so is the page title.
 - Does not check code blocks, inline code or equations. Mentions and dates count as a placeholder character and are skipped.
 - Has no inline hints. The card shows the suggestion.
 - Needs the CSS Custom Highlight API: Firefox 140 or later, Chrome 105 or later.

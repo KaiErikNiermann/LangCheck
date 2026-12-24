@@ -96,7 +96,7 @@ pub struct NameConfig {
 /// ```yaml
 /// morphology:
 ///   enabled: true       # accept prefixed and derived forms of known words
-///   inflections: true   # also accept the regular inflections of dictionary words
+///   inflections: true   # also accept plurals, and some verb forms, of listed words
 /// ```
 #[derive(Debug, Serialize, Deserialize, JsonSchema, Clone)]
 #[schemars(
@@ -106,7 +106,7 @@ pub struct MorphologyConfig {
     /// Accept a flagged token that decomposes into a known root.
     #[serde(default = "default_true")]
     pub enabled: bool,
-    /// Generate the regular inflections of every dictionary word and accept those too.
+    /// Accept the plurals, and some verb forms, of the words in every list too.
     #[serde(default = "default_true")]
     pub inflections: bool,
 }

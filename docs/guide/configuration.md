@@ -195,18 +195,22 @@ default:
 ```yaml
 morphology:
   enabled: true                 # accept prefixed and derived forms
-  inflections: true             # accept plurals and regular verb forms
+  inflections: true             # accept plurals, and verb forms of -ate/-ize/-ise/-ify words
 ```
 
 Prefixed and derived forms are recognized by taking the flagged word apart and
 requiring what is left to be a real word — `subalgebra` yes, `subxyzzy` no.
 Inflections are generated instead, because the spelling rules only work
-forwards: `occur` plus `-ed` is `occurred`, and a checker that stripped `-ed`
-from `occured` would quietly accept a typo.
+forwards: a checker that stripped `-ed` from `occured` would find `occur` and
+quietly accept a typo. Irregular words get their irregular form, so `child`
+accepts `children` and not `childs`.
 
-Misspellings stay visible because the engine's own correction overrides the
+For prefixed and derived forms, the engine's own correction overrides the
 analysis: if it can suggest something one edit away from what you typed, you
-still get a squiggle. See
+still get a squiggle.
+
+Both work for English only, when `engines.spell_language` is a kind of English.
+The exact rules, and which words get no forms, are in the
 [Configuration Schema](../reference/config-schema.md#morphology).
 
 ## Identifiers

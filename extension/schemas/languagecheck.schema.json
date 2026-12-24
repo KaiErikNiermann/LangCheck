@@ -611,8 +611,8 @@
         },
         "inflections": {
           "default": true,
-          "description": "Generate the regular inflections of every dictionary word and accept those too.",
-          "markdownDescription": "Generate the regular inflections of every dictionary word and accept those too.",
+          "description": "Accept the plurals, and some verb forms, of the words in every list too.",
+          "markdownDescription": "Accept the plurals, and some verb forms, of the words in every list too.",
           "type": "boolean"
         }
       },

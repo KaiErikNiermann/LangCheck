@@ -5,7 +5,7 @@
 The browser extension is in early development, so some of these problems are expected. If yours is not listed, please [report it](https://github.com/KaiErikNiermann/LangCheck/issues) with the browser, its version, the site and what the browser console shows.
 :::
 
-The extension logs to the browser's console with the prefix `[language-check]`. The page's messages are in the console of the site's tab, and the background's are in the extension's own console.
+The extension logs to the browser's console with the prefix `[language-check]`. Messages from the page are in the console of the site's tab. Messages from the background script are in the extension's own console.
 
 ## Nothing is underlined
 

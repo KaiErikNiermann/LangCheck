@@ -236,7 +236,7 @@ licensing.
 |-------|---------------------|
 | `languagecheck` | LangCheck's own `.languagecheck/dictionary.txt` (the default) |
 | `site` | The site's own dictionary, in the browser extension: Typst's personal dictionary or Overleaf's learned words, so the site stops marking the word too |
-| a path | That wordlist file in the workspace, created with the first word; it is read as if it were listed in `paths` |
+| a path | That wordlist file in the workspace, created with the first word; it is read as if it were listed in `paths`. Not inside `.git`, `.hg` or `.jj` |
 
 ```yaml
 dictionaries:
@@ -257,12 +257,17 @@ parts to be known keeps genuine typos visible — `Chern-Simmmons` and
 `well-knownn` are still reported.
 
 The same rule applies to words you add yourself and to any file listed in
-`paths`, not just the bundled wordlists.
+`paths`, not just the bundled wordlists. An entry that is itself hyphenated
+accepts that compound and nothing else: `quasi-blorv` does not accept `blorv`.
 
 ### Your own words
 
 *Add to dictionary* in the editor writes to `.languagecheck/dictionary.txt` in the
 workspace. That file is yours; the bundled wordlists are never written back to it.
+
+In this file and in every wordlist, each word goes on its own line. A line with
+several words never matches, and is warned about on the command line and in the
+server log.
 
 ## Morphology
 
@@ -273,7 +278,7 @@ stops growing one line per inflection. On by default.
 | Field         | Type   | Default | Description                                            |
 |---------------|--------|---------|--------------------------------------------------------|
 | `enabled`     | `bool` | `true`  | Accept a flagged word that decomposes into a known root |
-| `inflections` | `bool` | `true`  | Also accept the regular inflections of dictionary words |
+| `inflections` | `bool` | `true`  | Also accept the plurals, and some verb forms, of listed words |
 
 ```yaml
 morphology:
@@ -301,21 +306,60 @@ unbounded, so there is nothing to list.
 
 ### Inflections are generated
 
-Plurals, and the past and progressive of `-ate`/`-ize`/`-ise`/`-ify` verbs, are
-generated from each dictionary word when the workspace loads and then matched
-like any other entry.
+When the workspace loads, and when you add a word, LangCheck writes out the
+forms of each word in your dictionary, your wordlists, the site's dictionary and
+the bundled lists, and accepts them like any other entry:
 
-Generated, not stripped, because the spelling rules only run one way. `occur`
-plus `-ed` is `occurred`; a checker that instead removed `-ed` from `occured`
-would find `occur` and accept a misspelling. The same shape accepts `childs` and
-`mouses`, which is why plurals are never recognized by taking a word apart.
+| Word | Also accepted |
+|---|---|
+| Most words: `functor`, `class`, `category`, `path` | The plural: `functors`, `classes`, `categories`, `paths` |
+| Ending in `-ate`, `-ize`, `-ise` or `-ify`: `quantize` | `quantizes`, `quantized`, `quantizing` |
+| Irregular: `child`, `half`, `mouse` | The irregular form only: `children`, `halves`, `mice` |
+| With two plurals in use: `index`, `matrix` | Both: `indexes` and `indices` |
+| Not counted, or plural already: `software`, `data` | Nothing |
+
+- `childs`, `halfs`, `softwares` and `datas` are reported, also when `child`,
+  `half`, `software` or `data` is in your dictionary. `mouses` is accepted,
+  because Harper's own dictionary has it.
+- Other verbs get no `-ed` or `-ing` form: add `refactored` yourself. The rules
+  cannot tell `occured` from `occurred`, so neither is made from `occur`.
+- An irregular word LangCheck does not know gets the regular plural. Those it
+  knows are in `rust-core/dictionaries/affixes/exceptions.txt` and in Harper's
+  own table.
+- A noun or adjective in `-ate` or `-ise` that is not in that file is treated
+  as a verb.
+
+Forms are generated, not recognized by stripping an ending, because the spelling
+rules only run one way: a checker that removed `-ed` from `occured` would find
+`occur` and accept a misspelling.
+
+Some words get no forms:
+
+| List | Skipped |
+|---|---|
+| Yours, your wordlists, the site's | Under three letters, or with anything but letters and hyphens in it (`mp3`, `C++`) |
+| Bundled | Under four letters, with anything but `a` to `z`, or ending in `-s`, `-ed`, `-ing` or `-ly`, which mostly marks an entry that is a form already |
+
+The possessive of a known word (`functor's`) is accepted in any case, whatever
+`inflections` says.
+
+### Which language
+
+Both halves know English only. They apply when `engines.spell_language` is a
+kind of English and do nothing otherwise, for the bundled lists too: with
+`de-DE`, a word you add accepts itself, its possessive and hyphenated compounds
+of known words. Add its other forms yourself.
 
 ### What keeps typos visible
 
-A decomposition on its own is weak evidence: `untill` reads as `un-` + `till`,
-and `till` really is a word. So the engine's own correction has the final say —
-if it can offer something one edit away from what you typed, the squiggle stays.
-A word with no plausible correction is what a genuine coinage looks like.
+For a word taken apart, the decomposition on its own is weak evidence: `untill`
+reads as `un-` + `till`, and `till` really is a word. So the engine's own
+correction has the final say. If it can offer something one edit away from what
+you typed, the squiggle stays. A word with no plausible correction is what a
+genuine coinage looks like.
+
+Generated inflections have no such check. They count as dictionary entries, and
+so are accepted whatever the engine suggests.
 
 ## Identifiers
 

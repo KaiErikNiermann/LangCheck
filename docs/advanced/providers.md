@@ -36,7 +36,7 @@ English silently hides the fact that a Hebrew paragraph went unchecked.
 
 `engines.external` runs programs and `engines.wasm_plugins` loads WASM
 modules, and a cloned repository's `.languagecheck.yaml` is written by whoever
-wrote the repository. So the editors honour these two keys only in a workspace
+wrote the repository. So the editors honor these two keys only in a workspace
 you trust:
 
 - **VS Code**: the extension does not run at all in Restricted Mode, and runs

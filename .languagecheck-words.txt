@@ -124,3 +124,26 @@ unclosed
 unreasoned
 Pre-built
 re-read
+
+# Tools and sites the docs name
+Xvfb
+esbuild
+codebook
+Overleaf
+CodeMirror
+X3D
+
+# Terms of the browser extension's docs and the benchmarks
+spellchecker
+keybinding
+Cmd
+e2e
+TBT
+NULs
+CRs
+BOMs
+FEFF
+FFFC
+FFFD
+stand-ins
+another's
