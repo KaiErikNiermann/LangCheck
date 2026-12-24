@@ -8,6 +8,8 @@
 set -euo pipefail
 
 SERVER_BIN="${1:?Usage: nvim-lsp-smoke-test.sh <server-binary-path>}"
+# Neovim 0.13 looks a relative command up from the client's root directory.
+SERVER_BIN="$(realpath "$SERVER_BIN")"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 FIXTURES="$SCRIPT_DIR/fixtures"
 
