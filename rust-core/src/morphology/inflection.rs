@@ -33,13 +33,41 @@ static ATTRIBUTES: &str = include_str!("../../dictionaries/affixes/attributes.js
 static EXCEPTIONS: LazyLock<Exceptions> =
     LazyLock::new(|| Exceptions::parse(include_str!("../../dictionaries/affixes/exceptions.txt")));
 
-/// Shortest lemma worth inflecting. Below this a "word" is an initialism or a symbol.
-const MIN_LEMMA_CHARS: usize = 4;
+/// Where a word to inflect comes from, which decides how much is assumed about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// One of the thousands of entries of a bundled list, which holds symbols and
+    /// inflected forms beside the words.
+    Bundled,
+    /// A word somebody chose to add: it is taken to be a word in its base form.
+    Chosen,
+}
 
-/// Endings that mean the word is already an inflected form.
+impl Origin {
+    /// Whether `word` can be inflected at all.
+    fn takes(self, word: &str) -> bool {
+        match self {
+            Self::Bundled => {
+                word.len() >= 4
+                    && word.chars().all(|c| c.is_ascii_lowercase())
+                    && !ALREADY_INFLECTED.iter().any(|end| word.ends_with(end))
+            }
+            // Letters of any script, and hyphens between them: `quasi-functor`.
+            Self::Chosen => {
+                word.chars().count() >= 3
+                    && word
+                        .split('-')
+                        .all(|part| !part.is_empty() && part.chars().all(char::is_alphabetic))
+            }
+        }
+    }
+}
+
+/// Endings that mean the entry of a bundled list is already an inflected form.
 ///
-/// Wordlists are full of them — `mathematics.txt` carries `algebras` next to `algebra` —
-/// and inflecting an inflection produces only noise (`algebrases`).
+/// The lists are full of them — `mathematics.txt` carries `algebras` next to `algebra` —
+/// and inflecting an inflection produces only noise (`algebrases`). A chosen word is
+/// more likely `class`, `embed`, `ring` or `assembly`.
 const ALREADY_INFLECTED: [&str; 4] = ["s", "ed", "ing", "ly"];
 
 /// Endings that mark a verb whose regular past and progressive are worth generating.
@@ -50,19 +78,9 @@ const ALREADY_INFLECTED: [&str; 4] = ["s", "ed", "ing", "ly"];
 /// by morphology, not by guess.
 const VERBAL_ENDINGS: [&str; 4] = ["ate", "ize", "ise", "ify"];
 
-/// Which affix classes a lemma may take, as rune flags.
-///
-/// `None` means "generate nothing" — the word is already inflected, too short, or not
-/// plain letters.
-#[must_use]
-pub fn flags_for(word: &str) -> Option<&'static str> {
-    if word.chars().count() < MIN_LEMMA_CHARS || !word.chars().all(|c| c.is_ascii_lowercase()) {
-        return None;
-    }
-    if ALREADY_INFLECTED
-        .iter()
-        .any(|ending| word.ends_with(ending))
-    {
+/// Which affix classes a lemma may take, as rune flags; `None` for no forms at all.
+fn flags_for(word: &str, origin: Origin) -> Option<&'static str> {
+    if !origin.takes(word) {
         return None;
     }
     if VERBAL_ENDINGS.iter().any(|ending| word.ends_with(ending)) {
@@ -118,7 +136,10 @@ impl Exceptions {
 /// Returns the delta rather than the whole expansion so callers can keep generated forms
 /// in their own set — the user's dictionary file must go on recording what the user
 /// typed, not what was derived from it.
-pub fn expand<'a>(lemmas: impl IntoIterator<Item = &'a str>) -> Result<HashSet<String>> {
+pub fn expand<'a>(
+    lemmas: impl IntoIterator<Item = &'a str>,
+    origin: Origin,
+) -> Result<HashSet<String>> {
     // Everything handed in counts as already-present, not just the words that were
     // inflectable: a list carrying both `algebra` and `algebras` must yield neither.
     let originals: HashSet<&str> = lemmas.into_iter().collect();
@@ -140,7 +161,7 @@ pub fn expand<'a>(lemmas: impl IntoIterator<Item = &'a str>) -> Result<HashSet<S
         if irregular.is_some() && word.ends_with("man") {
             continue;
         }
-        if let Some(flags) = flags_for(word) {
+        if let Some(flags) = flags_for(word, origin) {
             annotated.push(format!("{word}/{flags}"));
         }
     }
@@ -172,12 +193,17 @@ fn expand_annotated(annotated: &[String]) -> Result<HashSet<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{expand, flags_for};
+    use super::{Origin, expand};
 
+    /// The forms of an entry of a bundled list.
     fn forms(word: &str) -> Vec<String> {
-        let mut forms: Vec<String> = expand([word]).unwrap().into_iter().collect();
-        forms.sort();
-        forms
+        forms_from(Origin::Bundled, word)
+    }
+
+    fn forms_from(origin: Origin, word: &str) -> Vec<String> {
+        let mut out: Vec<String> = expand([word], origin).unwrap().into_iter().collect();
+        out.sort();
+        out
     }
 
     #[test]
@@ -281,31 +307,59 @@ mod tests {
     }
 
     #[test]
-    fn already_inflected_entries_are_left_alone() {
-        // Wordlists carry both; inflecting the inflection yields only noise.
-        assert_eq!(flags_for("algebras"), None);
-        assert_eq!(flags_for("quotienting"), None);
-        assert_eq!(flags_for("formally"), None);
-        assert!(forms("algebras").is_empty());
+    fn an_inflected_entry_of_a_bundled_list_is_left_alone() {
+        // The lists carry both; inflecting the inflection yields only noise.
+        for word in ["algebras", "quotienting", "formally"] {
+            assert_eq!(forms(word), [] as [String; 0], "{word}");
+        }
+    }
+
+    #[test]
+    fn a_chosen_word_is_taken_to_be_in_its_base_form() {
+        for (word, plural) in [
+            ("class", "classes"),
+            ("blorpus", "blorpuses"),
+            ("embed", "embeds"),
+            ("ring", "rings"),
+            ("assembly", "assemblies"),
+            ("orq", "orqs"),
+            ("z\u{fc}rblat", "z\u{fc}rblats"),
+            ("quasi-functor", "quasi-functors"),
+        ] {
+            assert_eq!(forms_from(Origin::Chosen, word), [plural], "{word}");
+        }
+    }
+
+    #[test]
+    fn a_chosen_word_follows_the_same_exceptions() {
+        assert_eq!(forms_from(Origin::Chosen, "child"), ["children"]);
+        assert_eq!(forms_from(Origin::Chosen, "data"), [] as [String; 0]);
     }
 
     #[test]
     fn nouns_are_not_conjugated() {
         // `quotienting` is the same invention as `childs`; the corpus wants it, the
         // safety argument does not allow it.
-        assert_eq!(flags_for("quotient"), Some("S"));
+        assert_eq!(forms("quotient"), ["quotients"]);
     }
 
     #[test]
     fn short_entries_and_symbols_are_skipped() {
-        assert_eq!(flags_for("fst"), None);
-        assert_eq!(flags_for("C++"), None);
-        assert_eq!(flags_for("Vec"), None);
+        for word in ["fst", "C++", "Vec", "mp3s"] {
+            assert_eq!(forms(word), [] as [String; 0], "{word}");
+        }
+        for word in ["ml", "c++", "mp3", "-", "chern-", "node.js", "a/b"] {
+            assert_eq!(
+                forms_from(Origin::Chosen, word),
+                [] as [String; 0],
+                "{word}"
+            );
+        }
     }
 
     #[test]
     fn expansion_excludes_the_input() {
-        let out = expand(["algebra", "algebras"]).unwrap();
+        let out = expand(["algebra", "algebras"], Origin::Bundled).unwrap();
         assert!(!out.contains("algebra"));
         assert!(!out.contains("algebras"));
     }

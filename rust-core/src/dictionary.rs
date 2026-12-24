@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use tracing::{debug, warn};
 
 use crate::config::{AddTarget, AddTargetName, Config, DictionaryConfig};
-use crate::morphology::{self, inflection};
+use crate::morphology::inflection::{self, Origin};
+use crate::morphology::{self, HYPHENS};
 use crate::site_dictionary::SiteWords;
 
 /// Manages custom dictionaries for the language checker.
@@ -16,6 +17,8 @@ use crate::site_dictionary::SiteWords;
 pub struct Dictionary {
     user_words: HashSet<String>,
     bundled_words: HashSet<String>,
+    /// The words of the wordlists the config names.
+    listed_words: HashSet<String>,
     /// Regular inflections generated from the other two sets by
     /// [`crate::morphology::inflection`].
     ///
@@ -75,6 +78,7 @@ impl Dictionary {
         Self {
             user_words: HashSet::new(),
             bundled_words: HashSet::new(),
+            listed_words: HashSet::new(),
             derived_words: HashSet::new(),
             site_words: HashSet::new(),
             site_derived: HashSet::new(),
@@ -207,7 +211,7 @@ impl Dictionary {
     /// Replaces the site's words.
     pub fn set_site_words(&mut self, words: &[String]) {
         self.site_words = words.iter().map(|w| w.to_lowercase()).collect();
-        self.site_derived = self.forms_of(self.site_words.iter());
+        self.site_derived = self.forms_of(&self.site_words, Origin::Chosen);
     }
 
     /// Accepts one more of the site's words until the site's next list
@@ -215,7 +219,7 @@ impl Dictionary {
     /// dictionary, applied before the site has it.
     fn add_site_word(&mut self, word: &str) {
         let lower = word.to_lowercase();
-        let forms = self.forms_of([&lower]);
+        let forms = self.forms_of([&lower], Origin::Chosen);
         self.site_derived.extend(forms);
         self.site_words.insert(lower);
     }
@@ -224,11 +228,15 @@ impl Dictionary {
     ///
     /// A failed expansion costs the forms, never the words, so it is reported
     /// and stepped over.
-    fn forms_of<'a>(&self, words: impl IntoIterator<Item = &'a String>) -> HashSet<String> {
+    fn forms_of<'a>(
+        &self,
+        words: impl IntoIterator<Item = &'a String>,
+        origin: Origin,
+    ) -> HashSet<String> {
         if !self.inflect {
             return HashSet::new();
         }
-        inflection::expand(words.into_iter().map(String::as_str)).unwrap_or_else(|error| {
+        inflection::expand(words.into_iter().map(String::as_str), origin).unwrap_or_else(|error| {
             warn!(%error, "Could not inflect dictionary words; exact matching only");
             HashSet::new()
         })
@@ -300,7 +308,7 @@ impl Dictionary {
         let resolved = Self::wordlist_path(path, base)?;
         let content = std::fs::read_to_string(&resolved)
             .map_err(|e| anyhow::anyhow!("Cannot read wordlist {}: {e}", resolved.display()))?;
-        self.problem = parse_wordlist_into(&content, &resolved, &mut self.bundled_words);
+        self.problem = parse_wordlist_into(&content, &resolved, &mut self.listed_words);
         Ok(())
     }
 
@@ -335,9 +343,9 @@ impl Dictionary {
             // check is replaced, not followed.
             crate::fs_util::write_replacing(&resolved, text.as_bytes())?;
         }
-        let forms = self.forms_of([&lower]);
+        let forms = self.forms_of([&lower], Origin::Chosen);
         self.derived_words.extend(forms);
-        self.bundled_words.insert(lower);
+        self.listed_words.insert(lower);
         Ok(())
     }
 
@@ -432,7 +440,7 @@ impl Dictionary {
     pub fn add_word(&mut self, word: &str) -> Result<()> {
         let lower = single_word(word)?.to_lowercase();
         if self.user_words.insert(lower.clone()) {
-            let forms = self.forms_of([&lower]);
+            let forms = self.forms_of([&lower], Origin::Chosen);
             self.derived_words.extend(forms);
             self.persist()?;
         }
@@ -445,7 +453,9 @@ impl Dictionary {
     /// words added later are inflected by [`Self::add_word`] instead.
     pub fn derive_inflections(&mut self) {
         let own = self.user_words.iter().filter(|_| self.use_own);
-        self.derived_words = self.forms_of(own.chain(&self.bundled_words));
+        let mut derived = self.forms_of(own.chain(&self.listed_words), Origin::Chosen);
+        derived.extend(self.forms_of(&self.bundled_words, Origin::Bundled));
+        self.derived_words = derived;
     }
 
     /// Check if a word is in the dictionary (case-insensitive).
@@ -456,19 +466,44 @@ impl Dictionary {
     /// word handed to us is whatever span the engine reported, and the engines
     /// disagree about whether a compound is one token or two — matching both
     /// shapes here is the only place that can be correct for either.
+    ///
+    /// The possessive of a known word is known too: some engines report `LangCheck's`
+    /// as one word, others split it.
     #[must_use]
     pub fn contains(&self, word: &str) -> bool {
         let lower = word.to_lowercase();
-        if self.contains_exact(&lower) {
-            return true;
-        }
-        self.is_known_compound(&lower)
+        self.contains_exact(&lower)
+            || self.is_known_compound(&lower)
+            || ["'s", "\u{2019}s"]
+                .iter()
+                .find_map(|ending| lower.strip_suffix(ending))
+                .is_some_and(|owner| self.contains_exact(owner) || self.is_known_compound(owner))
+    }
+
+    /// Whether the word at `start..end` of `text` is part of a hyphenated entry.
+    ///
+    /// Engines that split on the hyphen report the `blorv` of `quasi-blorv`, which an
+    /// entry for the whole does not match. Only that entry counts: `blorv` alone, or in
+    /// another compound, is still unknown.
+    #[must_use]
+    pub fn contains_around(&self, text: &str, start: usize, end: usize) -> bool {
+        let (Some(before), Some(after)) = (text.get(..start), text.get(end..)) else {
+            return false;
+        };
+        let part = |c: char| c.is_alphanumeric() || HYPHENS.contains(&c);
+        let from = before.trim_end_matches(part).len();
+        let to = text.len() - after.trim_start_matches(part).len();
+        let whole = &text[from..to];
+        whole.len() > end - start
+            && whole.contains(HYPHENS)
+            && self.contains_exact(&whole.to_lowercase().replace(HYPHENS, "-"))
     }
 
     /// Look a single already-lowercased token up in all three sets.
     fn contains_exact(&self, lower: &str) -> bool {
         (self.use_own && self.user_words.contains(lower))
             || self.bundled_words.contains(lower)
+            || self.listed_words.contains(lower)
             || self.derived_words.contains(lower)
             || (self.use_site
                 && (self.site_words.contains(lower) || self.site_derived.contains(lower)))
@@ -481,7 +516,6 @@ impl Dictionary {
     /// or a doubled `--` — which would otherwise decide "every part is known"
     /// over a single token, or over nothing at all.
     fn is_known_compound(&self, lower: &str) -> bool {
-        const HYPHENS: [char; 3] = ['-', '\u{2010}', '\u{2011}'];
         lower.contains(HYPHENS)
             && lower
                 .split(HYPHENS)
@@ -494,6 +528,7 @@ impl Dictionary {
             .iter()
             .filter(|_| self.use_own)
             .chain(self.bundled_words.iter())
+            .chain(self.listed_words.iter())
             .chain(self.site_words.iter().filter(|_| self.use_site))
     }
 
@@ -516,7 +551,7 @@ impl Dictionary {
 
     #[must_use]
     pub fn len(&self) -> usize {
-        self.user_words.len() + self.bundled_words.len()
+        self.user_words.len() + self.bundled_words.len() + self.listed_words.len()
     }
 
     /// How many inflected forms were generated from those words.
@@ -528,7 +563,7 @@ impl Dictionary {
     /// Whether the dictionary is empty.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.user_words.is_empty() && self.bundled_words.is_empty()
+        self.len() == 0
     }
 
     /// Persist only user-added words to the workspace dictionary file.
@@ -1164,6 +1199,46 @@ mod tests {
         // A name that only looks like one is an ordinary file.
         dict.add_to_wordlist(Path::new(".github/terms.txt"), dir.path(), "zorbat")
             .unwrap();
+    }
+
+    #[test]
+    fn the_possessive_of_a_known_word_is_known() {
+        let (_dir, mut dict, _) = workspace(&[
+            (
+                ".languagecheck.yaml",
+                "dictionaries:\n  paths: [terms.txt]\n",
+            ),
+            ("terms.txt", "zorbat\n"),
+        ]);
+        dict.add_word("Blorp").unwrap();
+        dict.set_site_words(&["quuxel".into()]);
+        for owner in [
+            "Blorp",
+            "blorp",
+            "zorbat",
+            "quuxel",
+            "webpack",
+            "blorp-zorbat",
+        ] {
+            for word in [format!("{owner}'s"), format!("{owner}\u{2019}s")] {
+                assert!(dict.contains(&word), "{word}");
+            }
+        }
+        for word in ["xyzzy's", "'s", "blorp's's"] {
+            assert!(!dict.contains(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn a_word_of_a_wordlist_inflects_like_an_added_one() {
+        let (_dir, dict, _) = workspace(&[
+            (
+                ".languagecheck.yaml",
+                "dictionaries:\n  paths: [terms.txt]\n",
+            ),
+            ("terms.txt", "blorpus\n"),
+        ]);
+        assert!(dict.contains("blorpuses"));
     }
 
     #[test]

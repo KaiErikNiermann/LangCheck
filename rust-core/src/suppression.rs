@@ -178,7 +178,12 @@ fn classify(diagnostic: &Diagnostic, text: &str, ctx: &SuppressionContext<'_>) -
     );
 
     if let Some(dictionary) = ctx.dictionary
-        && dictionary.contains(word)
+        && (dictionary.contains(word)
+            || dictionary.contains_around(
+                text,
+                diagnostic.start_byte as usize,
+                diagnostic.end_byte as usize,
+            ))
     {
         return Outcome::Drop;
     }
@@ -441,6 +446,29 @@ mod tests {
         dict.add_word("ackermann").unwrap();
         let ctx = SuppressionContext::new().with_dictionary(&dict);
         assert!(should_suppress(&spelling_diagnostic(0, 9), text, &ctx));
+    }
+
+    #[test]
+    fn a_hyphenated_entry_covers_the_part_an_engine_reports() {
+        let mut dict = Dictionary::new();
+        dict.add_word("quasi-blorv").unwrap();
+        let ctx = SuppressionContext::new().with_dictionary(&dict);
+        for (text, reported, known) in [
+            ("a quasi-blorv here", "blorv", true),
+            ("Quasi\u{2011}Blorv", "Blorv", true),
+            ("two quasi-blorvs", "blorvs", true),
+            ("a blorv here", "blorv", false),
+            ("a pseudo-blorv here", "blorv", false),
+            ("a quasi-blorv-ish one", "blorv", false),
+            ("quasi - blorv", "blorv", false),
+        ] {
+            let start = text.find(reported).unwrap();
+            let span = spelling_diagnostic(
+                u32::try_from(start).unwrap(),
+                u32::try_from(start + reported.len()).unwrap(),
+            );
+            assert_eq!(should_suppress(&span, text, &ctx), known, "{text}");
+        }
     }
 
     #[test]
