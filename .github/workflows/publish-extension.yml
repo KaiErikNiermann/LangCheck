@@ -1,0 +1,76 @@
+name: Publish Extension
+
+# Sends a release's VSIX to the extension stores. The Release workflow calls
+# it; by hand it publishes a release that a store turned down, without
+# building or tagging anything again.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+    secrets:
+      VSCE_PAT:
+        required: true
+      OVSX_PAT:
+        required: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release to publish, such as v0.8.0"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAG: ${{ inputs.tag }}
+
+# One job per store, so that one refusing a version does not hold back the
+# other, and a failed one can be run again alone.
+jobs:
+  marketplace:
+    name: VS Code Marketplace
+    runs-on: ubuntu-latest
+    steps:
+      # vsce 4 and ovsx 1.4 both require Node >= 22; without this the job
+      # runs on whatever Node the runner image ships.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Download the release's VSIX
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.vsix' --dir vsix
+
+      - name: Publish
+        run: npx @vscode/vsce@4.1.1 publish --packagePath vsix/*.vsix
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+
+  # Open VSX is the registry VSCodium and other non-Microsoft builds read.
+  # Namespace `KaiErikNiermann` must exist there before the first publish:
+  #   npx ovsx create-namespace KaiErikNiermann -p "$OVSX_PAT"
+  open-vsx:
+    name: Open VSX
+    runs-on: ubuntu-latest
+    # Job-level so the steps can gate on it: a step's own `env:` block is not
+    # visible to that step's `if:`.
+    env:
+      OVSX_PAT: ${{ secrets.OVSX_PAT }}
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Download the release's VSIX
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.vsix' --dir vsix
+
+      - name: Publish
+        if: env.OVSX_PAT != ''
+        run: npx ovsx@1.4.0 publish vsix/*.vsix -p "$OVSX_PAT"
+
+      - name: Warn when the publish was skipped
+        if: env.OVSX_PAT == ''
+        run: echo "::warning::OVSX_PAT is unset — this release was not published to Open VSX, so VSCodium users will not see it."
