@@ -144,7 +144,10 @@ jobs:
           PROTOC_URL="https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/${PROTOC_ASSET}"
           retry curl -fsSL "$PROTOC_URL" -o /tmp/protoc.zip
           if [ "${{ runner.os }}" = "Windows" ]; then
-            unzip -o /tmp/protoc.zip -d "$HOME/.local"
+            # Windows' own tar, which reads zip files: the runner images no
+            # longer have unzip, and Git's tar cannot.
+            mkdir -p "$HOME/.local"
+            "$SYSTEMROOT/System32/tar.exe" -xf "$(cygpath -w /tmp/protoc.zip)" -C "$(cygpath -w "$HOME/.local")"
             echo "$HOME/.local/bin" >> "$GITHUB_PATH"
             export PATH="$HOME/.local/bin:$PATH"
             echo "PROTOC=$(cygpath -w "$HOME/.local/bin/protoc.exe")" >> "$GITHUB_ENV"
