@@ -154,7 +154,10 @@ jobs:
           # Corrupt the installed dictionary and confirm the checker says so
           # rather than reporting every Hebrew word as a misspelling.
           printf 'not a dictionary' > smoke-dicts/he_IL.dic
-          if ./target/release/language-check packs verify he 2>&1 | tee verify.txt | grep -q 'entries, readable'; then
+          # Not piped into `grep -q`: it stops reading at the match, and under
+          # pipefail that could make the match count as a failure of the pipe.
+          ./target/release/language-check packs verify he > verify.txt 2>&1 || true
+          if grep -q 'entries, readable' verify.txt; then
             echo "::error::a corrupted pack verified clean"; cat verify.txt; exit 1
           fi
           cat verify.txt
