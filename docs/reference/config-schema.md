@@ -264,6 +264,8 @@ accepts that compound and nothing else: `quasi-blorv` does not accept `blorv`.
 
 *Add to dictionary* in the editor writes to `.languagecheck/dictionary.txt` in the
 workspace. That file is yours; the bundled wordlists are never written back to it.
+Each added word goes on a new line at the end, and your comments (lines starting
+with `#`) and the order of the lines stay as they are.
 
 In this file and in every wordlist, each word goes on its own line. A line with
 several words never matches, and is warned about on the command line and in the

@@ -22,8 +22,7 @@ pub struct Dictionary {
     /// Regular inflections generated from the other two sets by
     /// [`crate::morphology::inflection`].
     ///
-    /// Third set rather than folded into `bundled_words` so that [`Self::persist`] is
-    /// correct by construction: it reads `user_words` alone, and no derived form can
+    /// Third set rather than folded into `user_words`, so that no derived form can
     /// ever reach the file that records what the user actually typed.
     derived_words: HashSet<String>,
     /// The site's own dictionary (`crate::site_dictionary`), lowercased, and its
@@ -99,8 +98,8 @@ impl Dictionary {
     ///
     /// # Errors
     ///
-    /// When the workspace's own word list cannot be read. Going on without it
-    /// would let the next added word overwrite it.
+    /// When the workspace's own word list cannot be read: going on without it
+    /// would report every word in it.
     pub fn for_workspace(
         root: &Path,
         config: &Config,
@@ -320,23 +319,8 @@ impl Dictionary {
     pub fn add_to_wordlist(&mut self, path: &Path, base: &Path, word: &str) -> Result<()> {
         let word = single_word(word)?;
         let resolved = Self::writable_wordlist(path, base)?;
-        let content = std::fs::read_to_string(&resolved)?;
+        append_word(&resolved, std::fs::read_to_string(&resolved)?, word)?;
         let lower = word.to_lowercase();
-        let present = content
-            .lines()
-            .map(str::trim)
-            .any(|line| !line.starts_with('#') && line.to_lowercase() == lower);
-        if !present {
-            let mut text = content;
-            if !text.is_empty() && !text.ends_with('\n') {
-                text.push('\n');
-            }
-            text.push_str(word);
-            text.push('\n');
-            // Replaces the file by rename: a link put at its path since the
-            // check is replaced, not followed.
-            crate::fs_util::write_replacing(&resolved, text.as_bytes())?;
-        }
         let forms = self.forms_of([&lower], Origin::Chosen);
         self.derived_words.extend(forms);
         self.listed_words.insert(lower);
@@ -436,7 +420,7 @@ impl Dictionary {
         if self.user_words.insert(lower.clone()) {
             let forms = self.forms_of([&lower], Origin::Chosen);
             self.derived_words.extend(forms);
-            self.persist()?;
+            self.persist(&lower)?;
         }
         Ok(())
     }
@@ -561,16 +545,33 @@ impl Dictionary {
         self.len() == 0
     }
 
-    /// Persist only user-added words to the workspace dictionary file.
-    fn persist(&self) -> Result<()> {
+    /// Adds `word` to the workspace dictionary file, keeping what is in it.
+    ///
+    /// The file is the user's: its comments, order and capitals stay, and so do
+    /// lines written since it was loaded.
+    fn persist(&self, word: &str) -> Result<()> {
         let Some(path) = &self.workspace_path else {
             return Ok(());
         };
-
-        let mut words: Vec<&str> = self.user_words.iter().map(String::as_str).collect();
-        words.sort_unstable();
-        let content = words.join("\n");
-        crate::fs_util::write_replacing(path, (content + "\n").as_bytes())
+        let content = match std::fs::symlink_metadata(path) {
+            // A repository can link its dictionary to any file of the user's.
+            // The link is replaced, and only the words read through it are
+            // kept: copying the text would put that file in the repository.
+            Ok(meta) if meta.is_symlink() => {
+                let mut words: Vec<&str> = self
+                    .user_words
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|known| *known != word)
+                    .collect();
+                words.sort_unstable();
+                words.join("\n")
+            }
+            Ok(_) => std::fs::read_to_string(path)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(e) => return Err(e.into()),
+        };
+        append_word(path, content, word)
     }
 }
 
@@ -601,6 +602,28 @@ fn refuse_repository_internals(path: &Path) -> Result<()> {
         path.display()
     );
     Ok(())
+}
+
+/// Writes `content`, what the wordlist at `path` holds, back with `word` on a
+/// line of its own at the end. Nothing is written when a line has it already.
+fn append_word(path: &Path, content: String, word: &str) -> Result<()> {
+    let lower = word.to_lowercase();
+    let present = content
+        .lines()
+        .map(str::trim)
+        .any(|line| !line.starts_with('#') && line.to_lowercase() == lower);
+    if present {
+        return Ok(());
+    }
+    let mut text = content;
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(word);
+    text.push('\n');
+    // Replaces the file by rename: a link put at its path since it was checked
+    // is replaced, not followed.
+    crate::fs_util::write_replacing(path, text.as_bytes())
 }
 
 /// `word` trimmed, refused when it is not one word: such an entry never matches.
@@ -1241,6 +1264,48 @@ mod tests {
         let (dir, mut dict, _) = workspace(&[]);
         assert!(dict.add_word("Zorblat Quux").is_err());
         assert!(!dir.path().join(".languagecheck/dictionary.txt").exists());
+    }
+
+    #[test]
+    fn adding_a_word_keeps_every_line_of_the_file() {
+        let before = "# Product names\nZorbix\n\n# People\nQuuxley\nAckerlund";
+        let (dir, mut dict, _) = workspace(&[(".languagecheck/dictionary.txt", before)]);
+        dict.add_word("Blorpus").unwrap();
+        dict.add_word("zorbix").unwrap();
+        let written =
+            std::fs::read_to_string(dir.path().join(".languagecheck/dictionary.txt")).unwrap();
+        assert_eq!(written, format!("{before}\nblorpus\n"));
+    }
+
+    #[test]
+    fn adding_a_word_keeps_lines_written_since_loading() {
+        let (dir, mut dict, _) = workspace(&[(".languagecheck/dictionary.txt", "zorbix\n")]);
+        let file = dir.path().join(".languagecheck/dictionary.txt");
+        std::fs::write(&file, "zorbix\nquuxley\n").unwrap();
+        dict.add_word("blorpus").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "zorbix\nquuxley\nblorpus\n"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_dictionary_is_replaced_without_copying_its_text() {
+        let outside = tempfile::tempdir().unwrap();
+        let target = outside.path().join("private.txt");
+        let text = "a private line\nzorbix\n";
+        std::fs::write(&target, text).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(".languagecheck/dictionary.txt");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&target, &file).unwrap();
+
+        let mut dict = Dictionary::load(dir.path()).unwrap();
+        dict.add_word("blorpus").unwrap();
+        assert!(!std::fs::symlink_metadata(&file).unwrap().is_symlink());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "zorbix\nblorpus\n");
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), text);
     }
 
     #[test]
