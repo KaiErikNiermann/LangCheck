@@ -137,6 +137,15 @@ mod tests {
     }
 
     #[test]
+    fn only_ch_and_sh_take_es() {
+        assert_eq!(forms("path"), ["paths"]);
+        assert_eq!(forms("graph"), ["graphs"]);
+        assert_eq!(forms("length"), ["lengths"]);
+        assert_eq!(forms("branch"), ["branches"]);
+        assert_eq!(forms("hash"), ["hashes"]);
+    }
+
+    #[test]
     fn a_doubling_stem_is_given_no_past_or_progressive() {
         // `occur` + `ed` would be spelled `occured` by these rules, which is a typo.
         assert_eq!(flags_for("occur"), Some("S"));
