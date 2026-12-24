@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { execFileSync } from 'child_process';
 import * as os from 'os';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -15,7 +16,7 @@ vi.mock('os', async (importOriginal) => {
 // Import after mocking
 import { EventEmitter } from 'events';
 
-import { getPlatformArchiveName, binaryExists, downloadFile, computeSha256 } from '../core/downloader';
+import { getPlatformArchiveName, binaryExists, downloadFile, computeSha256, installFromArchive } from '../core/downloader';
 import type { HttpGet } from '../core/downloader';
 
 describe('downloader', () => {
@@ -54,6 +55,55 @@ describe('downloader', () => {
             vi.mocked(os.platform).mockReturnValue('freebsd' as NodeJS.Platform);
             vi.mocked(os.arch).mockReturnValue('x64');
             expect(() => getPlatformArchiveName()).toThrow('Unsupported platform');
+        });
+    });
+
+    describe('installFromArchive', () => {
+        let tmpDir: string;
+
+        beforeEach(() => {
+            tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dl-install-'));
+        });
+
+        afterEach(() => {
+            fs.rmSync(tmpDir, { recursive: true, force: true });
+        });
+
+        /** An archive as the release workflow makes it, by `tar` itself. */
+        function archive(files: Record<string, string>): string {
+            const from = path.join(tmpDir, 'dist');
+            fs.mkdirSync(from);
+            for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(from, name), content);
+            const file = path.join(tmpDir, 'core.tar.gz');
+            // eslint-disable-next-line sonarjs/no-os-command-from-path -- a test's own archive
+            execFileSync('tar', ['czf', file, '-C', from, ...Object.keys(files)]);
+            return file;
+        }
+
+        it.each([
+            { platform: 'linux', exe: '' },
+            { platform: 'win32', exe: '.exe' },
+        ] as const)('puts the command line beside the server on $platform', async ({ platform, exe }) => {
+            vi.mocked(os.platform).mockReturnValue(platform);
+            const bin = path.join(tmpDir, 'bin');
+            fs.mkdirSync(bin);
+            const server = await installFromArchive(
+                archive({ [`language-check${exe}`]: 'cli', [`language-check-server${exe}`]: 'server' }), bin);
+            expect(server).toBe(path.join(bin, `language-check-server${exe}`));
+            expect(fs.readFileSync(server, 'utf8')).toBe('server');
+            // Installing a spelling dictionary runs this one.
+            const cli = path.join(bin, `language-check${exe}`);
+            expect(fs.readFileSync(cli, 'utf8')).toBe('cli');
+            expect(fs.statSync(cli).mode & 0o111).not.toBe(0);
+            expect(fs.readdirSync(bin)).toHaveLength(2);
+        });
+
+        it('installs nothing from an archive without a server', async () => {
+            vi.mocked(os.platform).mockReturnValue('linux');
+            const bin = path.join(tmpDir, 'bin');
+            fs.mkdirSync(bin);
+            await expect(installFromArchive(archive({ 'language-check': 'cli' }), bin)).rejects.toThrow('does not contain language-check-server');
+            expect(fs.readdirSync(bin)).toEqual([]);
         });
     });
 

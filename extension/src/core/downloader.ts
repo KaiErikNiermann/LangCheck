@@ -9,7 +9,9 @@ import * as zlib from 'zlib';
 
 import { GITHUB_REPO } from '../shared/links';
 
-const BINARY_NAME = 'language-check-server';
+const SERVER_NAME = 'language-check-server';
+/** The command line, which installs spelling dictionaries. It is run from beside the server. */
+const CLI_NAME = 'language-check';
 
 interface ReleaseAsset {
     name: string;
@@ -44,14 +46,14 @@ export function getPlatformArchiveName(): string {
     return `language-check-${target}.tar.gz`;
 }
 
-/** The server binary name inside the archive for the current platform. */
-function serverBinaryName(): string {
-    return os.platform() === 'win32' ? `${BINARY_NAME}.exe` : BINARY_NAME;
+/** A binary's file name on the current platform, in the archive and on disk. */
+function binaryFileName(name: string): string {
+    return os.platform() === 'win32' ? `${name}.exe` : name;
 }
 
 /** Check if the core binary already exists at the given path. */
 export function binaryExists(binDir: string): boolean {
-    return fs.existsSync(path.join(binDir, serverBinaryName()));
+    return fs.existsSync(path.join(binDir, binaryFileName(SERVER_NAME)));
 }
 
 /** Download the core binary for the current platform from GitHub Releases.
@@ -93,7 +95,6 @@ export async function downloadBinary(
     // Ensure bin directory exists
     fs.mkdirSync(binDir, { recursive: true });
 
-    const destPath = path.join(binDir, serverBinaryName());
     const archivePath = path.join(binDir, archiveName);
 
     progress.report({ message: '(2/3) Downloading…' });
@@ -142,28 +143,17 @@ export async function downloadBinary(
         }
     }
 
-    // Extract the server binary from the tar.gz archive
     progress.report({ message: '(3/3) Extracting binary…' });
-    const binaryName = serverBinaryName();
-    const extracted = await extractFileFromTarGz(archivePath, binaryName);
-
-    if (!extracted) {
+    let destPath: string;
+    try {
+        destPath = await installFromArchive(archivePath, binDir);
+    } catch (err) {
         fs.unlinkSync(archivePath);
         throw new Error(
-            `Archive does not contain ${binaryName}.\n` +
-            `Download manually from: https://github.com/${GITHUB_REPO}/releases/tag/${release.tag_name}`
+            `${err instanceof Error ? err.message : String(err)}\n` +
+            `Download manually from: https://github.com/${GITHUB_REPO}/releases/tag/${release.tag_name}`,
+            { cause: err },
         );
-    }
-
-    // Write the extracted binary
-    const tempPath = `${destPath}.tmp`;
-    fs.writeFileSync(tempPath, extracted);
-    fs.renameSync(tempPath, destPath);
-
-    // Make executable on Unix
-    if (os.platform() !== 'win32') {
-        // eslint-disable-next-line sonarjs/file-permissions -- the downloaded core binary must be executable by its owner; 0o755 is the standard mode for an installed executable
-        fs.chmodSync(destPath, 0o755);
     }
 
     // Clean up the downloaded archive
@@ -171,6 +161,28 @@ export async function downloadBinary(
 
     progress.report({ message: 'Installed successfully' });
     return destPath;
+}
+
+/**
+ * Install the server and the command line from a release archive into `binDir`,
+ * and return the server's path.
+ *
+ * The server goes last: its presence is what says the core is installed, so an
+ * install cut short is done again.
+ */
+export async function installFromArchive(archivePath: string, binDir: string): Promise<string> {
+    const tar = await readTarGz(archivePath);
+    const server = binaryFileName(SERVER_NAME);
+    if (!extractFromTar(tar, server)) throw new Error(`Archive does not contain ${server}.`);
+    for (const name of [binaryFileName(CLI_NAME), server]) {
+        const content = extractFromTar(tar, name);
+        if (!content) continue;
+        const destPath = path.join(binDir, name);
+        const tempPath = `${destPath}.tmp`;
+        fs.writeFileSync(tempPath, content, { mode: 0o755 });
+        fs.renameSync(tempPath, destPath);
+    }
+    return path.join(binDir, server);
 }
 
 /** The release asset listing one SHA-256 per archive. */
@@ -430,12 +442,12 @@ export function downloadFile(
 }
 
 /**
- * Extract a single file from a .tar.gz archive by name.
+ * Read a .tar.gz archive as the tar it holds.
  *
- * Uses Node's built-in zlib for gzip decompression and parses the tar
- * format directly — no external dependencies required.
+ * Uses Node's built-in zlib; `extractFromTar` parses the tar format directly,
+ * so no external dependencies are required.
  */
-function extractFileFromTarGz(archivePath: string, fileName: string): Promise<Buffer | null> {
+function readTarGz(archivePath: string): Promise<Buffer> {
     return new Promise((resolve, reject) => {
         const chunks: Buffer[] = [];
         const gunzip = zlib.createGunzip();
@@ -444,15 +456,7 @@ function extractFileFromTarGz(archivePath: string, fileName: string): Promise<Bu
         input.pipe(gunzip);
 
         gunzip.on('data', (chunk: Buffer) => chunks.push(chunk));
-        gunzip.on('end', () => {
-            try {
-                const tar = Buffer.concat(chunks);
-                const result = extractFromTar(tar, fileName);
-                resolve(result);
-            } catch (e) {
-                reject(e);
-            }
-        });
+        gunzip.on('end', () => resolve(Buffer.concat(chunks)));
         gunzip.on('error', reject);
         input.on('error', reject);
     });
