@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
 
   interface Diagnostic {
     id: string;
@@ -27,6 +27,8 @@
    * lightbulb, which is built for scrolling.
    */
   const KEYABLE_SUGGESTIONS = 10;
+  /** How many of them high-performance mode shows. */
+  const LOW_RESOURCE_SUGGESTIONS = 3;
 
   let diagnostics: Diagnostic[] = $state([]);
   let currentIndex = $state(0);
@@ -37,6 +39,7 @@
   let scope: Scope = $state('file');
   let filesWithIssues = $state(0);
   let help: HTMLDialogElement;
+  let actionList: HTMLElement | undefined = $state();
 
   /** The keys the header lists while the panel is wide enough for them. */
   const HEADER_KEYS = [
@@ -85,6 +88,8 @@
           break;
         }
         case 'setLowResource':
+          // Another number of suggestions shown gives the actions other places.
+          if (lowResource !== message.payload) selectedAction = 0;
           lowResource = message.payload;
           break;
         case 'loading':
@@ -142,10 +147,10 @@
     // Vim-style + arrow navigation for action selection
     if (event.key === 'ArrowDown' || event.key === 'j') {
       event.preventDefault();
-      selectedAction = Math.min(selectedAction + 1, actionCount - 1);
+      select(Math.min(selectedAction + 1, actionCount - 1));
     } else if (event.key === 'ArrowUp' || event.key === 'k') {
       event.preventDefault();
-      selectedAction = Math.max(selectedAction - 1, 0);
+      select(Math.max(selectedAction - 1, 0));
     } else if (event.key === 'Enter') {
       event.preventDefault();
       executeSelectedAction();
@@ -177,14 +182,27 @@
     selectedAction = 0;
   });
 
+  /** Select an action by key, and scroll it into view: Enter must not apply one out of sight. */
+  async function select(action: number) {
+    selectedAction = action;
+    await tick();
+    actionList?.querySelector('.action.selected')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** The suggestions that have a button, which are the ones that can be selected. */
+  function shownSuggestions(diag: Diagnostic): string[] {
+    return diag.suggestions.slice(0, lowResource ? LOW_RESOURCE_SUGGESTIONS : KEYABLE_SUGGESTIONS);
+  }
+
   function executeSelectedAction() {
     const current = diagnostics[currentIndex];
     if (!current) return;
-    if (selectedAction < current.suggestions.length) {
+    const shown = shownSuggestions(current).length;
+    if (selectedAction < shown) {
       applyFix(selectedAction);
       return;
     }
-    switch (otherActions(current)[selectedAction - current.suggestions.length]) {
+    switch (otherActions(current)[selectedAction - shown]) {
       case 'dictionary':
         addToDictionary();
         break;
@@ -202,7 +220,7 @@
   let actionCount = $derived.by(() => {
     const current = diagnostics[currentIndex];
     if (!current) return 0;
-    return current.suggestions.length + otherActions(current).length;
+    return shownSuggestions(current).length + otherActions(current).length;
   });
 
   function applyFix(suggestionIndex: number) {
@@ -377,8 +395,8 @@
       <div class="message">{current.message}</div>
 
       <!-- Action buttons -->
-      <div class="actions">
-        {#each current.suggestions.slice(0, lowResource ? 3 : KEYABLE_SUGGESTIONS) as suggestion, i}
+      <div class="actions" bind:this={actionList}>
+        {#each shownSuggestions(current) as suggestion, i}
           <button
             class="action"
             class:selected={selectedAction === i}
@@ -389,8 +407,8 @@
             <span class="action-title">{current.suggestionLabels[i] ?? suggestion}</span>
           </button>
         {/each}
-        {#if lowResource && current.suggestions.length > 3}
-          <div class="more-hint">+{current.suggestions.length - 3} more (keys 4-9)</div>
+        {#if lowResource && current.suggestions.length > LOW_RESOURCE_SUGGESTIONS}
+          <div class="more-hint">+{current.suggestions.length - LOW_RESOURCE_SUGGESTIONS} more (keys 4-9)</div>
         {:else if current.suggestions.length > KEYABLE_SUGGESTIONS}
           <div class="more-hint">
             +{current.suggestions.length - KEYABLE_SUGGESTIONS} more in the quick fix menu
@@ -400,7 +418,7 @@
         {#each otherActions(current) as action, i}
           <button
             class="action"
-            class:selected={selectedAction === current.suggestions.length + i}
+            class:selected={selectedAction === shownSuggestions(current).length + i}
             onclick={action === 'dictionary' ? addToDictionary : ignore}
             type="button"
           >

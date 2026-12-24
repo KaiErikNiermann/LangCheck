@@ -38,6 +38,8 @@ export interface SpeedFixScenario {
 const RECHECK_SETTLE_MS = 3_000;
 /** How often a refused key is pressed again before the test gives up. */
 const MAX_RETRIES = 5;
+/** More suggestions than the panel shows, as LanguageTool often gives. */
+const MANY_SUGGESTIONS = 12;
 
 export const SPEEDFIX_SCENARIOS: readonly SpeedFixScenario[] = [
     {
@@ -96,6 +98,53 @@ export const SPEEDFIX_SCENARIOS: readonly SpeedFixScenario[] = [
             await expect(panel.locator('.action.selected .action-title')).toHaveText('Tea');
             await driver.press('Enter');
             await expect.poll(() => driver.editorText()).toContain('Tea cat sat on the mat.');
+        },
+    },
+    {
+        // The bundled engine gives three suggestions at most, so more are put
+        // into the findings on their way to the panel.
+        name: 'with more suggestions than are shown, the arrow keys stay on the actions that are',
+        async run(driver, expect) {
+            const panel = await driver.open('apply.md');
+            await expect(panel.locator('.error-text')).toHaveText('Teh');
+            await panel.locator('.panel-root').evaluate((root, count) => {
+                const suggestions = Array.from({ length: count }, (_, i) => `fix ${i + 1}`);
+                // Where the data is read, since the panel's own listener was
+                // there first and so runs before any added here.
+                const event = root.ownerDocument.defaultView!.MessageEvent.prototype;
+                const read = Object.getOwnPropertyDescriptor(event, 'data')!.get!;
+                Object.defineProperty(event, 'data', {
+                    get(this: unknown): unknown {
+                        const data = read.call(this) as { type?: string; payload: object[] } | null;
+                        if (data?.type !== 'setDiagnostics') return data;
+                        return { ...data, payload: data.payload.map((finding) => ({ ...finding, suggestions, suggestionLabels: suggestions })) };
+                    },
+                });
+            }, MANY_SUGGESTIONS);
+            await driver.press('r');
+            const titles = panel.locator('.action .action-title');
+            const selected = panel.locator('.action.selected');
+            const walk = async (): Promise<void> => {
+                await expect(selected.locator('.action-title')).toHaveText('fix 1');
+                for (const title of (await titles.allTextContents()).slice(1)) {
+                    await driver.press('ArrowDown');
+                    await expect(selected.locator('.action-title')).toHaveText(title);
+                    await expect(selected).toBeInViewport({ ratio: 0.9 });
+                }
+                await expect(selected.locator('.action-title')).toHaveText('Ignore');
+            };
+            await expect(titles).toHaveCount(12);
+            await walk();
+            // High-performance mode shows three.
+            await panel.locator('.panel-root').evaluate((root) => {
+                root.ownerDocument.defaultView!.postMessage({ type: 'setLowResource', payload: true }, '*');
+            });
+            await expect(titles).toHaveText(['fix 1', 'fix 2', 'fix 3', 'Add to Dictionary', 'Ignore']);
+            await walk();
+            await driver.press('ArrowUp');
+            await driver.press('Enter');
+            await expect.poll(() => driver.dictionary()).toContain('teh');
+            expect(await driver.editorText()).toContain('Teh cat');
         },
     },
     {
