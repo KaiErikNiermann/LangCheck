@@ -14,7 +14,7 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 
-import { eventually, fixture, openInEditor, ourDiagnostics } from './helpers';
+import { eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
 
 const BUDGET_MS = 45_000;
 
@@ -42,7 +42,7 @@ suite('dictionary edits', () => {
 
     teardown(async function () {
         this.timeout(BUDGET_MS);
-        await vscode.workspace.fs.writeFile(wordsUri, Buffer.from(originalWords, 'utf8'));
+        await writeWatched('words.txt', originalWords);
         // Shown first: removing a word takes the re-check path, and that
         // re-checks the visible editors. A document left hidden by the test
         // above would wait for a check that is correctly not being run.
@@ -83,10 +83,7 @@ suite('dictionary edits', () => {
         this.timeout(BUDGET_MS + 30_000);
         await baseline();
 
-        await vscode.workspace.fs.writeFile(
-            wordsUri,
-            Buffer.from(`${originalWords}zorblat\n`, 'utf8'),
-        );
+        await writeWatched('words.txt', `${originalWords}zorblat\n`);
 
         await eventually(
             'the very first wordlist edit to take effect',
@@ -99,10 +96,7 @@ suite('dictionary edits', () => {
         this.timeout(BUDGET_MS + 30_000);
         await baseline();
 
-        await vscode.workspace.fs.writeFile(
-            wordsUri,
-            Buffer.from(`${originalWords}zorblat\n`, 'utf8'),
-        );
+        await writeWatched('words.txt', `${originalWords}zorblat\n`);
 
         await eventually(
             'the accepted word to go',
@@ -124,10 +118,7 @@ suite('dictionary edits', () => {
         }, 10);
 
         try {
-            await vscode.workspace.fs.writeFile(
-                wordsUri,
-                Buffer.from(`${originalWords}zorblat\n`, 'utf8'),
-            );
+            await writeWatched('words.txt', `${originalWords}zorblat\n`);
             await eventually(
                 'the accepted word to go',
                 () => (!words().has('zorblat') ? true : undefined),
@@ -150,10 +141,7 @@ suite('dictionary edits', () => {
         this.timeout(BUDGET_MS + 30_000);
         await baseline();
 
-        await vscode.workspace.fs.writeFile(
-            wordsUri,
-            Buffer.from(`${originalWords}zorblat\nquixotrons\n`, 'utf8'),
-        );
+        await writeWatched('words.txt', `${originalWords}zorblat\nquixotrons\n`);
 
         await eventually(
             'both accepted words to go',
@@ -169,10 +157,7 @@ suite('dictionary edits', () => {
     test('removing a word brings its findings back, which does need the check', async function () {
         this.timeout(BUDGET_MS + 60_000);
         await baseline();
-        await vscode.workspace.fs.writeFile(
-            wordsUri,
-            Buffer.from(`${originalWords}zorblat\n`, 'utf8'),
-        );
+        await writeWatched('words.txt', `${originalWords}zorblat\n`);
         await eventually(
             'the word to be accepted',
             () => (!words().has('zorblat') ? true : undefined),
@@ -183,7 +168,7 @@ suite('dictionary edits', () => {
         // so there is nothing to un-filter: only a real check brings it back.
         // This is the half that breaks if the cheap path is taken for every
         // wordlist edit.
-        await vscode.workspace.fs.writeFile(wordsUri, Buffer.from(originalWords, 'utf8'));
+        await writeWatched('words.txt', originalWords);
         await vscode.window.showTextDocument(document, { preview: false });
         await eventually(
             'the word to be reported again',

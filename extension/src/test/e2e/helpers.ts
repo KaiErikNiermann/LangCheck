@@ -8,6 +8,7 @@
  * is "within this long". The timeouts here are the budget the feature is held
  * to, so raising one is a decision about the product, not a test fix.
  */
+import * as assert from 'assert';
 import * as vscode from 'vscode';
 import * as path from 'path';
 
@@ -104,4 +105,34 @@ export async function openInEditor(uri: vscode.Uri): Promise<vscode.TextDocument
  */
 export function withoutGeneration(text: string): string {
     return text.replace(/diag-\d+-(\d+)/gu, 'diag-$1');
+}
+
+/**
+ * Write a workspace file from outside the editor, and wait until VS Code has
+ * reported the change to extensions.
+ *
+ * A fixture is a folder inside this repository. Shortly after startup VS Code
+ * stops watching the folder and starts watching the repository, and a change
+ * made in between, about a second, is reported to nobody. The file is written
+ * again until this function's own watcher hears of it, so what a test then
+ * measures is the extension's answer to a change it was told of.
+ */
+export async function writeWatched(name: string, content: string): Promise<void> {
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(fixtureRoot(), name));
+    let reported = false;
+    const seen = () => { reported = true; };
+    watcher.onDidCreate(seen);
+    watcher.onDidChange(seen);
+    try {
+        const deadline = Date.now() + 45_000;
+        while (!reported) {
+            assert.ok(Date.now() < deadline, `VS Code never reported a change to ${name}`);
+            await vscode.workspace.fs.writeFile(fixture(name), Buffer.from(content, 'utf8'));
+            // Several times the 75 ms or so over which VS Code gathers events.
+            const again = Date.now() + 1_000;
+            while (!reported && Date.now() < again) await new Promise(resolve => setTimeout(resolve, 25));
+        }
+    } finally {
+        watcher.dispose();
+    }
 }
