@@ -359,6 +359,8 @@ impl Dictionary {
             root.join(path)
         };
         anyhow::ensure!(target.starts_with(&root), outside());
+        // Before any directory is created, and again below once links are resolved.
+        refuse_repository_internals(target.strip_prefix(&root)?)?;
         let name = target.file_name().ok_or_else(outside)?.to_owned();
         let parent = target.parent().ok_or_else(outside)?;
         // The nearest directory that exists must really be inside (a link
@@ -385,6 +387,7 @@ impl Dictionary {
         }
         let real = file.canonicalize().map_err(|_| outside())?;
         anyhow::ensure!(real.starts_with(&root) && real.is_file(), outside());
+        refuse_repository_internals(real.strip_prefix(&root)?)?;
         Ok(real)
     }
 
@@ -548,6 +551,26 @@ impl Dictionary {
 /// (`crate::morphology::AffixAnalyzer`).
 fn inflects(config: &Config) -> bool {
     config.morphology.inflections && morphology::is_english(&config.engines.spell_language)
+}
+
+/// Refuses a path inside a version control system's own directory.
+///
+/// A config that comes with a cloned repository chooses where added words go. It
+/// came with every other file of the workspace too, but not with these: their
+/// configuration and hooks belong to the person who cloned it, and run commands.
+fn refuse_repository_internals(path: &Path) -> Result<()> {
+    const INTERNAL: [&str; 3] = [".git", ".hg", ".jj"];
+    let internal = path.components().any(|component| {
+        INTERNAL
+            .iter()
+            .any(|name| component.as_os_str().eq_ignore_ascii_case(name))
+    });
+    anyhow::ensure!(
+        !internal,
+        "Wordlist path {} is inside a repository's own directory",
+        path.display()
+    );
+    Ok(())
 }
 
 /// `word` trimmed, refused when it is not one word: such an entry never matches.
@@ -1115,6 +1138,32 @@ mod tests {
         for word in ["blorp", "zorbat", "quuxel"] {
             assert!(dict.contains(word), "{word}");
         }
+    }
+
+    #[test]
+    fn a_word_is_never_written_into_a_repositorys_own_directory() {
+        let (dir, mut dict, _) = workspace(&[(".git/config", "[core]\n")]);
+        let inside = [".git/config", ".GIT/config", "sub/.git/hooks/post-checkout"];
+        for path in inside
+            .into_iter()
+            .chain([".hg/hgrc", ".jj/repo/config.toml"])
+        {
+            let added = dict.add_to_wordlist(Path::new(path), dir.path(), "zorbat");
+            assert!(added.is_err(), "{path}");
+        }
+        assert!(!dict.contains("zorbat"));
+        assert!(!dir.path().join("sub").exists() && !dir.path().join(".hg").exists());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(".git/config", dir.path().join("terms.txt")).unwrap();
+            let added = dict.add_to_wordlist(Path::new("terms.txt"), dir.path(), "zorbat");
+            assert!(added.is_err(), "through a link");
+        }
+        let config = std::fs::read_to_string(dir.path().join(".git/config")).unwrap();
+        assert_eq!(config, "[core]\n");
+        // A name that only looks like one is an ordinary file.
+        dict.add_to_wordlist(Path::new(".github/terms.txt"), dir.path(), "zorbat")
+            .unwrap();
     }
 
     #[test]
