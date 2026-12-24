@@ -345,7 +345,7 @@ board port="6437" host=env("BACKLOG_BOARD_HOST", ""):
 version:
     @grep '^version' rust-core/Cargo.toml | head -1 | sed 's/version = "\(.*\)"/\1/'
 
-# Bump version, sync, commit, tag, push, create GitHub release
+# Bump version, sync, commit, tag and push; the workflow creates the GitHub release
 release bump="patch":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -383,9 +383,8 @@ rerelease version:
     version=$(just _normalize-version "{{version}}")
     gh release delete "v$version" -y 2>/dev/null || true
     just rerun "$version"
-    gh release create "v$version" --title "v$version" --notes ""
 
-# Internal: sync versions across all files, commit, tag, push, create release
+# Internal: sync versions across all files, commit, tag, push
 _release version:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -398,8 +397,10 @@ _release version:
     git push
     git tag "v$version"
     git push origin "v$version"
-    gh release create "v$version" --title "v$version" --notes ""
-    echo "Release v$version created — GitHub Actions will build, publish to crates.io, VS Code Marketplace, Open VSX, and Homebrew"
+    # The workflow makes the GitHub release, once its files are uploaded: the
+    # extension downloads its core from the latest one, so a release that is
+    # public before it has any breaks every new install until the build ends.
+    echo "Release v$version tagged — GitHub Actions will build, publish to crates.io, VS Code Marketplace, Open VSX, and Homebrew"
 
 # Internal: update version in all project files
 _sync-versions version:
