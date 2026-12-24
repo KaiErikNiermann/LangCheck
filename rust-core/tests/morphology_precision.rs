@@ -187,18 +187,16 @@ fn an_unknown_root_is_not_rescued_by_its_prefix() {
     }
 }
 
-/// The user's real workspace dictionary, if this machine has one.
+/// A real workspace dictionary, named by `LANGCHECK_TEST_DICTIONARY`.
 ///
-/// Skipped when the corpus is absent so CI is unaffected; the file is never committed.
+/// Skipped without one, so CI is unaffected; the file is never committed.
 #[test]
 fn real_workspace_dictionary_entries_become_unnecessary() {
-    const CORPUS: &str =
-        "/home/appulsauce/Projects/personal-code/notes/.languagecheck/dictionary.txt";
-
-    let Ok(contents) = std::fs::read_to_string(CORPUS) else {
-        eprintln!("skipping: {CORPUS} not present");
+    let Some(corpus) = std::env::var_os("LANGCHECK_TEST_DICTIONARY") else {
+        eprintln!("skipping: LANGCHECK_TEST_DICTIONARY is not set");
         return;
     };
+    let contents = std::fs::read_to_string(&corpus).expect("read LANGCHECK_TEST_DICTIONARY");
 
     let entries: Vec<&str> = contents
         .lines()
