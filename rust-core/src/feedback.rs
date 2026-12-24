@@ -138,11 +138,7 @@ impl FeedbackTracker {
         max_snippet_len: usize,
     ) -> FalsePositiveReport {
         // Truncate and anonymize the snippet
-        let snippet = if text_snippet.len() > max_snippet_len {
-            &text_snippet[..max_snippet_len]
-        } else {
-            text_snippet
-        };
+        let snippet = crate::text_util::safe_prefix(text_snippet, max_snippet_len);
 
         FalsePositiveReport {
             rule_id: rule_id.to_string(),

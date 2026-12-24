@@ -161,27 +161,28 @@ impl StyleRuleEngine {
         suggestion: &str,
         diagnostics: &mut Vec<Diagnostic>,
     ) {
-        let search_text = if ignorecase {
-            text.to_lowercase()
-        } else {
-            text.to_string()
-        };
-        let search_token = if ignorecase {
-            token.to_lowercase()
-        } else {
-            token.to_string()
+        let (search_text, origins) = searchable(text, ignorecase);
+        let (search_token, _) = searchable(token, ignorecase);
+        let Some(first) = search_token.chars().next() else {
+            return;
         };
 
         let mut start = 0;
         while let Some(pos) = search_text[start..].find(&search_token) {
-            let abs_pos = start + pos;
-            let end_pos = abs_pos + token.len();
+            let found = start + pos;
+            // A match may overlap the next one, so go on one character later.
+            start = found + first.len_utf8();
+            let (Some(abs_pos), Some(end_pos)) =
+                (origins[found], origins[found + search_token.len()])
+            else {
+                continue;
+            };
 
             // Ensure word boundary match (not part of a larger word)
             let at_word_start =
                 abs_pos == 0 || !text.as_bytes()[abs_pos - 1].is_ascii_alphanumeric();
-            let at_word_end = end_pos >= text.len()
-                || !text.as_bytes()[end_pos.min(text.len() - 1)].is_ascii_alphanumeric();
+            let at_word_end =
+                end_pos >= text.len() || !text.as_bytes()[end_pos].is_ascii_alphanumeric();
 
             if at_word_start && at_word_end {
                 let suggestions = if suggestion.is_empty() {
@@ -191,8 +192,6 @@ impl StyleRuleEngine {
                 };
                 diagnostics.push(Self::make_diagnostic(rule, abs_pos, end_pos, suggestions));
             }
-
-            start = abs_pos + 1;
         }
     }
 
@@ -224,6 +223,27 @@ impl StyleRuleEngine {
             pack_installable: false,
         }
     }
+}
+
+/// `text` as it is searched, and where each of its byte offsets is in `text`.
+///
+/// Lowercasing can change how many bytes a character takes, so an offset in the
+/// result is not one in `text`. An offset inside what one character became has
+/// no counterpart and is `None`.
+fn searchable(text: &str, ignorecase: bool) -> (String, Vec<Option<usize>>) {
+    let mut folded = String::with_capacity(text.len());
+    let mut origins = Vec::with_capacity(text.len() + 1);
+    for (offset, c) in text.char_indices() {
+        if ignorecase {
+            folded.extend(c.to_lowercase());
+        } else {
+            folded.push(c);
+        }
+        origins.push(Some(offset));
+        origins.resize(folded.len(), None);
+    }
+    origins.push(Some(text.len()));
+    (folded, origins)
 }
 
 #[cfg(test)]
@@ -329,5 +349,40 @@ mod tests {
         engine.load_yaml(SUBSTITUTION_YAML).unwrap();
         engine.load_yaml(PATTERN_YAML).unwrap();
         assert_eq!(engine.rule_count(), 3);
+    }
+
+    /// The text under each match of `token` in `text`.
+    fn matched<'t>(text: &'t str, token: &str, ignorecase: bool) -> Vec<&'t str> {
+        let yaml = format!(
+            "- id: r\n  message: m\n  type: existence\n  tokens: [\"{token}\"]\n  ignorecase: {ignorecase}\n"
+        );
+        let rules: Vec<StyleRule> = serde_yaml::from_str(&yaml).unwrap();
+        let mut found = Vec::new();
+        StyleRuleEngine::find_token_matches(text, token, ignorecase, &rules[0], &mut found);
+        found
+            .iter()
+            .map(|d| &text[d.start_byte as usize..d.end_byte as usize])
+            .collect()
+    }
+
+    #[test]
+    fn a_token_outside_ascii_is_found_wherever_it_is() {
+        assert_eq!(
+            matched("\u{e9} \u{e9}", "\u{e9}", false),
+            ["\u{e9}", "\u{e9}"]
+        );
+    }
+
+    #[test]
+    fn text_that_lowercasing_makes_longer_keeps_its_offsets() {
+        // Each dotted capital I takes two bytes, and three in lower case.
+        let text = "\u{130}\u{130}\u{130}\u{130} Utilize";
+        assert_eq!(matched(text, "utilize", true), ["Utilize"]);
+        assert_eq!(matched("\u{130}\u{130}", "i", true), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn an_empty_token_matches_nothing() {
+        assert_eq!(matched("some text", "", false), [] as [&str; 0]);
     }
 }
