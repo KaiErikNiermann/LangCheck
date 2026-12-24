@@ -289,6 +289,12 @@ lint-patterns *TARGETS:
 lint-patterns-local:
     PATTERNS_NO_REGISTRY=1 ./scripts/lint-patterns.sh
 
+# --- Nix ---
+
+# Flake checks, build and a spelling run of the built CLI, as the Nix workflow does (needs Nix)
+check-nix:
+    ./scripts/nix-check.sh
+
 # --- Combined ---
 
 # Run all checks (rust + TypeScript + Lua)
