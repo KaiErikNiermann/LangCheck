@@ -6,8 +6,8 @@ import {
     diagId,
     ignoreRequest,
     insertedText,
+    isSpelling,
     isSpellingOf,
-    isSpellingRule,
     parseDiagId,
     ruleIdOf,
     type DiagId,
@@ -39,14 +39,34 @@ describe('ruleIdOf', () => {
     });
 });
 
-describe('isSpellingRule', () => {
-    it.each(['harper.Spelling', 'hunspell.spelling', 'languagetool.MORFOLOGIK_RULE_EN_US'])('accepts %s', id => {
-        expect(isSpellingRule(id)).toBe(true);
+describe('isSpelling', () => {
+    // The ids LanguageTool really uses: German, French, Danish and Arabic do
+    // not follow the English pattern.
+    it.each([
+        'harper.Spelling',
+        'hunspell.spelling',
+        'languagetool.MORFOLOGIK_RULE_EN_US',
+        'languagetool.GERMAN_SPELLER_RULE',
+        'languagetool.FR_SPELLING_RULE',
+        'languagetool.HUNSPELL_RULE',
+        'languagetool.HUNSPELL_RULE_AR',
+    ])('accepts %s, with the category or without it', id => {
+        expect(isSpelling(diagnostic(id, { unifiedId: 'spelling.typo' }))).toBe(true);
+        expect(isSpelling(diagnostic(id))).toBe(true);
+    });
+
+    it('goes by the category when the id says nothing', () => {
+        expect(isSpelling(diagnostic('vendor.R17', { unifiedId: 'spelling.unknown' }))).toBe(true);
+    });
+
+    it('goes by the category when the id says otherwise', () => {
+        expect(isSpelling(diagnostic('vendor.SpellOutNumbers', { unifiedId: 'style.numbers' }))).toBe(false);
     });
 
     it('rejects everything else', () => {
-        expect(isSpellingRule('harper.Capitalization')).toBe(false);
-        expect(isSpellingRule('')).toBe(false);
+        expect(isSpelling(diagnostic('harper.Capitalization', { unifiedId: 'typography.capitalization' }))).toBe(false);
+        expect(isSpelling(diagnostic('languagetool.GERMAN_WORD_REPEAT_RULE'))).toBe(false);
+        expect(isSpelling(diagnostic(undefined))).toBe(false);
     });
 });
 

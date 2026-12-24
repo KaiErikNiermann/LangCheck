@@ -46,8 +46,18 @@ export function ruleIdOf<F extends string | undefined>(diagnostic: { readonly co
     return typeof code === 'string' && code !== '' ? code : fallback;
 }
 
-export function isSpellingRule(ruleId: string): boolean {
-    return ruleId.includes('Spell') || ruleId.includes('spell') || ruleId.includes('MORFOLOGIK');
+/**
+ * Whether a diagnostic says a word is misspelled.
+ *
+ * The category the core sorted it into decides. The rule id cannot: each
+ * engine names its spelling rules its own way, and LanguageTool does so per
+ * language (`MORFOLOGIK_RULE_EN_US`, `GERMAN_SPELLER_RULE`, `HUNSPELL_RULE`),
+ * so guessing from it left German without "Add to dictionary". The id is read
+ * only when there is no category, from a core too old to send one.
+ */
+export function isSpelling(diagnostic: { readonly code?: unknown; readonly unifiedId?: string }): boolean {
+    if (diagnostic.unifiedId) return diagnostic.unifiedId.startsWith('spelling.');
+    return /spell|morfologik/i.test(ruleIdOf(diagnostic, ''));
 }
 
 export function getDiagnosticWord(document: vscode.TextDocument, diagnostic: vscode.Diagnostic): string {
@@ -61,8 +71,8 @@ export function getDiagnosticWord(document: vscode.TextDocument, diagnostic: vsc
  * rewrite a capitalised occurrence with a lowercase replacement. The dictionary
  * paths compare lowercased words and do not use this.
  */
-export function isSpellingOf(document: vscode.TextDocument, diagnostic: vscode.Diagnostic, word: string): boolean {
-    return isSpellingRule(ruleIdOf(diagnostic, '')) && getDiagnosticWord(document, diagnostic) === word;
+export function isSpellingOf(document: vscode.TextDocument, diagnostic: ExtendedDiagnostic, word: string): boolean {
+    return isSpelling(diagnostic) && getDiagnosticWord(document, diagnostic) === word;
 }
 
 declare const diagIdBrand: unique symbol;

@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 
 import { deactivateRule } from '../config/edits';
 import { readTextOrEmpty, resolveConfigForEdit, writeConfigText } from '../config/file';
-import { ignoreRequest, isSpellingRule, ruleIdOf, type DiagId } from '../diagnostics/diagnostic';
+import { ignoreRequest, isSpelling, ruleIdOf, type DiagId } from '../diagnostics/diagnostic';
 import { uriKey, type UriKey } from '../shared/documents';
 import { spanned } from '../shared/ignoreSpan';
 import type { Checker } from '../checking/checker';
@@ -134,8 +134,7 @@ export function diagnosticsCommands(app: DiagnosticsCommandDeps) {
                         if (diagnostics) {
                             const remaining = diagnostics.filter(d => {
                                 const diagWord = editor.document.getText(d.range);
-                                const isSpelling = isSpellingRule(ruleIdOf(d, ''));
-                                if (isSpelling && diagWord.toLowerCase() === wordLower) {
+                                if (isSpelling(d) && diagWord.toLowerCase() === wordLower) {
                                     removedCount++;
                                     return false;
                                 }

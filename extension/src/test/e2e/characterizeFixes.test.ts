@@ -14,7 +14,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
-import { eventually, fixture, fixtureRoot, inlayHints, openInEditor, ourDiagnostics, withoutGeneration } from './helpers';
+import { codeActions, eventually, fixture, fixtureRoot, inlayHints, openInEditor, ourDiagnostics, withoutGeneration } from './helpers';
 
 const BUDGET_MS = 45_000;
 const EXTENSION_ID = 'KaiErikNiermann.language-check';
@@ -34,25 +34,6 @@ const INTERNAL_COMMANDS = [
 /** The text under each of this extension's squiggles, in collection order. */
 function spans(document: vscode.TextDocument): string[] {
     return ourDiagnostics(document.uri).map(d => document.getText(d.range));
-}
-
-/**
- * Every code action offered over `range`, asking again if VS Code cancels.
- *
- * A request is cancelled when the document's diagnostics change while it is
- * in flight, which a re-check landing at the same moment does. That says
- * nothing about the actions, so it is retried, not failed on.
- */
-async function codeActions(uri: vscode.Uri, range: vscode.Range): Promise<vscode.CodeAction[]> {
-    return eventually('code actions that were not cancelled', async () => {
-        try {
-            return await vscode.commands.executeCommand<vscode.CodeAction[]>(
-                'vscode.executeCodeActionProvider', uri, range) ?? [];
-        } catch (err) {
-            if (err instanceof Error && err.message === 'Canceled') return undefined;
-            throw err;
-        }
-    }, BUDGET_MS);
 }
 
 /** The id the extension gives the first finding now: the one its "Ignore this issue" action carries. */

@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 
 import { COMMANDS, executeCommand } from '../commands/ids';
 import type { CoreHandle, CoreTransport } from '../core/transport';
-import { isSpellingRule, ruleIdOf, type ExtendedDiagnostic } from '../diagnostics/diagnostic';
+import { isSpelling, ruleIdOf, type ExtendedDiagnostic } from '../diagnostics/diagnostic';
 import type { DiagnosticStore, Suppression } from '../diagnostics/store';
 import type { Logger } from '../shared/logger';
 import type { InspectorLog } from '../ui/inspectorLog';
@@ -290,7 +290,7 @@ export class Checker {
                     const filtered = extendedDiagnostics.filter(d => {
                         const ruleId = ruleIdOf(d, '');
                         if (suppression.rules.size > 0 && ruleId && suppression.rules.has(ruleId)) return false;
-                        if (suppression.words.size > 0 && isSpellingRule(ruleId)) {
+                        if (suppression.words.size > 0 && isSpelling(d)) {
                             const word = textContent.substring(
                                 byteToChar(d.coreStartByte!), byteToChar(d.coreEndByte!)).toLowerCase();
                             if (suppression.words.has(word)) return false;

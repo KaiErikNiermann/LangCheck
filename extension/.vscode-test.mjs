@@ -180,6 +180,13 @@ export default defineConfig([
         mocha: { ui: 'tdd', timeout: 150_000 },
     },
     {
+        label: 'languagetool-german',
+        files: 'out/test/e2e/languagetoolGerman.test.js',
+        workspaceFolder: './src/test/fixtures/languagetoolGerman',
+        launchArgs,
+        mocha: { ui: 'tdd', timeout: 150_000 },
+    },
+    {
         label: 'exclude',
         files: 'out/test/e2e/exclude.test.js',
         workspaceFolder: './src/test/fixtures/exclude',

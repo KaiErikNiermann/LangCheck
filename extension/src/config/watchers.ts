@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
 import type { Checker } from '../checking/checker';
 import type { Reloader } from '../checking/reload';
 import type { CoreService } from '../core/coreService';
-import { isSpellingRule, ruleIdOf } from '../diagnostics/diagnostic';
+import { isSpelling } from '../diagnostics/diagnostic';
 import type { DiagnosticStore } from '../diagnostics/store';
 import { findOpenDocument, uriKey, type UriKey } from '../shared/documents';
 import type { Logger } from '../shared/logger';
@@ -226,8 +226,7 @@ export class ConfigWatchers {
                 const document = findOpenDocument(uri);
                 if (!document) continue;
                 const remaining = diagnostics.filter(d => {
-                    const ruleId = ruleIdOf(d, '');
-                    if (!isSpellingRule(ruleId)) return true;
+                    if (!isSpelling(d)) return true;
                     return !added.has(document.getText(d.range).toLowerCase());
                 });
                 if (remaining.length === diagnostics.length) continue;

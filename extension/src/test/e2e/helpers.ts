@@ -71,6 +71,25 @@ export async function inlayHints(document: vscode.TextDocument): Promise<vscode.
     return hints ?? [];
 }
 
+/**
+ * Every code action offered over `range`, asking again if VS Code cancels.
+ *
+ * A request is cancelled when the document's diagnostics change while it is
+ * in flight, which a re-check landing at the same moment does. That says
+ * nothing about the actions, so it is retried, not failed on.
+ */
+export async function codeActions(uri: vscode.Uri, range: vscode.Range): Promise<vscode.CodeAction[]> {
+    return eventually('code actions that were not cancelled', async () => {
+        try {
+            return await vscode.commands.executeCommand<vscode.CodeAction[]>(
+                'vscode.executeCodeActionProvider', uri, range) ?? [];
+        } catch (err) {
+            if (err instanceof Error && err.message === 'Canceled') return undefined;
+            throw err;
+        }
+    }, 45_000);
+}
+
 /** Open a document in an editor tab, which is what the extension keys on. */
 export async function openInEditor(uri: vscode.Uri): Promise<vscode.TextDocument> {
     const document = await vscode.workspace.openTextDocument(uri);

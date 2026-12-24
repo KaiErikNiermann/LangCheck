@@ -10,8 +10,8 @@ import {
     addSuggestionEdit,
     getDiagnosticWord,
     insertedText,
+    isSpelling,
     isSpellingOf,
-    isSpellingRule,
     ruleIdOf,
 } from '../diagnostics/diagnostic';
 import type { DiagnosticStore } from '../diagnostics/store';
@@ -61,7 +61,7 @@ export function registerCodeActions(subscriptions: vscode.Disposable[], deps: Co
                     const replacements: vscode.CodeAction[] = [];
 
                     const ruleId = ruleIdOf(diag, '');
-                    const word = isSpellingRule(ruleId)
+                    const word = isSpelling(extDiag)
                         ? getDiagnosticWord(document, diag)
                         : null;
 
