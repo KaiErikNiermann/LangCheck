@@ -36,7 +36,7 @@ for (const scenario of SPEEDFIX_SCENARIOS) {
     test(scenario.name, () => scenario.run(driver, expect));
 }
 
-/** Every pair of the header's visible parts that lie over each other, and any part outside it. */
+/** Every pair of the header's visible parts that lie over each other, any part outside it, and a progress bar too short to see. */
 async function headerOverlaps(panel: FrameLocator): Promise<string[]> {
     return panel.locator('.header').evaluate((header) => {
         const parts = [...header.querySelectorAll('.scope-btn, .progress-text, .progress-bar, .shortcut, .help-btn')]
@@ -44,6 +44,8 @@ async function headerOverlaps(panel: FrameLocator): Promise<string[]> {
             .filter(({ box }) => box.width > 0);
         const outer = header.getBoundingClientRect();
         const found = parts.filter(({ box }) => box.left < outer.left || box.right > outer.right).map(({ name }) => `${name} sticks out`);
+        const bar = header.querySelector('.progress-bar');
+        if (bar !== null && bar.getBoundingClientRect().width < 20) found.push('the progress bar is squeezed');
         for (const [i, a] of parts.entries()) {
             for (const b of parts.slice(i + 1)) {
                 const across = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
@@ -99,6 +101,10 @@ test('nothing in the header overlaps, down to the narrowest panel', async () => 
     await window.page.keyboard.press('w');
     await expect(progress).toContainText('(1 file)');
     await sweep('workspace scope, with findings');
+    // A big project's counts, put in the text itself; the next finding renews it.
+    await progress.evaluate((element) => { element.firstChild!.nodeValue = '1234 / 5678 '; });
+    await expect(progress).toContainText('1234 / 5678 (1 file)');
+    await sweep('workspace scope, with four-digit counts');
     await window.page.keyboard.press('i');
     await expect(progress).toContainText('1 / 1');
     // Refused while the first one's re-check is still renewing the findings,

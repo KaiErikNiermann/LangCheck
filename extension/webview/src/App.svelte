@@ -564,8 +564,9 @@
   }
 
   /* Too narrow for one row: the counter and its bar go below. A fixed width,
-     not a wrap, so a longer count does not move anything. */
-  @container (max-width: 22rem) {
+     not a wrap, so a longer count does not move anything. One row takes about
+     26rem with four-digit counts; the rest is for wider fonts. */
+  @container (max-width: 28rem) {
     .header-top {
       display: grid;
       grid-template-columns: 1fr auto;
