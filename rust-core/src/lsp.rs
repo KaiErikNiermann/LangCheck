@@ -31,7 +31,7 @@ use crate::hashing::{DiagnosticFingerprint, IgnoreStore};
 use crate::morphology::AffixAnalyzer;
 use crate::names::NameFilter;
 use crate::orchestrator::Orchestrator;
-use crate::prose;
+use crate::prose::{self, is_spelling_category};
 use crate::sls::SchemaRegistry;
 use crate::suppression::{InlineDirectives, retain_visible};
 use crate::text_util::{safe_prefix, safe_slice};
@@ -487,11 +487,13 @@ impl LanguageServer for Backend {
                 }
             }
 
-            // Add to dictionary (spelling rules)
-            if let Some(rule_id) = obj.get("rule_id").and_then(|v| v.as_str())
-                && (rule_id.contains("TYPO")
-                    || rule_id.contains("MORFOLOGIK")
-                    || rule_id.contains("spelling"))
+            // Add to dictionary, for whatever the core sorted under spelling.
+            // The native id does not say: engines name their spelling rules
+            // `harper.Spelling`, `GERMAN_SPELLER_RULE` or `HUNSPELL_RULE`.
+            if obj
+                .get("unified_id")
+                .and_then(|v| v.as_str())
+                .is_some_and(is_spelling_category)
                 && let Some(doc) = self.documents.get(&uri.to_string())
             {
                 let word = extract_word_at_range(&doc.value().0, diag.range).unwrap_or_default();
@@ -819,5 +821,70 @@ mod tests {
             })
             .await;
         assert_eq!(backend.documents.get(uri.as_str()).unwrap().1, "rst");
+    }
+
+    /// The titles offered on `word`, found by `rule_id` and sorted into `unified_id`.
+    async fn titles_for(word: &str, rule_id: &str, unified_id: &str) -> Vec<String> {
+        let (service, _socket) = LspService::new(Backend::new);
+        let backend = service.inner();
+        let uri = Url::parse("file:///notes/a.md").unwrap();
+        backend
+            .documents
+            .insert(uri.to_string(), (word.to_string(), "markdown".to_string()));
+        let found = to_lsp_diagnostic(
+            word,
+            &checker::Diagnostic {
+                end_byte: word.len() as u32,
+                rule_id: rule_id.to_string(),
+                unified_id: unified_id.to_string(),
+                ..Default::default()
+            },
+        );
+        let params = serde_json::from_value(serde_json::json!({
+            "textDocument": { "uri": uri },
+            "range": found.range,
+            "context": { "diagnostics": [found] },
+        }))
+        .unwrap();
+        let actions = backend.code_action(params).await.unwrap();
+        actions
+            .unwrap_or_default()
+            .into_iter()
+            .map(|action| match action {
+                CodeActionOrCommand::CodeAction(action) => action.title,
+                CodeActionOrCommand::Command(command) => command.title,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn every_engines_misspelling_can_go_in_the_dictionary() {
+        for rule_id in [
+            "harper.Spelling",
+            "hunspell.spelling",
+            "languagetool.MORFOLOGIK_RULE_EN_US",
+            "languagetool.GERMAN_SPELLER_RULE",
+            "languagetool.FR_SPELLING_RULE",
+            "languagetool.HUNSPELL_RULE",
+        ] {
+            assert_eq!(
+                titles_for("Größenwahnn", rule_id, "spelling.typo").await,
+                ["Add \"Größenwahnn\" to dictionary"],
+                "{rule_id}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_grammar_finding_cannot_go_in_the_dictionary() {
+        assert_eq!(
+            titles_for(
+                "und und",
+                "languagetool.GERMAN_WORD_REPEAT_RULE",
+                "style.unknown"
+            )
+            .await,
+            [] as [String; 0]
+        );
     }
 }
