@@ -1,0 +1,135 @@
+# Words the regular inflection rules get wrong, and the forms each has instead.
+#
+# One entry per line: the word, then every form it takes. The list is exact:
+# nothing is generated beyond it. `-` means the word takes none. A leading `*`
+# matches any beginning, so `*shelf *shelves` also covers `bookshelf`; an entry
+# without one wins over an entry with one. Use it only where no name or coinage
+# ends the same way: `*child` would turn `schwarzschild` into `schwarzschildren`.
+#
+# This is not a list of irregular English. The irregular plurals harper-core
+# carries are added without being listed here. What belongs here is a word whose
+# *regular* form is a misspelling: that form would otherwise be accepted.
+
+# Another plural altogether
+child children
+grandchild grandchildren
+stepchild stepchildren
+schoolchild schoolchildren
+foot feet
+tooth teeth
+goose geese
+mouse mice
+*woman *women
+datum data
+phenomenon phenomena
+criterion criteria
+
+# -f and -fe to -ves
+half halves
+*life *lives
+*knife *knives
+*wife *wives
+*shelf *shelves
+*self *selves
+wolf wolves
+werewolf werewolves
+leaf leaves
+loaf loaves
+meatloaf meatloaves
+thief thieves
+calf calves
+
+# -o that takes -es
+echo echoes echoed echoing
+hero heroes
+antihero antiheroes
+superhero superheroes
+potato potatoes
+tomato tomatoes
+veto vetoes vetoed vetoing
+torpedo torpedoes torpedoed torpedoing
+embargo embargoes embargoed embargoing
+
+# A doubled z
+*quiz *quizzes *quizzed *quizzing
+
+# A hard -ch, which takes -s
+stomach stomachs stomached stomaching
+epoch epochs
+*tech *techs
+eunuch eunuchs
+monarch monarchs
+matriarch matriarchs
+patriarch patriarchs
+oligarch oligarchs
+
+# Not counted
+advice -
+*ware -
+equipment -
+feedback -
+furniture -
+homework -
+information -
+knowledge -
+luggage -
+machinery -
+misinformation -
+disinformation -
+
+# Plural already
+*children -
+people -
+algae -
+alumni -
+bacteria -
+criteria -
+*data -
+errata -
+feet -
+fungi -
+geese -
+indices -
+matrices -
+media -
+*mice -
+phenomena -
+quanta -
+schemata -
+strata -
+teeth -
+vertices -
+*women -
+
+# Nouns and adjectives that end like a verb (-ate, -ise)
+accurate -
+inaccurate -
+adequate -
+inadequate -
+inappropriate -
+chocolate chocolates
+climate climates
+concise -
+delicate -
+desperate -
+expertise -
+immediate immediates
+indeterminate -
+innate -
+intricate -
+laureate laureates
+literate -
+illiterate -
+obstinate -
+ornate -
+*wise -
+precise -
+imprecise -
+private privates
+senate senates
+paradise paradises
+passionate -
+fortunate -
+unfortunate -
+ultimate ultimates
+*variate *variates
