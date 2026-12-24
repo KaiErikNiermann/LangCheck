@@ -22,6 +22,10 @@ mappings:
     unified_id: spelling.typo
   - native_id: languagetool.GERMAN_SPELLER_RULE  # German -- not MORFOLOGIK
     unified_id: spelling.typo
+  - native_id: languagetool.AUSTRIAN_GERMAN_SPELLER_RULE  # German (Austria)
+    unified_id: spelling.typo
+  - native_id: languagetool.SWISS_GERMAN_SPELLER_RULE  # German (Switzerland)
+    unified_id: spelling.typo
   - native_id: languagetool.FR_SPELLING_RULE  # French -- not MORFOLOGIK
     unified_id: spelling.typo
   # Kept for servers older than 6.7, which did emit these.

@@ -80,8 +80,10 @@ impl RuleNormalizer {
         // GERMAN_SPELLER_RULE, and a case-sensitive `contains("spell")` put
         // both in `style.unknown` -- where the user dictionary, the name filter
         // and `lang-check-begin spelling.typo` stopped applying to them.
+        // `morfologik` is the library behind most of its other spellers, whose
+        // ids do not say "spell" (`MORFOLOGIK_RULE_EN_US`).
         let lowered = native_id.to_ascii_lowercase();
-        if lowered.contains("spell") {
+        if lowered.contains("spell") || lowered.contains("morfologik") {
             "spelling.unknown".to_string()
         } else if lowered.contains("grammar") {
             "grammar.unknown".to_string()
@@ -146,6 +148,31 @@ mod tests {
         assert_eq!(
             normalizer.normalize("languagetool", "languagetool.MORFOLOGIK_RULE_EN_GB"),
             "spelling.typo"
+        );
+    }
+
+    #[test]
+    fn normalize_lt_spelling_in_every_german() {
+        let normalizer = RuleNormalizer::new();
+        for id in [
+            "languagetool.GERMAN_SPELLER_RULE",
+            "languagetool.AUSTRIAN_GERMAN_SPELLER_RULE",
+            "languagetool.SWISS_GERMAN_SPELLER_RULE",
+        ] {
+            assert_eq!(
+                normalizer.normalize("languagetool", id),
+                "spelling.typo",
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unmapped_morfologik_rule_is_still_spelling() {
+        let normalizer = RuleNormalizer::new();
+        assert_eq!(
+            normalizer.normalize("languagetool", "languagetool.MORFOLOGIK_RULE_XX"),
+            "spelling.unknown"
         );
     }
 
