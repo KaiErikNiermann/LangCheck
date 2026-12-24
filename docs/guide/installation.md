@@ -66,6 +66,34 @@ Available targets:
 - `aarch64-apple-darwin` — macOS Apple Silicon
 - `x86_64-pc-windows-msvc.exe` — Windows x86_64
 
+### Nix
+
+The repository is a flake that builds `language-check`, `language-check-server` and `language-check-native-host` from source, on `x86_64-linux`, `aarch64-linux` and `aarch64-darwin`. No Rust toolchain is needed, but there is no binary cache for it, so the first build compiles the whole core. The commands need the `nix-command` and `flakes` [experimental features](https://nix.dev/manual/nix/latest/development/experimental-features).
+
+Run the CLI without installing it:
+
+```bash
+nix run github:KaiErikNiermann/LangCheck -- check README.md
+```
+
+Install the three binaries into your profile:
+
+```bash
+nix profile install github:KaiErikNiermann/LangCheck
+```
+
+Or use it as an input of your own flake:
+
+```nix
+{
+  inputs.lang-check.url = "github:KaiErikNiermann/LangCheck";
+
+  # The package is `lang-check.packages.${system}.default`.
+}
+```
+
+These follow the latest commit on the default branch, including changes that are not released yet. `nix profile upgrade` and `nix flake update` move to a newer one.
+
 ### From source
 
 ```bash
