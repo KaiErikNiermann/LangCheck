@@ -52,5 +52,8 @@ if (headed) {
     }
     const env = { ...process.env, XDG_SESSION_TYPE: 'x11' };
     delete env.WAYLAND_DISPLAY;
-    run('xvfb-run', ['-a', command, ...args], env);
+    // The size is stated because xvfb-run's own default is not the same
+    // everywhere: 640x480 on Arch, where VS Code's panes cover the panel under
+    // test, and 1280x1024 on Ubuntu, where CI runs.
+    run('xvfb-run', ['-a', '-s', '-screen 0 1280x1024x24', command, ...args], env);
 }
