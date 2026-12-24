@@ -17,6 +17,17 @@
     "Other"
   ],
   "icon": "icon.png",
+  "files": [
+    "out/extension.js",
+    "webview/dist/**",
+    "media/**",
+    "schemas/**",
+    "l10n/**",
+    "package.nls*.json",
+    "icon.png",
+    "README.md",
+    "LICENSE"
+  ],
   "engines": {
     "vscode": "^1.85.0"
   },
