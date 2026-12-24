@@ -72,10 +72,7 @@ fn doubles_final_consonant(word: &str) -> bool {
     let [last, middle, first] = tail[..] else {
         return false;
     };
-    is_consonant(first)
-        && is_vowel(middle)
-        && is_consonant(last)
-        && !matches!(last, 'w' | 'x' | 'y')
+    is_consonant(first) && is_vowel(middle) && is_consonant(last) && !matches!(last, 'w'..='y')
 }
 
 const fn is_vowel(c: char) -> bool {

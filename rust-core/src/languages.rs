@@ -143,7 +143,7 @@ pub fn all_activation_language_ids(config: &Config) -> Vec<String> {
 
     // Add known VS Code language ID aliases
     for &(alias, _) in LANGUAGE_ID_ALIASES {
-        if !ids.contains(&alias.to_string()) {
+        if !ids.iter().any(|id| id == alias) {
             ids.push(alias.to_string());
         }
     }
