@@ -71,6 +71,7 @@ schemars = "1"
 tempfile = "3.27.0"
 arc-swap = "1.9.5"
 base64 = "0.23"
+thiserror = "2"
 
 [dev-dependencies]
 insta = { version = "1.47", features = ["yaml"] }

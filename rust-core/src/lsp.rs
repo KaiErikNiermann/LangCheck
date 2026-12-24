@@ -25,8 +25,8 @@ use tower_lsp::{Client, LanguageServer, LspService, Server};
 use tracing::{debug, info, warn};
 
 use crate::checker;
-use crate::config::Config;
-use crate::dictionary::Dictionary;
+use crate::config::{AddTarget, AddTargetName, Config};
+use crate::dictionary::{AddError, Dictionary};
 use crate::hashing::{DiagnosticFingerprint, IgnoreStore};
 use crate::morphology::AffixAnalyzer;
 use crate::names::NameFilter;
@@ -286,6 +286,29 @@ impl Backend {
         info!("LSP: config updated via didChangeConfiguration");
     }
 
+    /// Adds `word` where `dictionaries.add_to` says, or says why not.
+    async fn add_dictionary_word(&self, word: &str) -> std::result::Result<(), AddError> {
+        let writing = self.state.writer().await;
+        let mut next = (*writing.current()).clone();
+        let add_to = &next.config.dictionaries.add_to;
+        if *add_to == AddTarget::Named(AddTargetName::Site) {
+            // Only the site's own page can write there, and an editor has none.
+            return Err(AddError::Refused(
+                "Words are added to the site's dictionary (dictionaries.add_to: site), which works only in the browser extension.",
+            ));
+        }
+        let added = Arc::make_mut(&mut next.dictionary).add_as_configured(
+            word,
+            add_to,
+            next.root.as_deref(),
+        );
+        if !matches!(added, Err(AddError::Refused(_))) {
+            writing.publish(next);
+        }
+        drop(writing);
+        added.map(|_| ())
+    }
+
     /// Re-diagnose all currently open documents.
     async fn rediagnose_all(&self) {
         let entries: Vec<(String, String, String)> = self
@@ -530,12 +553,11 @@ impl LanguageServer for Backend {
                     && let Some(word) = word_val.as_str()
                 {
                     debug!(word, "Adding to dictionary");
-                    let added = self
-                        .state
-                        .update(|next| Arc::make_mut(&mut next.dictionary).add_word(word))
-                        .await;
-                    if let Err(e) = added {
-                        warn!(word, "Failed to add word: {e}");
+                    if let Err(e) = self.add_dictionary_word(word).await {
+                        warn!(word, "Word not added: {e}");
+                        self.client
+                            .show_message(MessageType::WARNING, e.to_string())
+                            .await;
                     }
                 }
             }
@@ -579,20 +601,12 @@ impl LanguageServer for Backend {
 /// Shared by workspace init and `didChangeConfiguration` so a toggled set
 /// takes effect without an editor restart, and so the two paths cannot drift.
 fn load_dictionary(root: &Path, config: &Config) -> Option<Dictionary> {
-    match Dictionary::load(root) {
-        Ok(mut dict) => {
-            if config.dictionaries.bundled {
-                dict.load_bundled_except(&config.dictionaries.disabled);
+    match Dictionary::for_workspace(root, config, &config.dictionaries) {
+        Ok((dictionary, problems)) => {
+            for problem in problems {
+                warn!("{problem}");
             }
-            for p in &config.dictionaries.paths {
-                if let Err(e) = dict.load_wordlist_file(Path::new(p), root) {
-                    warn!(path = p, "Could not load wordlist: {e}");
-                }
-            }
-            if config.morphology.inflections {
-                dict.derive_inflections();
-            }
-            Some(dict)
+            Some(dictionary)
         }
         Err(e) => {
             warn!("Could not load dictionary: {e}");

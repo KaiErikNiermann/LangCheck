@@ -321,19 +321,15 @@ impl CliSuppression {
     /// explicitly whitelisted still surfaced as spelling errors here while being
     /// suppressed in the editor. A load failure is non-fatal.
     fn load(workspace_root: &std::path::Path, config: &Config) -> Self {
-        let mut dictionary = Dictionary::load(workspace_root).unwrap_or_default();
-        if config.dictionaries.bundled {
-            dictionary.load_bundled_except(&config.dictionaries.disabled);
-        }
-        for path in &config.dictionaries.paths {
-            if let Err(e) =
-                dictionary.load_wordlist_file(std::path::Path::new(path), workspace_root)
-            {
-                eprintln!("{} {e}", style("warning:").yellow());
-            }
-        }
-        if config.morphology.inflections {
-            dictionary.derive_inflections();
+        let (dictionary, problems) =
+            Dictionary::for_workspace(workspace_root, config, &config.dictionaries).unwrap_or_else(
+                |e| {
+                    let problem = format!("Could not load dictionary: {e}");
+                    (Dictionary::default(), vec![problem])
+                },
+            );
+        for problem in problems {
+            eprintln!("{} {problem}", style("warning:").yellow());
         }
 
         let morphology = config

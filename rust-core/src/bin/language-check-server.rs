@@ -15,16 +15,16 @@ use checker::{
     ProbeConfigResponse, Request, Response, ServerIdentity, SkippedFile, response,
 };
 use config::Config;
-use dictionary::Dictionary;
 use glob::glob;
 use hashing::{DiagnosticFingerprint, IgnoreStore};
 use insights::ProseInsights;
+use lang_check::dictionary::{AddError, Added, Dictionary};
 use lang_check::morphology::AffixAnalyzer;
 use lang_check::names::NameFilter;
 use lang_check::sls::SchemaRegistry;
 use lang_check::suppression::{InlineDirectives, retain_visible};
 use lang_check::workspace_state::SharedState;
-use lang_check::{checker, config, dictionary, hashing, insights, orchestrator, prose, workspace};
+use lang_check::{checker, config, hashing, insights, orchestrator, prose, workspace};
 use orchestrator::Orchestrator;
 use prost::Message;
 use std::collections::HashSet;
@@ -418,56 +418,30 @@ async fn main() -> Result<()> {
                     // reading: either side may switch the bundled lists off. The two
                     // lists simply union, so neither source silently drops the other's
                     // entries.
-                    let load_bundled =
-                        config.dictionaries.bundled && req.dictionaries_bundled.unwrap_or(true);
-                    let mut disabled_sets = config.dictionaries.disabled.clone();
-                    disabled_sets.extend(req.dictionaries_disabled.iter().cloned());
-                    let mut wordlist_paths = config.dictionaries.paths.clone();
-                    wordlist_paths.extend(req.dictionaries_paths.iter().cloned());
-                    // The wordlist "Add to dictionary" writes to is read too,
-                    // whether or not `paths` lists it.
-                    if let Some(path) = config.dictionaries.add_to.path()
-                        && !wordlist_paths.iter().any(|p| p == path)
-                        && root_path.join(path).exists()
-                    {
-                        wordlist_paths.push(path.to_string());
-                    }
+                    let mut dictionaries = config.dictionaries.clone();
+                    dictionaries.bundled &= req.dictionaries_bundled.unwrap_or(true);
+                    dictionaries
+                        .disabled
+                        .extend(req.dictionaries_disabled.iter().cloned());
+                    dictionaries
+                        .paths
+                        .extend(req.dictionaries_paths.iter().cloned());
 
                     // Load persisted ignore store and dictionary from workspace
-                    match Dictionary::load(&root_path) {
-                        Ok(mut loaded_dict) => {
-                            // Load bundled domain-specific dictionaries
-                            if load_bundled {
-                                loaded_dict.load_bundled_except(&disabled_sets);
-                            }
-                            // Load user-configured additional wordlist files
-                            for path_str in &wordlist_paths {
-                                let path = std::path::Path::new(path_str);
-                                if let Err(e) = loaded_dict.load_wordlist_file(path, &root_path) {
-                                    warn!(path = path_str, "Could not load wordlist: {e}");
-                                }
-                            }
-                            // The site's own dictionary, as the web extension last
-                            // sent it, and which dictionaries the config accepts.
-                            loaded_dict.set_site_mode(config.dictionaries.site);
-                            if let Some(site) =
-                                lang_check::site_dictionary::SiteWords::load(&root_path)
-                            {
-                                loaded_dict
-                                    .set_site_words(&site.words, config.morphology.inflections);
+                    match Dictionary::for_workspace(&root_path, &config, &dictionaries) {
+                        Ok((loaded, problems)) => {
+                            for problem in problems {
+                                warn!("{problem}");
                             }
                             info!(
-                                words = loaded_dict.len(),
-                                site_words = loaded_dict.site_len(),
-                                bundled = load_bundled,
-                                disabled = ?disabled_sets,
-                                extra_paths = wordlist_paths.len(),
+                                words = loaded.len(),
+                                site_words = loaded.site_len(),
+                                bundled = dictionaries.bundled,
+                                disabled = ?dictionaries.disabled,
+                                extra_paths = dictionaries.paths.len(),
                                 "Dictionary loaded"
                             );
-                            if config.morphology.inflections {
-                                loaded_dict.derive_inflections();
-                            }
-                            next.dictionary = Arc::new(loaded_dict);
+                            next.dictionary = Arc::new(loaded);
                         }
                         Err(e) => {
                             warn!("Could not load dictionary: {e}");
@@ -1025,16 +999,8 @@ async fn main() -> Result<()> {
 
                     Some(response::Payload::Ok(checker::OkResponse {}))
                 }
-                Some(checker::request::Payload::AddDictionaryWord(req)) => 'add: {
+                Some(checker::request::Payload::AddDictionaryWord(req)) => {
                     debug!(id = request_id, word = %req.word, "AddDictionaryWord");
-                    // A sentence for the person at the editor: why the word
-                    // was not added where they would expect it to go.
-                    let refuse = |message: &str| {
-                        Some(response::Payload::Error(ErrorResponse {
-                            message: message.to_string(),
-                            for_page: true,
-                        }))
-                    };
                     // One writer for the whole request: the branch is chosen
                     // from the state the word then goes into, and no other
                     // writer can replace that state in between. A refusal
@@ -1042,83 +1008,37 @@ async fn main() -> Result<()> {
                     // alone and publishes it, kept even when writing it out
                     // fails, as it always was.
                     let writing = state.writer().await;
-                    let current = writing.current();
-                    let add_to = current.config.dictionaries.add_to.clone();
-                    let inflect = current.config.morphology.inflections;
-                    let root = current.root.clone();
-                    let mut next = (*current).clone();
-                    if let Some(path) = add_to.path() {
-                        let Some(root) = root.as_deref() else {
-                            break 'add refuse("No workspace yet to add the word to.");
-                        };
-                        let added = Arc::make_mut(&mut next.dictionary).add_to_wordlist(
-                            std::path::Path::new(path),
-                            root,
-                            &req.word,
-                        );
+                    let mut next = (*writing.current()).clone();
+                    let added = Arc::make_mut(&mut next.dictionary).add_as_configured(
+                        &req.word,
+                        &next.config.dictionaries.add_to,
+                        next.root.as_deref(),
+                    );
+                    if !matches!(added, Err(AddError::Refused(_))) {
                         writing.publish(next);
-                        break 'add match added {
-                            Ok(()) => {
-                                info!(id = request_id, word = %req.word, wordlist = path, "Word added to wordlist");
-                                Some(response::Payload::Ok(checker::OkResponse {}))
-                            }
-                            Err(e) => {
-                                warn!(id = request_id, word = %req.word, "Failed to add word to {path}: {e}");
-                                Some(response::Payload::Error(ErrorResponse {
-                                    message: format!("Failed to add word to {path}: {e}"),
-                                    for_page: false,
-                                }))
-                            }
-                        };
                     }
-                    if add_to
-                        == lang_check::config::AddTarget::Named(
-                            lang_check::config::AddTargetName::Site,
-                        )
-                    {
-                        // Only the page can write to the site; the core applies
-                        // the word now and the page's next copy of the site's
-                        // dictionary settles it.
-                        if !current.dictionary.uses_site() {
-                            break 'add refuse(
-                                "Words are added to the site's dictionary (dictionaries.add_to: site), which this workspace leaves out (dictionaries.site: ignore). Set dictionaries.site to merge or only.",
-                            );
-                        }
-                        let site = root
-                            .as_deref()
-                            .and_then(lang_check::site_dictionary::SiteWords::load);
-                        let Some(site) = site else {
-                            break 'add refuse(
-                                "There is no site dictionary to add to here (dictionaries.add_to: site): that works in the browser extension, on Overleaf and Typst.",
-                            );
-                        };
-                        Arc::make_mut(&mut next.dictionary).add_site_word(&req.word, inflect);
-                        writing.publish(next);
-                        info!(id = request_id, word = %req.word, site = site.source, "Word applied; the page writes it to the site");
-                        break 'add Some(response::Payload::SiteWrite(
-                            checker::SiteWriteResponse {
-                                source: site.source,
-                                word: req.word.clone(),
-                            },
-                        ));
-                    }
-                    if !current.dictionary.uses_own() {
-                        break 'add refuse(
-                            "This workspace uses the site's dictionary only (dictionaries.site: only). Set dictionaries.add_to to site to add words there.",
-                        );
-                    }
-                    let added = Arc::make_mut(&mut next.dictionary).add_word(&req.word);
-                    writing.publish(next);
                     match added {
-                        Ok(()) => {
-                            info!(id = request_id, word = %req.word, "Word added to dictionary");
+                        Ok(Added::OnSite(source)) => {
+                            // Only the page can write to the site; the core applies
+                            // the word now and the page's next copy of the site's
+                            // dictionary settles it.
+                            info!(id = request_id, word = %req.word, site = source, "Word applied; the page writes it to the site");
+                            Some(response::Payload::SiteWrite(checker::SiteWriteResponse {
+                                source,
+                                word: req.word.clone(),
+                            }))
+                        }
+                        Ok(target) => {
+                            info!(id = request_id, word = %req.word, ?target, "Word added to dictionary");
                             Some(response::Payload::Ok(checker::OkResponse {}))
                         }
                         Err(e) => {
-                            warn!(id = request_id, word = %req.word, "Failed to add word: {e}");
+                            warn!(id = request_id, word = %req.word, "Word not added: {e}");
                             Some(response::Payload::Error(ErrorResponse {
-                                message: format!("Failed to add word to dictionary: {e}"),
-                                for_page: false,
+                                message: e.to_string(),
+                                // Why the word did not go where the person at the
+                                // editor would expect it to.
+                                for_page: matches!(e, AddError::Refused(_)),
                             }))
                         }
                     }
@@ -1172,7 +1092,6 @@ async fn main() -> Result<()> {
                     // never sees half of one site list and half of the next.
                     let writing = state.writer().await;
                     let current = writing.current();
-                    let inflect = current.config.morphology.inflections;
                     // Kept in the workspace, so not before there is one: the
                     // fallback other requests use (the working directory) is
                     // the web host's root, shared by every workspace.
@@ -1198,8 +1117,7 @@ async fn main() -> Result<()> {
                             // or a restart would quietly drop the words.
                             let kept = site.store(&root);
                             let mut next = (*current).clone();
-                            Arc::make_mut(&mut next.dictionary)
-                                .set_site_words(&site.words, inflect);
+                            Arc::make_mut(&mut next.dictionary).set_site_words(&site.words);
                             writing.publish(next);
                             info!(
                                 id = request_id,

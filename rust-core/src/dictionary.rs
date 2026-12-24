@@ -3,7 +3,9 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use tracing::{debug, warn};
 
-use crate::morphology::inflection;
+use crate::config::{AddTarget, AddTargetName, Config, DictionaryConfig};
+use crate::morphology::{self, inflection};
+use crate::site_dictionary::SiteWords;
 
 /// Manages custom dictionaries for the language checker.
 /// Words in the dictionary are excluded from spelling diagnostics.
@@ -29,7 +31,36 @@ pub struct Dictionary {
     /// Which of the user's own words and the site's are accepted (`dictionaries.site`).
     use_own: bool,
     use_site: bool,
+    /// Whether an accepted word brings its inflections, now and when one is added.
+    inflect: bool,
+    /// What was wrong with the list read last, until the loader takes it.
+    problem: Option<String>,
     workspace_path: Option<PathBuf>,
+}
+
+/// Where [`Dictionary::add_as_configured`] put a word.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Added {
+    /// In the workspace's `dictionary.txt`.
+    Own,
+    /// In the wordlist at this path.
+    Wordlist(String),
+    /// Nowhere yet: accepted from now on, but only the page of the site named
+    /// here can write to the site's dictionary.
+    OnSite(String),
+}
+
+/// Why [`Dictionary::add_as_configured`] did not put a word anywhere.
+#[derive(Debug, thiserror::Error)]
+pub enum AddError {
+    /// The config rules it out. A sentence for the person who asked.
+    #[error("{0}")]
+    Refused(&'static str),
+    #[error("Failed to add word to {target}: {source}")]
+    Failed {
+        target: String,
+        source: anyhow::Error,
+    },
 }
 
 impl Default for Dictionary {
@@ -49,7 +80,114 @@ impl Dictionary {
             site_derived: HashSet::new(),
             use_own: true,
             use_site: true,
+            inflect: true,
+            problem: None,
             workspace_path: None,
+        }
+    }
+
+    /// The dictionary `config` describes for the workspace at `root`.
+    ///
+    /// The one way the command line, the servers and the editors build it, so
+    /// they accept the same words. `dictionaries` is passed apart from the rest
+    /// because an editor adds its own settings to it. The second value says
+    /// what could not be used, for the caller to report its own way.
+    ///
+    /// # Errors
+    ///
+    /// When the workspace's own word list cannot be read. Going on without it
+    /// would let the next added word overwrite it.
+    pub fn for_workspace(
+        root: &Path,
+        config: &Config,
+        dictionaries: &DictionaryConfig,
+    ) -> Result<(Self, Vec<String>)> {
+        let mut dict = Self::load(root)?;
+        let mut problems = Vec::from_iter(dict.problem.take());
+        dict.inflect = inflects(config);
+        dict.set_site_mode(dictionaries.site);
+        if dictionaries.bundled {
+            dict.load_bundled_except(&dictionaries.disabled);
+        }
+        // The wordlist "Add to dictionary" writes to is read too, whether or
+        // not `paths` lists it. It may not have been created yet.
+        let added_to = dictionaries.add_to.path().filter(|path| {
+            !dictionaries.paths.iter().any(|p| p == path) && root.join(path).exists()
+        });
+        for path in dictionaries
+            .paths
+            .iter()
+            .map(String::as_str)
+            .chain(added_to)
+        {
+            if let Err(e) = dict.load_wordlist_file(Path::new(path), root) {
+                problems.push(e.to_string());
+            }
+            problems.extend(dict.problem.take());
+        }
+        if let Some(site) = SiteWords::load(root) {
+            dict.set_site_words(&site.words);
+        }
+        dict.derive_inflections();
+        debug!(
+            words = dict.len(),
+            site_words = dict.site_len(),
+            derived = dict.derived_len(),
+            "Dictionary loaded"
+        );
+        Ok((dict, problems))
+    }
+
+    /// Adds `word` where `add_to` says, and accepts it from now on.
+    ///
+    /// A refusal changes nothing. After [`AddError::Failed`] the word may still
+    /// be accepted for this session.
+    ///
+    /// # Errors
+    ///
+    /// [`AddError::Refused`] when the config rules it out, [`AddError::Failed`]
+    /// when the word is not one word or could not be written.
+    pub fn add_as_configured(
+        &mut self,
+        word: &str,
+        add_to: &AddTarget,
+        root: Option<&Path>,
+    ) -> Result<Added, AddError> {
+        match add_to {
+            AddTarget::Path(path) => {
+                let root = root.ok_or(AddError::Refused("No workspace yet to add the word to."))?;
+                self.add_to_wordlist(Path::new(path), root, word)
+                    .map(|()| Added::Wordlist(path.clone()))
+                    .map_err(|source| AddError::Failed {
+                        target: path.clone(),
+                        source,
+                    })
+            }
+            AddTarget::Named(AddTargetName::Site) => {
+                if !self.use_site {
+                    return Err(AddError::Refused(
+                        "Words are added to the site's dictionary (dictionaries.add_to: site), which this workspace leaves out (dictionaries.site: ignore). Set dictionaries.site to merge or only.",
+                    ));
+                }
+                let site = root.and_then(SiteWords::load).ok_or(AddError::Refused(
+                    "There is no site dictionary to add to here (dictionaries.add_to: site): that works in the browser extension, on Overleaf and Typst.",
+                ))?;
+                self.add_site_word(word);
+                Ok(Added::OnSite(site.source))
+            }
+            AddTarget::Named(AddTargetName::Languagecheck) => {
+                if !self.use_own {
+                    return Err(AddError::Refused(
+                        "This workspace uses the site's dictionary only (dictionaries.site: only). Set dictionaries.add_to to site to add words there.",
+                    ));
+                }
+                self.add_word(word)
+                    .map(|()| Added::Own)
+                    .map_err(|source| AddError::Failed {
+                        target: "dictionary".into(),
+                        source,
+                    })
+            }
         }
     }
 
@@ -60,40 +198,40 @@ impl Dictionary {
         self.use_site = mode.uses_site();
     }
 
-    /// Whether the user's own words are accepted; when not, adding one is pointless.
-    #[must_use]
-    pub const fn uses_own(&self) -> bool {
-        self.use_own
+    /// Whether accepted words bring their inflections. For a dictionary not
+    /// built by [`Self::for_workspace`]; on unless turned off.
+    pub const fn set_inflect(&mut self, inflect: bool) {
+        self.inflect = inflect;
     }
 
-    /// Replaces the site's words, inflected when `inflect` is set.
-    pub fn set_site_words(&mut self, words: &[String], inflect: bool) {
+    /// Replaces the site's words.
+    pub fn set_site_words(&mut self, words: &[String]) {
         self.site_words = words.iter().map(|w| w.to_lowercase()).collect();
-        self.site_derived = if inflect {
-            inflection::expand(self.site_words.iter().map(String::as_str)).unwrap_or_else(|error| {
-                warn!(%error, "Could not inflect the site dictionary; exact matching only");
-                HashSet::new()
-            })
-        } else {
-            HashSet::new()
-        };
+        self.site_derived = self.forms_of(self.site_words.iter());
     }
 
     /// Accepts one more of the site's words until the site's next list
     /// replaces them all: the word a user just asked to add to the site's
     /// dictionary, applied before the site has it.
-    pub fn add_site_word(&mut self, word: &str, inflect: bool) {
+    fn add_site_word(&mut self, word: &str) {
         let lower = word.to_lowercase();
-        if inflect && let Ok(forms) = inflection::expand([lower.as_str()]) {
-            self.site_derived.extend(forms);
-        }
+        let forms = self.forms_of([&lower]);
+        self.site_derived.extend(forms);
         self.site_words.insert(lower);
     }
 
-    /// Whether the site's words are accepted; when not, adding one there changes nothing here.
-    #[must_use]
-    pub const fn uses_site(&self) -> bool {
-        self.use_site
+    /// The forms accepted along with `words`: none when inflecting is off.
+    ///
+    /// A failed expansion costs the forms, never the words, so it is reported
+    /// and stepped over.
+    fn forms_of<'a>(&self, words: impl IntoIterator<Item = &'a String>) -> HashSet<String> {
+        if !self.inflect {
+            return HashSet::new();
+        }
+        inflection::expand(words.into_iter().map(String::as_str)).unwrap_or_else(|error| {
+            warn!(%error, "Could not inflect dictionary words; exact matching only");
+            HashSet::new()
+        })
     }
 
     /// How many of the site's words are loaded (accepted or not).
@@ -111,12 +249,7 @@ impl Dictionary {
 
         if dict_path.exists() {
             let content = std::fs::read_to_string(&dict_path)?;
-            for line in content.lines() {
-                let word = line.trim();
-                if !word.is_empty() && !word.starts_with('#') {
-                    dict.user_words.insert(word.to_lowercase());
-                }
-            }
+            dict.problem = parse_wordlist_into(&content, &dict_path, &mut dict.user_words);
         }
 
         Ok(dict)
@@ -154,7 +287,8 @@ impl Dictionary {
                 debug!(name, "Skipping bundled dictionary");
                 continue;
             }
-            parse_wordlist_into(words_str, &mut self.bundled_words);
+            // The lists' own tests keep every line one word.
+            let _ = parse_wordlist_into(words_str, Path::new(name), &mut self.bundled_words);
         }
     }
 
@@ -166,7 +300,7 @@ impl Dictionary {
         let resolved = Self::wordlist_path(path, base)?;
         let content = std::fs::read_to_string(&resolved)
             .map_err(|e| anyhow::anyhow!("Cannot read wordlist {}: {e}", resolved.display()))?;
-        parse_wordlist_into(&content, &mut self.bundled_words);
+        self.problem = parse_wordlist_into(&content, &resolved, &mut self.bundled_words);
         Ok(())
     }
 
@@ -182,11 +316,7 @@ impl Dictionary {
     /// file linked out of the workspace is refused, and a new file is created
     /// without following anything already at its path.
     pub fn add_to_wordlist(&mut self, path: &Path, base: &Path, word: &str) -> Result<()> {
-        let word = word.trim();
-        anyhow::ensure!(
-            !word.is_empty() && !word.chars().any(|c| c.is_whitespace() || c.is_control()),
-            "{word:?} is not a single word"
-        );
+        let word = single_word(word)?;
         let resolved = Self::writable_wordlist(path, base)?;
         let content = std::fs::read_to_string(&resolved)?;
         let lower = word.to_lowercase();
@@ -205,11 +335,9 @@ impl Dictionary {
             // check is replaced, not followed.
             crate::fs_util::write_replacing(&resolved, text.as_bytes())?;
         }
-        if self.bundled_words.insert(lower.clone())
-            && let Ok(forms) = inflection::expand([lower.as_str()])
-        {
-            self.derived_words.extend(forms);
-        }
+        let forms = self.forms_of([&lower]);
+        self.derived_words.extend(forms);
+        self.bundled_words.insert(lower);
         Ok(())
     }
 
@@ -290,48 +418,31 @@ impl Dictionary {
 
     /// Add a word to the user dictionary and persist to disk.
     ///
-    /// The word's regular inflections are derived at the same time, so adding `functor`
-    /// also accepts `functors` — that is the whole point of the feature, and a user who
-    /// has to add both has not been helped. Only the word itself is written to disk.
+    /// The word's inflections are accepted at the same time, so adding `functor` also
+    /// accepts `functors` — that is the whole point of the feature, and a user who has
+    /// to add both has not been helped. Only the word itself is written to disk.
+    ///
+    /// # Errors
+    ///
+    /// When `word` is not a single word, which could never match, or the file cannot
+    /// be written.
     pub fn add_word(&mut self, word: &str) -> Result<()> {
-        let lower = word.to_lowercase();
+        let lower = single_word(word)?.to_lowercase();
         if self.user_words.insert(lower.clone()) {
-            // A failed expansion must not lose the word the user just added, so this is
-            // reported and stepped over rather than propagated.
-            match inflection::expand([lower.as_str()]) {
-                Ok(forms) => self.derived_words.extend(forms),
-                Err(error) => {
-                    warn!(word = %lower, %error, "Could not inflect added word; the exact form is still accepted");
-                }
-            }
+            let forms = self.forms_of([&lower]);
+            self.derived_words.extend(forms);
             self.persist()?;
         }
         Ok(())
     }
 
-    /// Generate the regular inflections of every word loaded so far.
+    /// Generate the inflections of every word loaded so far, unless inflecting is off.
     ///
     /// Call once, after every wordlist is in place: the expansion is a snapshot, and
     /// words added later are inflected by [`Self::add_word`] instead.
     pub fn derive_inflections(&mut self) {
-        let lemmas: Vec<&str> = self
-            .user_words
-            .iter()
-            .filter(|_| self.use_own)
-            .chain(self.bundled_words.iter())
-            .map(String::as_str)
-            .collect();
-        match inflection::expand(lemmas) {
-            Ok(forms) => {
-                debug!(
-                    lemmas = self.user_words.len() + self.bundled_words.len(),
-                    derived = forms.len(),
-                    "Generated dictionary inflections"
-                );
-                self.derived_words = forms;
-            }
-            Err(error) => warn!(%error, "Could not inflect the dictionary; exact matching only"),
-        }
+        let own = self.user_words.iter().filter(|_| self.use_own);
+        self.derived_words = self.forms_of(own.chain(&self.bundled_words));
     }
 
     /// Check if a word is in the dictionary (case-insensitive).
@@ -430,14 +541,54 @@ impl Dictionary {
     }
 }
 
-/// Parse a wordlist string (one word per line) into a set.
-fn parse_wordlist_into(content: &str, set: &mut HashSet<String>) {
-    for line in content.lines() {
-        let word = line.trim();
-        if !word.is_empty() && !word.starts_with('#') {
+/// Whether an accepted word brings its inflections under `config`.
+///
+/// The rules are English ones, so they apply when the spelling language is
+/// English, to every list alike: the same condition as for derived words
+/// (`crate::morphology::AffixAnalyzer`).
+fn inflects(config: &Config) -> bool {
+    config.morphology.inflections && morphology::is_english(&config.engines.spell_language)
+}
+
+/// `word` trimmed, refused when it is not one word: such an entry never matches.
+fn single_word(word: &str) -> Result<&str> {
+    let word = word.trim();
+    anyhow::ensure!(
+        !word.is_empty() && !word.chars().any(|c| c.is_whitespace() || c.is_control()),
+        "{word:?} is not a single word"
+    );
+    Ok(word)
+}
+
+/// Parse the wordlist at `path` (one word per line) into a set.
+///
+/// Words are looked up one at a time, so a line of several can never match and is
+/// left out. Returns a sentence saying so when there are any. It gives the place and
+/// not the text: a config can name any file under `~/.config` as a wordlist, and
+/// what is in one must not end up in a log.
+#[must_use]
+fn parse_wordlist_into(content: &str, path: &Path, set: &mut HashSet<String>) -> Option<String> {
+    let mut first = None;
+    let mut unusable = 0;
+    for (index, line) in content.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Ok(word) = single_word(line) {
             set.insert(word.to_lowercase());
+        } else {
+            first.get_or_insert(index + 1);
+            unusable += 1;
         }
     }
+    first.map(|line| {
+        format!(
+            "{}:{line}: not a single word, so it never matches; put each word on its own line \
+             (lines like this in the file: {unusable})",
+            path.display()
+        )
+    })
 }
 
 /// Bundled dictionary data embedded at compile time.
@@ -853,7 +1004,7 @@ mod tests {
         use crate::config::SiteDictionaryMode;
         let mut dict = Dictionary::new();
         dict.user_words.insert("ownword".to_string());
-        dict.set_site_words(&["Databricks".to_string(), "functor".to_string()], true);
+        dict.set_site_words(&["Databricks".to_string(), "functor".to_string()]);
         assert!(dict.contains("databricks") && dict.contains("Databricks"));
         assert!(dict.contains("functors"), "the site's words inflect too");
         assert!(dict.contains("ownword"));
@@ -865,11 +1016,13 @@ mod tests {
         dict.set_site_mode(SiteDictionaryMode::Only);
         assert!(dict.contains("databricks"));
         assert!(!dict.contains("ownword"));
-        assert!(!dict.uses_own());
+        let refused = dict.add_as_configured("another", &AddTarget::default(), None);
+        assert!(matches!(refused, Err(AddError::Refused(_))), "{refused:?}");
+        assert!(!dict.user_words.contains("another"));
 
         // A new list replaces the old one whole.
         dict.set_site_mode(SiteDictionaryMode::Merge);
-        dict.set_site_words(&["Vue".to_string()], true);
+        dict.set_site_words(&["Vue".to_string()]);
         assert!(dict.contains("vue") && !dict.contains("databricks"));
         assert_eq!(dict.site_len(), 1);
     }
@@ -881,6 +1034,102 @@ mod tests {
         dict.set_site_mode(crate::config::SiteDictionaryMode::Only);
         dict.derive_inflections();
         assert!(!dict.contains("functors"));
+    }
+
+    /// A workspace with these files, and the dictionary its config describes.
+    fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, Dictionary, Vec<String>) {
+        let dir = tempfile::tempdir().unwrap();
+        for (path, content) in files {
+            let path = dir.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+        }
+        let config = Config::load(dir.path()).unwrap();
+        let (dict, problems) =
+            Dictionary::for_workspace(dir.path(), &config, &config.dictionaries).unwrap();
+        (dir, dict, problems)
+    }
+
+    #[test]
+    fn with_inflections_off_an_added_word_accepts_only_itself() {
+        let (dir, mut dict, _) = workspace(&[(
+            ".languagecheck.yaml",
+            "dictionaries:\n  bundled: false\nmorphology:\n  inflections: false\n",
+        )]);
+        dict.add_word("blorp").unwrap();
+        dict.add_to_wordlist(Path::new("terms.txt"), dir.path(), "zorbat")
+            .unwrap();
+        dict.add_site_word("quuxel");
+        dict.set_site_words(&["quuxel".into(), "flimmer".into()]);
+        for word in ["blorp", "zorbat", "quuxel", "flimmer"] {
+            assert!(dict.contains(word), "{word}");
+            assert!(!dict.contains(&format!("{word}s")), "{word}s");
+        }
+    }
+
+    #[test]
+    fn a_word_gets_english_forms_only_when_the_spelling_language_is_english() {
+        for (language, inflected) in [("de-DE", false), ("fr", false), ("en-GB", true)] {
+            let (_dir, mut dict, _) = workspace(&[
+                (
+                    ".languagecheck.yaml",
+                    &format!("engines:\n  spell_language: {language}\n"),
+                ),
+                (".languagecheck/dictionary.txt", "zorbfrau\n"),
+            ]);
+            dict.add_word("blorpkind").unwrap();
+            for word in ["zorbfrau", "blorpkind"] {
+                assert!(dict.contains(word), "{language}: {word}");
+                assert_eq!(
+                    dict.contains(&format!("{word}s")),
+                    inflected,
+                    "{language}: {word}s"
+                );
+            }
+            // The bundled lists follow the same rule.
+            assert!(dict.contains("bialgebra"));
+            assert_eq!(dict.contains("bialgebras"), inflected, "{language}");
+        }
+    }
+
+    #[test]
+    fn a_line_of_several_words_is_named_since_it_never_matches() {
+        let (_dir, dict, problems) = workspace(&[
+            (
+                ".languagecheck.yaml",
+                "dictionaries:\n  paths: [terms.txt]\n  add_to: more.txt\n",
+            ),
+            (
+                ".languagecheck/dictionary.txt",
+                "# Zorblat Quux\nblorp\nZorblat Quux\n",
+            ),
+            ("terms.txt", "one two\nzorbat\nthree four\n"),
+            ("more.txt", "quuxel\n"),
+        ]);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].contains("dictionary.txt:3: "), "{problems:?}");
+        assert!(problems[1].contains("terms.txt:1: "), "{problems:?}");
+        assert!(problems[1].contains("in the file: 2"), "{problems:?}");
+        // The file may be another program's, with a secret in it.
+        assert!(!problems[1].contains("two"), "{problems:?}");
+        for word in ["blorp", "zorbat", "quuxel"] {
+            assert!(dict.contains(word), "{word}");
+        }
+    }
+
+    #[test]
+    fn several_words_are_not_added_as_one() {
+        let (dir, mut dict, _) = workspace(&[]);
+        assert!(dict.add_word("Zorblat Quux").is_err());
+        assert!(!dir.path().join(".languagecheck/dictionary.txt").exists());
+    }
+
+    #[test]
+    fn every_bundled_line_is_one_word() {
+        for (name, words) in bundled::ALL {
+            let problem = parse_wordlist_into(words, Path::new(name), &mut HashSet::new());
+            assert_eq!(problem, None, "{name}");
+        }
     }
 
     #[test]

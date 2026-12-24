@@ -272,6 +272,12 @@ pub struct AffixAnalyzer {
     english: bool,
 }
 
+/// Whether a BCP-47 tag names a kind of English, the only language analysed here.
+#[must_use]
+pub fn is_english(language: &str) -> bool {
+    language.to_lowercase().starts_with("en")
+}
+
 impl AffixAnalyzer {
     /// Build an analyzer for a BCP-47 language tag.
     ///
@@ -281,7 +287,7 @@ impl AffixAnalyzer {
     #[must_use]
     pub fn new(language: &str) -> Self {
         Self {
-            english: language.to_lowercase().starts_with("en"),
+            english: is_english(language),
         }
     }
 
