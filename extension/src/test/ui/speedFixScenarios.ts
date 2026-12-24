@@ -82,6 +82,23 @@ export const SPEEDFIX_SCENARIOS: readonly SpeedFixScenario[] = [
         },
     },
     {
+        // A check that finds the same again re-sends the findings. Moving the
+        // selection back to the first would make Enter apply another action
+        // than the one the user had selected.
+        name: 'a re-check that finds the same again keeps the selected action',
+        async run(driver, expect) {
+            const panel = await driver.open('apply.md');
+            await expect(panel.locator('.error-text')).toHaveText('Teh');
+            await driver.press('ArrowDown');
+            await driver.press('ArrowDown');
+            await driver.press('r');
+            await new Promise((resolve) => setTimeout(resolve, RECHECK_SETTLE_MS));
+            await expect(panel.locator('.action.selected .action-title')).toHaveText('Tea');
+            await driver.press('Enter');
+            await expect.poll(() => driver.editorText()).toContain('Tea cat sat on the mat.');
+        },
+    },
+    {
         name: 'i ignores the finding, and a refresh does not bring it back',
         async run(driver, expect) {
             const panel = await driver.open('ignore.md');

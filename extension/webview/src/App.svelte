@@ -69,7 +69,8 @@
     window.addEventListener('message', event => {
       const message = event.data;
       switch (message.type) {
-        case 'setDiagnostics':
+        case 'setDiagnostics': {
+          const shown = diagnostics[currentIndex];
           diagnostics = message.payload;
           allDone = false;
           if (diagnostics.length === 0) {
@@ -78,8 +79,11 @@
           if (currentIndex >= diagnostics.length) {
             currentIndex = Math.max(0, diagnostics.length - 1);
           }
-          selectedAction = 0;
+          // A check that finds the same again must not move the selection:
+          // Enter would then apply another action than the one selected.
+          if (!sameFinding(shown, diagnostics[currentIndex])) selectedAction = 0;
           break;
+        }
         case 'setLowResource':
           lowResource = message.payload;
           break;
@@ -100,6 +104,11 @@
 
     vscode.postMessage({ type: 'ready' });
   });
+
+  /** Whether two findings are one and the same but for the id, which every check renews. */
+  function sameFinding(a: Diagnostic | undefined, b: Diagnostic | undefined): boolean {
+    return a !== undefined && b !== undefined && JSON.stringify({ ...a, id: '' }) === JSON.stringify({ ...b, id: '' });
+  }
 
   function handleKeydown(event: KeyboardEvent) {
     // While the key list is open, keys belong to it: Escape closes the list
