@@ -39,7 +39,7 @@ function findings(text: string, foreign: readonly ForeignFindingWire[]): StubDia
         if (fix === undefined || learned.has(word)) continue;
         // Byte offsets, as the core reports them.
         const startByte = encoder.encode(text.slice(0, match.index)).length;
-        out.push({ startByte, endByte: startByte + encoder.encode(word).length, message: `Did you mean to spell \`${word}\` this way?`, ruleId: 'harper.Spelling', unifiedId: 'spelling', suggestions: [fix] });
+        out.push({ startByte, endByte: startByte + encoder.encode(word).length, message: `Did you mean to spell \`${word}\` this way?`, ruleId: 'harper.Spelling', unifiedId: 'spelling.typo', suggestions: [fix] });
     }
     const bytes = encoder.encode(text);
     const decoder = new TextDecoder();
