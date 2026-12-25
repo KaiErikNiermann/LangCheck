@@ -86,7 +86,7 @@ Configure via `vim.g.lang_check` or by passing options to `setup()`:
           engines = {
             harper = true,
             languagetool = false,
-            languagetool_url = "http://localhost:8081",
+            languagetool_url = "http://localhost:8010",
           },
           performance = {
             high_performance_mode = false,
@@ -149,6 +149,11 @@ Settings under `langCheck` are sent to the server via
     `langCheck.performance.high_performance_mode`  boolean  HPM toggle
     `langCheck.performance.debounce_ms`  number   Debounce delay (ms)
     `langCheck.performance.max_file_size` number  Max file size (bytes)
+    `langCheck.names.enabled`           boolean  Accept likely people's names
+    `langCheck.names.aggressiveness`    string   How readily a word is a name
+    `langCheck.dictionaries.bundled`    boolean  Load the bundled wordlists
+    `langCheck.dictionaries.disabled`   string[] Bundled wordlists to skip
+    `langCheck.dictionaries.paths`      string[] Extra wordlist files
 
 ==============================================================================
 vim:tw=78:ts=8:ft=help:norl:

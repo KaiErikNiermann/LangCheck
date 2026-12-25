@@ -40,4 +40,4 @@ engines:
 | each and every | each |
 | ... and 25+ more | |
 
-See `main.go` for the full list.
+See `detect.go` for the full list.

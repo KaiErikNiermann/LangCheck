@@ -493,5 +493,5 @@ which signals fired for each.
 
 | Field           | Type     | Default | Description                                                          |
 |-----------------|----------|---------|----------------------------------------------------------------------|
-| `index_on_open` | `bool`   | `false` | Check every file of the workspace when it is opened                  |
+| `index_on_open` | `bool`   | `false` | Check the files `include` and `exclude` select when the workspace is opened, without LanguageTool |
 | `db_path`       | `string` | unset   | Where the index is kept; unset puts it in the user's data directory  |
