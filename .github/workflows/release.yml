@@ -103,13 +103,27 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The newest unexpired artifact under this key, from any run in this
-          # repository. Finding none is the ordinary case on a source change,
-          # and is not a failure.
-          run_id=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
-            -f name="${{ steps.key.outputs.name }}" -f per_page=1 \
-            --jq '.artifacts[] | select(.expired == false) | .workflow_run.id' \
-            2>/dev/null | head -1 || true)
+          # The newest unexpired artifact under this key that a tag push of
+          # this workflow, in this repository, made. The name proves nothing:
+          # a pull request from a fork can upload an artifact under any name,
+          # and the key can be worked out from public inputs. Finding none is
+          # the ordinary case on a source change, and is not a failure.
+          run_id=""
+          candidates=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" \
+            -f name="${{ steps.key.outputs.name }}" -f per_page=100 \
+            --jq '.artifacts[] | select(.expired == false)
+              | select(.workflow_run.head_repository_id == .workflow_run.repository_id)
+              | .workflow_run.id' \
+            2>/dev/null || true)
+          for id in $candidates; do
+            id="${id%$'\r'}"
+            made_by=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" \
+              --jq '"\(.event) \(.path | split("@")[0])"' 2>/dev/null || true)
+            if [ "${made_by%$'\r'}" = "push .github/workflows/release.yml" ]; then
+              run_id="$id"
+              break
+            fi
+          done
           echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
           if [ -n "$run_id" ]; then
             echo "::notice::Reusing the archive from run $run_id: rust-core, proto/ and rustc are unchanged."
