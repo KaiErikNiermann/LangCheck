@@ -306,22 +306,19 @@ suite('dictionaries and morphology', () => {
                 found => found.has('subxyzzy'),
             );
             await vscode.commands.executeCommand('language-check.addToDictionary', 'subxyzzy');
-            await settlesTo(
-                document,
-                'the added word to stop being reported',
-                found => !found.has('subxyzzy'),
-            );
 
+            // Refused: neither is the file written, nor are its words copied
+            // into the repository in place of the link.
             assert.strictEqual(
                 await fs.readFile(outside, 'utf8'),
                 'not a word list\n',
                 'the file the dictionary linked to was overwritten',
             );
-            const stat = await fs.lstat(linked);
-            assert.ok(!stat.isSymbolicLink(), 'the word went through the link instead of replacing it');
-            assert.ok(
-                (await fs.readFile(linked, 'utf8')).split(/\r?\n/).includes('subxyzzy'),
-                'the word was not recorded in the workspace dictionary',
+            assert.strictEqual(await fs.readlink(linked), outside, 'the link was replaced');
+            await settlesTo(
+                document,
+                'the word that was not added to be reported still',
+                found => found.has('subxyzzy'),
             );
         } finally {
             await forgetAddedWord(document);
