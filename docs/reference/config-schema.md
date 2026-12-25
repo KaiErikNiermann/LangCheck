@@ -576,5 +576,5 @@ which signals fired for each.
 
 | Field           | Type     | Default | Description                                                          |
 |-----------------|----------|---------|----------------------------------------------------------------------|
-| `index_on_open` | `bool`   | `false` | Check the files `include` and `exclude` select when the workspace is opened, without LanguageTool |
+| `index_on_open` | `bool`   | `false` | Check the files `include` and `exclude` select when the workspace is opened. With LanguageTool enabled this only collects statistics, so that it is not sent every file at once |
 | `db_path`       | `string` | unset   | Where the index is kept; unset puts it in the user's data directory  |
