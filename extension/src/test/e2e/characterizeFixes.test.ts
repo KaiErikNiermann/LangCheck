@@ -10,6 +10,7 @@
  * is a behaviour change, and should be one somebody decided on.
  */
 import * as assert from 'assert';
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -326,6 +327,38 @@ suite('characterization: diagnostic actions', () => {
             (vscode.window as unknown as Record<string, unknown>).showErrorMessage = original;
             await vscode.commands.executeCommand('workbench.action.files.revert');
             // Reverting is no save, so nothing checks the text it brings back.
+            await vscode.commands.executeCommand('language-check.checkDocument');
+        }
+        assert.deepStrictEqual(errors, []);
+    });
+
+    test('a check a crashed core cut off is made again, and is not an error', async function () {
+        // The client restarts a core that died, and only documents with no
+        // findings yet were checked again: this one kept its old marks until
+        // the next save, and the crash was reported as a failure to communicate.
+        this.timeout(BUDGET_MS + 30_000);
+        const document = await checked('actions.md', ['recieve']);
+        const editor = await vscode.window.showTextDocument(document);
+        const errors: string[] = [];
+        const original = vscode.window.showErrorMessage;
+        (vscode.window as unknown as Record<string, unknown>).showErrorMessage = (message: string) => {
+            errors.push(message);
+            return Promise.resolve(undefined);
+        };
+        try {
+            await editor.edit(edit => edit.insert(document.positionAt(document.getText().length), 'Anothr line.\n'));
+            // Stopped first, so that the check is certainly unanswered when it dies.
+            const core = Number(execFileSync('/usr/bin/pgrep', ['-P', String(process.pid), '-f', 'language-check-server'], { encoding: 'utf8' }).trim());
+            process.kill(core, 'SIGSTOP');
+            const cutOff = vscode.commands.executeCommand('language-check.checkDocument');
+            await new Promise(resolve => setTimeout(resolve, 1_000));
+            process.kill(core, 'SIGKILL');
+            await cutOff;
+            await eventually('the edit to be checked by the new core', () =>
+                spans(document).includes('Anothr') ? true : undefined, BUDGET_MS);
+        } finally {
+            (vscode.window as unknown as Record<string, unknown>).showErrorMessage = original;
+            await vscode.commands.executeCommand('workbench.action.files.revert');
             await vscode.commands.executeCommand('language-check.checkDocument');
         }
         assert.deepStrictEqual(errors, []);

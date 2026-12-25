@@ -3,7 +3,7 @@ import * as readline from 'readline';
 import { languagecheck } from '../proto/checker';
 import type { TraceLogger } from '../shared/trace';
 import type { Logger } from '../shared/logger';
-import { CoreStoppedError } from './transport';
+import { CoreCrashedError, CoreStoppedError } from './transport';
 
 const REQUEST_TIMEOUT_MS = 120_000;
 const MAX_RESTART_ATTEMPTS = 3;
@@ -33,6 +33,7 @@ export class LanguageClient {
         startTime: number;
     }>();
     private restartAttempts = 0;
+    private generation = 0;
     private stopped = false;
     private onRestartCallbacks: Array<() => void> = [];
     private trace: TraceLogger | null = null;
@@ -72,6 +73,14 @@ export class LanguageClient {
         this.onFailureCallbacks.push(cb);
     }
 
+    /**
+     * Changes whenever a process dies on its own and whenever one is spawned,
+     * so whoever initialized one can tell that it is not the one there now.
+     */
+    public get processGeneration(): number {
+        return this.generation;
+    }
+
     public get isRunning(): boolean {
         return this.process !== null && !this.stopped && this.failureReason === null;
     }
@@ -84,6 +93,7 @@ export class LanguageClient {
     public start() {
         this.stopped = false;
         this.failureReason = null;
+        this.generation++;
         this.resetFraming();
         this.detach(this.process);
 
@@ -125,7 +135,7 @@ export class LanguageClient {
             this.log?.warn('Core process exited', { code });
             this.trace?.logEvent(`Process exited with code ${code}`);
             if (!this.stopped) {
-                this.rejectAllPending('Process exited unexpectedly');
+                this.rejectAllPending(new CoreCrashedError());
                 const lastWords = this.stderrTail.at(-1);
                 this.attemptRestart(`process exited with code ${code}${lastWords ? `: ${lastWords}` : ''}`);
             }
@@ -144,6 +154,7 @@ export class LanguageClient {
 
     private attemptRestart(cause: string) {
         if (this.stopped) return;
+        this.generation++;
 
         if (this.restartAttempts >= MAX_RESTART_ATTEMPTS) {
             this.giveUp(

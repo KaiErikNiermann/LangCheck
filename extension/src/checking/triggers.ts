@@ -69,6 +69,7 @@ export class CheckTriggers {
         // when it is reopened.
         const key = uriKey(document.uri);
         if (this.deps.store.has(key) && this.deps.results.extraction.has(key)) return;
+        if (this.deps.checker.keepsCrashing(document)) return;
         this.deps.checker.check(document);
     }
 
@@ -95,8 +96,15 @@ export class CheckTriggers {
     recheckVisible(): void {
         const onSave = this.checkTrigger() === 'onSave';
         for (const { document } of vscode.window.visibleTextEditors) {
-            if (this.isCheckable(document) && !(onSave && document.isDirty)) void this.deps.checker.check(document);
+            if (!this.isCheckable(document) || (onSave && document.isDirty)) continue;
+            if (!this.deps.checker.keepsCrashing(document)) void this.deps.checker.check(document);
         }
+    }
+
+    /** Make the checks that the core was stopped under, or was not ready for. */
+    checkCutOff(): void {
+        const { checker } = this.deps;
+        for (const document of checker.takeCutOff()) void checker.check(document);
     }
 
     /**
@@ -104,12 +112,12 @@ export class CheckTriggers {
      * every document whose check the replacement cut off.
      */
     recheckAfterReplacement(): void {
-        const { checker } = this.deps;
-        // A check sent before Initialize returned may have been answered
-        // without the dictionary, and must not be joined.
-        checker.invalidate();
+        // A check still running is of the old core, and must not be joined.
+        this.deps.checker.invalidate();
         this.recheckVisible();
-        for (const document of checker.takeCutOff()) void checker.check(document);
+        // A file first opened while the core was down, with edits under onSave.
+        this.checkVisibleUnchecked();
+        this.checkCutOff();
     }
 
     /** Register the listeners, in this order, and check what is already on screen. */

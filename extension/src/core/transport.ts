@@ -20,13 +20,30 @@ export interface CoreTransport {
  * whatever stopped the core sees to it that the text is checked again.
  */
 export class CoreStoppedError extends Error {
+    constructor(message = 'The core was stopped') {
+        super(message);
+    }
+}
+
+/**
+ * Why a request to a core that died on its own has no answer. The client
+ * restarts it, so the check it was running is made again like one a deliberate
+ * stop cut off; the class of its own lets a text that keeps killing the core be
+ * told apart. A core that stays dead is reported by the client's giving up.
+ */
+export class CoreCrashedError extends CoreStoppedError {
     constructor() {
-        super('The core was stopped');
-        this.name = 'CoreStoppedError';
+        super('Process exited unexpectedly');
     }
 }
 
 /** Where the transport is found: it is replaced when the core restarts. */
 export interface CoreHandle {
     readonly client: CoreTransport | null;
+    /**
+     * Whether a process is up, or on its way up, that has yet to answer its
+     * Initialize. A check sent now would be answered without the dictionary.
+     * Absent where the transport holds requests back itself (the web).
+     */
+    readonly starting?: boolean;
 }

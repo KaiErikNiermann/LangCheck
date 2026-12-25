@@ -4,7 +4,7 @@
 import * as vscode from 'vscode';
 
 import { COMMANDS, executeCommand } from '../commands/ids';
-import { CoreStoppedError, type CoreHandle, type CoreTransport } from '../core/transport';
+import { CoreCrashedError, CoreStoppedError, type CoreHandle, type CoreTransport } from '../core/transport';
 import { ruleIdOf, type ExtendedDiagnostic } from '../diagnostics/diagnostic';
 import type { DiagnosticStore, Suppression } from '../diagnostics/store';
 import type { Logger } from '../shared/logger';
@@ -83,6 +83,8 @@ export class Checker {
     private readonly inFlight = new Map<string, { text: string; foreign: string; result: Promise<number> }>();
     /** See {@link takeCutOff}. */
     private readonly cutOff = new Set<UriKey>();
+    /** The text of each document that was being checked when the core died, and how often. */
+    private readonly crashes = new Map<UriKey, { text: string; count: number }>();
     /**
      * The newest check started per document URI. Checks run concurrently, so
      * an older one can finish after a newer one, and its answer must not
@@ -94,11 +96,28 @@ export class Checker {
 
     constructor(private readonly deps: CheckerDeps) {}
 
-    /** The documents whose check ended with the core being stopped, each handed out once. */
+    /** The documents whose check the core was stopped under, or not ready for, each handed out once. */
     takeCutOff(): vscode.TextDocument[] {
         const documents = [...this.cutOff].flatMap(uri => findOpenDocument(uri) ?? []);
         this.cutOff.clear();
         return documents;
+    }
+
+    /**
+     * Whether the core has died twice over `document` as it reads now. Checking
+     * it again unasked would only restart the core for ever.
+     */
+    keepsCrashing(document: vscode.TextDocument): boolean {
+        const crash = this.crashes.get(uriKey(document.uri));
+        return crash !== undefined && crash.count > 1 && crash.text === document.getText();
+    }
+
+    /** Count a crash under a check of `text`, and say whether it was the first. */
+    private firstCrash(uri: UriKey, text: string): boolean {
+        const before = this.crashes.get(uri);
+        const count = before?.text === text ? before.count + 1 : 1;
+        this.crashes.set(uri, { text, count });
+        return count === 1;
     }
 
     /**
@@ -245,7 +264,7 @@ export class Checker {
         window: ByteWindow | undefined,
         collected: WindowedFindings<ExtendedDiagnostic>,
     ): Promise<{ found: number; landed: boolean; whole?: boolean }> {
-        const { log, store, suppression, results, statusBars, inspectorLog, observer } = this.deps;
+        const { store, suppression, results, statusBars, inspectorLog, observer } = this.deps;
         const shortName = basename(document.fileName);
         // Wait for a concurrency slot so we don't flood the server
         await this.slots.acquire();
@@ -254,6 +273,13 @@ export class Checker {
             // asking for it holds the core from the check that replaced it.
             this.slots.release();
             inspectorLog.push('debug', 'checkDocument', `Skipping a superseded check of ${shortName}`);
+            return { found: -1, landed: false };
+        }
+        // Asked here, after the wait for a slot: the core may have died during it.
+        if (this.deps.core.starting) {
+            this.slots.release();
+            inspectorLog.push('debug', 'checkDocument', `Holding the check of ${shortName} until the core is initialized`);
+            this.cutOff.add(uriKey(document.uri));
             return { found: -1, landed: false };
         }
         statusBars.setChecking(true);
@@ -286,6 +312,7 @@ export class Checker {
                 return { found: response.checkProse.diagnostics?.length ?? 0, landed: false };
             }
             if (response.checkProse) {
+                this.crashes.delete(uriKey(document.uri));
                 const t2 = performance.now();
                 // Core returns UTF-8 byte offsets; positionAt expects char offsets.
                 const byteToChar = byteToCharConverter(textContent);
@@ -380,19 +407,7 @@ export class Checker {
                 return { found: -1, landed: false };
             }
         } catch (err) {
-            if (err instanceof CoreStoppedError) {
-                inspectorLog.push('info', 'checkDocument', `The core was stopped while checking ${shortName}`);
-                this.cutOff.add(uriKey(document.uri));
-                return { found: -1, landed: false };
-            }
-            const errStr = String(err);
-            log.error('checkDocument failed', { error: errStr, file: document.fileName });
-            inspectorLog.push('error', 'checkDocument', errStr, { details: document.fileName });
-            if (errStr.includes('timed out')) {
-                log.warn('Request timed out — the core process may be busy or the LanguageTool server unresponsive');
-            } else {
-                vscode.window.showErrorMessage(vscode.l10n.t('Failed to communicate with language-check core: {0}', errStr));
-            }
+            this.checkFailed(err, document, textContent);
             return { found: -1, landed: false };
         } finally {
             this.slots.release();
@@ -402,6 +417,30 @@ export class Checker {
         // No answer and no error: the transport dropped it (the web's
         // background restarted), and asks again itself.
         return { found: 0, landed: false };
+    }
+
+    /**
+     * What a check that threw leaves behind: a document to check again when the
+     * core was stopped or died under it, and otherwise a report.
+     */
+    private checkFailed(err: unknown, document: vscode.TextDocument, text: string): void {
+        const { log, inspectorLog } = this.deps;
+        const uri = uriKey(document.uri);
+        const crashed = err instanceof CoreCrashedError;
+        if (err instanceof CoreStoppedError && (!crashed || this.firstCrash(uri, text))) {
+            inspectorLog.push(crashed ? 'error' : 'info', 'checkDocument',
+                `The core ${crashed ? 'crashed' : 'was stopped'} while checking ${basename(document.fileName)}`);
+            this.cutOff.add(uri);
+            return;
+        }
+        const errStr = String(err);
+        log.error('checkDocument failed', { error: errStr, file: document.fileName });
+        inspectorLog.push('error', 'checkDocument', errStr, { details: document.fileName });
+        if (errStr.includes('timed out')) {
+            log.warn('Request timed out — the core process may be busy or the LanguageTool server unresponsive');
+        } else {
+            vscode.window.showErrorMessage(vscode.l10n.t('Failed to communicate with language-check core: {0}', errStr));
+        }
     }
 
     /**

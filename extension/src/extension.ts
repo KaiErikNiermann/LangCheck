@@ -83,12 +83,13 @@ export async function activate(context: vscode.ExtensionContext) {
     const core = new CoreService(context, log, inspectorLog, statusBars, traceLogger, {
         booted: () => {
             triggers.checkVisibleUnchecked();
+            // Asked for while the core was starting, and held until now.
+            triggers.checkCutOff();
             // The core is what answers a probe, so every config on screen is
             // stale until it is up -- and stale again after a restart, which is
             // why this is here rather than only at activation.
             configStatusView.refresh();
         },
-        restarted: () => triggers.checkVisibleUnchecked(),
         replaced: () => {
             triggers.recheckAfterReplacement();
             configStatusView.refresh();

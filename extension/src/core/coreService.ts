@@ -38,15 +38,18 @@ export type ReadyClient = LanguageClient & { readonly [initialized]: true };
 export interface CoreHooks {
     /** After a start from scratch has finished its Initialize. */
     booted(): void;
-    /** After the client restarted a crashed process and re-initialized it. */
-    restarted(): void;
-    /** After {@link CoreService.restart} put another process in the core's place and initialized it. */
+    /**
+     * After another process took the core's place and was initialized: by
+     * {@link CoreService.restart}, or by the client after a crash.
+     */
     replaced(): void;
 }
 
 export class CoreService {
     private current: LanguageClient | null = null;
-    private initialized = false;
+    /** The process generation whose Initialize returned, and the one whose Initialize is over either way. */
+    private initialized: number | null = null;
+    private settled: number | null = null;
     /**
      * What Initialize has already warned about this session. A config change
      * re-initializes, and the same notification on every save would be noise.
@@ -78,7 +81,18 @@ export class CoreService {
 
     /** The client, only once it has finished Initialize. */
     ready(): ReadyClient | undefined {
-        return this.current && this.initialized ? (this.current as ReadyClient) : undefined;
+        const client = this.current;
+        return client && this.initialized === client.processGeneration ? (client as ReadyClient) : undefined;
+    }
+
+    /**
+     * See {@link CoreHandle.starting}. Not the negation of {@link ready}: after
+     * an Initialize that failed, or once the client has given up, a check is
+     * sent and says for itself what is wrong rather than waiting for ever.
+     */
+    get starting(): boolean {
+        const client = this.current;
+        return !!client && !client.lastFailure && this.settled !== client.processGeneration;
     }
 
     get schemaExtensions(): ReadonlySet<string> {
@@ -98,7 +112,8 @@ export class CoreService {
         const binaryPath = resolveBinaryPath(this.context, channel);
         this.serverPath = binaryPath;
         this.log.info('Starting core', { binary: binaryPath, channel: channel ?? 'stable' });
-        this.initialized = false;
+        this.initialized = null;
+        this.settled = null;
         const client = new LanguageClient(binaryPath);
         this.current = client;
         client.setLogger(this.log);
@@ -110,7 +125,8 @@ export class CoreService {
                 this.reportInitializeFailure('Core initialize failed after the process was restarted', err);
                 return;
             }
-            this.hooks.restarted();
+            // What is on screen came from the process that died.
+            this.hooks.replaced();
         });
         client.onFailure(reason => this.reportFailure(reason, binaryPath));
         client.start();
@@ -120,6 +136,18 @@ export class CoreService {
     /** Send Initialize, then ask which extensions the schemas claim. */
     async initialize(): Promise<void> {
         const client = this.current;
+        // Read before anything is sent: a process that dies meanwhile leaves
+        // its successor still to be initialized.
+        const generation = client?.processGeneration;
+        try {
+            await this.sendInitialize(client);
+            if (client && client === this.current) this.initialized = generation!;
+        } finally {
+            if (client && client === this.current) this.settled = generation!;
+        }
+    }
+
+    private async sendInitialize(client: LanguageClient | null): Promise<void> {
         if (client && vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0) {
             const root = vscode.workspace.workspaceFolders[0]!.uri.fsPath;
             const indexOnOpen = getSetting('workspace.indexOnOpen');
@@ -157,7 +185,6 @@ export class CoreService {
                 this.log.warn('Could not read core metadata', { err: String(err) });
             }
         }
-        this.initialized = true;
     }
 
     /** Start from scratch, initialize, then let the rest of the extension catch up. */

@@ -16,7 +16,7 @@ function harness() {
         core: { ready: () => true, schemaExtensions: new Set<string>() },
         store: { has: (key: string) => stored.has(key) },
         results,
-        checker: { check },
+        checker: { check, keepsCrashing: () => false },
     } as unknown as TriggerDeps;
     return { triggers: new CheckTriggers(deps), results, stored, check };
 }
