@@ -355,6 +355,8 @@ fn forester_gap(b: &[u8], i: usize) -> Option<gap::Match> {
             i,
             shared::skip_balanced_bytes(b, i + 2, b'{', b'}', Some(b'\\')),
         ),
+        // Link to a tree, by its address: [[...]]
+        [b'[', b'[', ..] => gap::Match::at(Separator, i, shared::close_at(b, i + 2, b"]]", None)),
         // Command with its arguments: \name{...}[...](...)
         [b'\\', first, ..] if is_command_start(first) => {
             gap::Match::at(Elided, i, skip_command_with_args(b, i))
