@@ -430,11 +430,12 @@ impl Dictionary {
     /// When `word` is not a single word, which could never match, or the file cannot
     /// be written.
     pub fn add_word(&mut self, word: &str) -> Result<()> {
-        let lower = single_word(word)?.to_lowercase();
+        let word = single_word(word)?;
+        let lower = word.to_lowercase();
         if self.user_words.insert(lower.clone()) {
             let forms = self.forms_of([&lower], Origin::Chosen);
             self.derived_words.extend(forms);
-            self.persist(&lower)?;
+            self.persist(word)?;
         }
         Ok(())
     }
@@ -591,7 +592,7 @@ impl Dictionary {
                     .user_words
                     .iter()
                     .map(String::as_str)
-                    .filter(|known| *known != word)
+                    .filter(|known| *known != word.to_lowercase())
                     .collect();
                 words.sort_unstable();
                 words.join("\n")
@@ -790,6 +791,22 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_word_is_written_as_typed_and_once_whatever_its_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(".languagecheck/dictionary.txt");
+        let mut dict = Dictionary::load(dir.path()).unwrap();
+        dict.add_word("Kubernetix").unwrap();
+        dict.add_word("KUBERNETIX").unwrap();
+        // A session that loaded the file before must not repeat it either.
+        Dictionary::load(dir.path())
+            .unwrap()
+            .add_word("kubernetix")
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "Kubernetix\n");
+        assert!(dict.contains("kubernetix"));
     }
 
     #[test]
@@ -1344,7 +1361,7 @@ mod tests {
         dict.add_word("zorbix").unwrap();
         let written =
             std::fs::read_to_string(dir.path().join(".languagecheck/dictionary.txt")).unwrap();
-        assert_eq!(written, format!("{before}\nblorpus\n"));
+        assert_eq!(written, format!("{before}\nBlorpus\n"));
     }
 
     #[test]
