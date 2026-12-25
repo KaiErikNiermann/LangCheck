@@ -4,7 +4,7 @@
 import * as vscode from 'vscode';
 
 import { COMMANDS, executeCommand } from '../commands/ids';
-import type { CoreHandle, CoreTransport } from '../core/transport';
+import { CoreStoppedError, type CoreHandle, type CoreTransport } from '../core/transport';
 import { ruleIdOf, type ExtendedDiagnostic } from '../diagnostics/diagnostic';
 import type { DiagnosticStore, Suppression } from '../diagnostics/store';
 import type { Logger } from '../shared/logger';
@@ -19,7 +19,7 @@ import { nameMisspelledWords, positionsIn, toDiagnostic, toInspectorRanges, toNa
 import type { CheckResults } from './results';
 import { CheckSlots } from './scheduler';
 import { WindowedFindings, windowsFor, type ByteWindow } from './windows';
-import { uriKey } from '../shared/documents';
+import { findOpenDocument, uriKey, type UriKey } from '../shared/documents';
 import { basename } from '../shared/paths';
 
 /** What a check did, for the caller that asked for it. */
@@ -81,6 +81,8 @@ export class Checker {
     private readonly slots = new CheckSlots(MAX_CONCURRENT_CHECKS);
     /** Checks currently running, keyed by document URI, with the text and foreign findings they cover. */
     private readonly inFlight = new Map<string, { text: string; foreign: string; result: Promise<number> }>();
+    /** See {@link takeCutOff}. */
+    private readonly cutOff = new Set<UriKey>();
     /**
      * The newest check started per document URI. Checks run concurrently, so
      * an older one can finish after a newer one, and its answer must not
@@ -91,6 +93,13 @@ export class Checker {
     private ltDownNotificationShown = false;
 
     constructor(private readonly deps: CheckerDeps) {}
+
+    /** The documents whose check ended with the core being stopped, each handed out once. */
+    takeCutOff(): vscode.TextDocument[] {
+        const documents = [...this.cutOff].flatMap(uri => findOpenDocument(uri) ?? []);
+        this.cutOff.clear();
+        return documents;
+    }
 
     /**
      * Forget every running check, for a config change.
@@ -371,6 +380,11 @@ export class Checker {
                 return { found: -1, landed: false };
             }
         } catch (err) {
+            if (err instanceof CoreStoppedError) {
+                inspectorLog.push('info', 'checkDocument', `The core was stopped while checking ${shortName}`);
+                this.cutOff.add(uriKey(document.uri));
+                return { found: -1, landed: false };
+            }
             const errStr = String(err);
             log.error('checkDocument failed', { error: errStr, file: document.fileName });
             inspectorLog.push('error', 'checkDocument', errStr, { details: document.fileName });

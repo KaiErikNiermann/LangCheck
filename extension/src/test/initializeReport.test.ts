@@ -52,7 +52,7 @@ describe('what Initialize could not set up', () => {
         { push() {} } as unknown as InspectorLog,
         { setChecking() {} } as unknown as StatusBars,
         { logEvent() {} } as unknown as TraceLogger,
-        { booted() {}, restarted() {} },
+        { booted() {}, restarted() {}, replaced() {} },
     );
 
     beforeEach(() => {

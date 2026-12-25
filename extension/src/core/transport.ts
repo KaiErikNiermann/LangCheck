@@ -14,6 +14,18 @@ export interface CoreTransport {
     sendRequest(request: languagecheck.Request.$Properties): Promise<languagecheck.Response>;
 }
 
+/**
+ * Why a request to a core that was stopped on purpose has no answer: a
+ * restart, a new binary, the window closing. Not a failure to report, and
+ * whatever stopped the core sees to it that the text is checked again.
+ */
+export class CoreStoppedError extends Error {
+    constructor() {
+        super('The core was stopped');
+        this.name = 'CoreStoppedError';
+    }
+}
+
 /** Where the transport is found: it is replaced when the core restarts. */
 export interface CoreHandle {
     readonly client: CoreTransport | null;

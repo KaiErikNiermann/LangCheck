@@ -61,7 +61,7 @@ describe('a failing Initialize', () => {
             { push() {} } as unknown as InspectorLog,
             { setChecking() {} } as unknown as StatusBars,
             { logEvent() {} } as unknown as TraceLogger,
-        { booted() {}, restarted() {} },
+        { booted() {}, restarted() {}, replaced() {} },
     );
 
     it('after the restart command is reported, not left unhandled', async () => {

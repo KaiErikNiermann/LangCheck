@@ -3,6 +3,7 @@ import * as readline from 'readline';
 import { languagecheck } from '../proto/checker';
 import type { TraceLogger } from '../shared/trace';
 import type { Logger } from '../shared/logger';
+import { CoreStoppedError } from './transport';
 
 const REQUEST_TIMEOUT_MS = 120_000;
 const MAX_RESTART_ATTEMPTS = 3;
@@ -193,10 +194,11 @@ export class LanguageClient {
         }
     }
 
-    private rejectAllPending(reason: string) {
+    private rejectAllPending(reason: string | Error) {
+        const error = typeof reason === 'string' ? new Error(reason) : reason;
         for (const pending of this.pendingRequests.values()) {
             clearTimeout(pending.timer);
-            pending.reject(new Error(reason));
+            pending.reject(error);
         }
         this.pendingRequests.clear();
     }
@@ -297,8 +299,11 @@ export class LanguageClient {
             if (this.failureReason !== null) {
                 return reject(new Error(this.failureReason));
             }
+            if (this.stopped) {
+                return reject(new CoreStoppedError());
+            }
             const stdin = this.process?.stdin;
-            if (this.stopped || !stdin) {
+            if (!stdin) {
                 return reject(new Error('Process not started'));
             }
 
@@ -333,7 +338,7 @@ export class LanguageClient {
 
     public stop() {
         this.stopped = true;
-        this.rejectAllPending('Client stopped');
+        this.rejectAllPending(new CoreStoppedError());
         const proc = this.process;
         this.process = null;
         this.detach(proc);

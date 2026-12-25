@@ -3,7 +3,8 @@ import type * as vscode from 'vscode';
 
 import { Checker, type CheckerDeps } from '../checking/checker';
 import { CheckResults } from '../checking/results';
-import { Position, Uri, workspace } from './__mocks__/vscode';
+import { CoreStoppedError } from '../core/transport';
+import { Position, Uri, window, workspace } from './__mocks__/vscode';
 
 /** Resolves one pending CheckProse request. */
 type Answer = (response: unknown) => void;
@@ -99,6 +100,21 @@ describe('Checker', () => {
         await check;
 
         expect(published).toEqual([['only']]);
+    });
+
+    it('says nothing when its core was stopped on purpose, and reports any other failure', async () => {
+        const failWith = (error: Error) => harness({
+            core: { client: { isRunning: true, lastFailure: null, sendRequest: () => Promise.reject(error) } },
+        }).checker.check(editableDocument('teh') as unknown as vscode.TextDocument);
+        const shown = vi.spyOn(window, 'showErrorMessage');
+        try {
+            expect(await failWith(new CoreStoppedError())).toBe(-1);
+            expect(shown).not.toHaveBeenCalled();
+            expect(await failWith(new Error('Process exited unexpectedly'))).toBe(-1);
+            expect(shown).toHaveBeenCalledOnce();
+        } finally {
+            shown.mockRestore();
+        }
     });
 
     it('skips a queued check that a newer one replaced before it got a slot', async () => {

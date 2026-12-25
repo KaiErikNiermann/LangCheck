@@ -40,6 +40,8 @@ export interface CoreHooks {
     booted(): void;
     /** After the client restarted a crashed process and re-initialized it. */
     restarted(): void;
+    /** After {@link CoreService.restart} put another process in the core's place and initialized it. */
+    replaced(): void;
 }
 
 export class CoreService {
@@ -166,14 +168,17 @@ export class CoreService {
     }
 
     /**
-     * Start again and initialize without waiting for it.
-     *
-     * What the restart, download and channel-switch commands have always
-     * done. Unlike {@link boot}, nothing is re-checked afterwards.
+     * Start again and initialize without waiting for it, for the restart,
+     * download and channel-switch commands. What is on screen came from the
+     * core this replaces, and a check it was running has no answer, so the
+     * hook has both checked again.
      */
     restart(channel?: string): void {
         this.start(channel);
-        this.initialize().catch(err => this.reportInitializeFailure('Core initialize failed after a restart', err));
+        this.initialize().then(
+            () => this.hooks.replaced(),
+            err => this.reportInitializeFailure('Core initialize failed after a restart', err),
+        );
     }
 
     /**

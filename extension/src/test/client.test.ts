@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { LanguageClient } from '../core/client';
+import { CoreStoppedError } from '../core/transport';
 import { languagecheck } from '../proto/checker';
 import * as cp from 'child_process';
 import { EventEmitter } from 'events';
@@ -315,16 +316,14 @@ describe('LanguageClient', () => {
         it('should reject with error when process stopped', async () => {
             client.start();
             client.stop();
-            await expect(client.sendRequest({ getMetadata: {} })).rejects.toThrow(
-                'Process not started'
-            );
+            await expect(client.sendRequest({ getMetadata: {} })).rejects.toThrow(CoreStoppedError);
         });
 
         it('should reject pending requests on stop', async () => {
             client.start();
             const promise = client.sendRequest({ getMetadata: {} });
             client.stop();
-            await expect(promise).rejects.toThrow('Client stopped');
+            await expect(promise).rejects.toThrow(CoreStoppedError);
         });
     });
 

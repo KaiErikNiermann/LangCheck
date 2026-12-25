@@ -19,7 +19,6 @@ import { registerCommands } from './commands';
 import { COMMANDS, registerCommand } from './commands/ids';
 import { ConfigStatusView } from './config/gutter';
 import { ConfigWatchers } from './config/watchers';
-import { getSetting } from './config/settings';
 import { bootstrapCore } from './core/binary';
 import { CoreService } from './core/coreService';
 import { Packs } from './core/packs';
@@ -90,6 +89,10 @@ export async function activate(context: vscode.ExtensionContext) {
             configStatusView.refresh();
         },
         restarted: () => triggers.checkVisibleUnchecked(),
+        replaced: () => {
+            triggers.recheckAfterReplacement();
+            configStatusView.refresh();
+        },
     });
     const checker = new Checker({
         core, log, store, suppression, results, statusBars, inspectorLog,
@@ -152,16 +155,7 @@ export async function activate(context: vscode.ExtensionContext) {
     const recovery = new LanguageToolRecovery({
         log, results,
         probe: () => core.probeConfig('', '', ''),
-        // Not a document with unsaved edits under onSave: checking it here
-        // would report on text the user has not asked to have checked.
-        recheck: () => {
-            const onSave = getSetting('check.trigger') === 'onSave';
-            for (const editor of vscode.window.visibleTextEditors) {
-                if (isCheckable(editor.document) && !(onSave && editor.document.isDirty)) {
-                    void checker.check(editor.document);
-                }
-            }
-        },
+        recheck: () => triggers.recheckVisible(),
     });
     context.subscriptions.push(recovery);
     const reloader = new Reloader({ log, core, store, results, statusBars, inspector, checker, isCheckable });

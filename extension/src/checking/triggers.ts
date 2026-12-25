@@ -87,6 +87,31 @@ export class CheckTriggers {
         }
     }
 
+    /**
+     * Check everything visible again. Not a document with unsaved edits
+     * under onSave: checking it here would report on text the user has not
+     * asked to have checked.
+     */
+    recheckVisible(): void {
+        const onSave = this.checkTrigger() === 'onSave';
+        for (const { document } of vscode.window.visibleTextEditors) {
+            if (this.isCheckable(document) && !(onSave && document.isDirty)) void this.deps.checker.check(document);
+        }
+    }
+
+    /**
+     * The core was replaced: check what is visible with the new one, and
+     * every document whose check the replacement cut off.
+     */
+    recheckAfterReplacement(): void {
+        const { checker } = this.deps;
+        // A check sent before Initialize returned may have been answered
+        // without the dictionary, and must not be joined.
+        checker.invalidate();
+        this.recheckVisible();
+        for (const document of checker.takeCutOff()) void checker.check(document);
+    }
+
     /** Register the listeners, in this order, and check what is already on screen. */
     register(subscriptions: vscode.Disposable[]): void {
         // ── Auto-check on document open ──

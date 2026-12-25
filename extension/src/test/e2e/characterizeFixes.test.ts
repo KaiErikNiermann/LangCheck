@@ -276,6 +276,34 @@ suite('characterization: diagnostic actions', () => {
         await eventually('the API to see the restarted core', () => (api.isRunning ? true : undefined), BUDGET_MS);
     });
 
+    test('a check the restart cut off is made again, and is not an error', async function () {
+        // The restart stopped the core under the check, which was reported
+        // as a failure to communicate, and nothing checked the text again.
+        this.timeout(BUDGET_MS + 30_000);
+        const document = await checked('actions.md', ['recieve']);
+        const editor = await vscode.window.showTextDocument(document);
+        const errors: string[] = [];
+        const original = vscode.window.showErrorMessage;
+        (vscode.window as unknown as Record<string, unknown>).showErrorMessage = (message: string) => {
+            errors.push(message);
+            return Promise.resolve(undefined);
+        };
+        try {
+            await editor.edit(edit => edit.insert(document.positionAt(document.getText().length), 'Anothr line.\n'));
+            const cutOff = vscode.commands.executeCommand('language-check.checkDocument');
+            await vscode.commands.executeCommand('language-check.restartLanguageServer');
+            await cutOff;
+            await eventually('the edit to be checked by the new core', () =>
+                spans(document).includes('Anothr') ? true : undefined, BUDGET_MS);
+        } finally {
+            (vscode.window as unknown as Record<string, unknown>).showErrorMessage = original;
+            await vscode.commands.executeCommand('workbench.action.files.revert');
+            // Reverting is no save, so nothing checks the text it brings back.
+            await vscode.commands.executeCommand('language-check.checkDocument');
+        }
+        assert.deepStrictEqual(errors, []);
+    });
+
     test('restarting the core leaves it able to check', async function () {
         this.timeout(BUDGET_MS + 30_000);
         await checked('actions.md', ['recieve']);
