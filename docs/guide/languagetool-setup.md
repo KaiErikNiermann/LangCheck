@@ -240,13 +240,6 @@ engines:
     url: "http://localhost:8010"
 ```
 
-Or change the URL in VS Code settings:
-
-1. Open Settings (`Ctrl+,`)
-2. Search for **Language Check**
-3. Set **Engines > LanguageTool** to `true`
-4. Set **Engines > LanguageTool URL** to `http://localhost:8010`
-
 ### Request concurrency
 
 A document is checked one prose range at a time, and a page of prose is

@@ -4,7 +4,7 @@ Many prose linters depend on one checking engine or fragile regex heuristics. Ot
 
 ## Modern, accessible stack
 
-The core is written in Rust and communicates with editors over a lightweight protobuf protocol. The VS Code extension uses TypeScript. The Neovim client uses Lua. Simple checks run without a Java runtime or hidden Electron process, and avoid the overhead of the language server protocol. Install a binary and an editor plugin to get started.
+The core is written in Rust and talks to the VS Code extension over a lightweight protobuf protocol and to Neovim over the language server protocol. The VS Code extension uses TypeScript. The Neovim client uses Lua. Simple checks run without a Java runtime or hidden Electron process. Install a binary and an editor plugin to get started.
 
 ## Engine-agnostic by design
 
@@ -12,7 +12,7 @@ Language Check works with multiple checking providers. [Harper](https://github.c
 
 ## Fast because it should be
 
-Spell-checking is a background task that should never get in your way. The Rust core runs extraction and checking in parallel. Startup is fast, and the default setup works offline. LanguageTool adds network latency when enabled, while Harper results appear immediately and LanguageTool results arrive as they finish.
+Spell-checking is a background task that should never get in your way. The Rust core checks in the background and keeps what it found, so after an edit only the changed prose is checked again. Startup is fast, and the default setup works offline. LanguageTool adds the latency of its server when enabled.
 
 ## Tree-sitter grammars, not regex
 

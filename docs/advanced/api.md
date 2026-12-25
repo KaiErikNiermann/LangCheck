@@ -5,7 +5,7 @@ Language Check exposes a public API for other VS Code extensions to consume.
 ## Accessing the API
 
 ```typescript
-const langCheck = vscode.extensions.getExtension('KaiErikNiermann.extension');
+const langCheck = vscode.extensions.getExtension('KaiErikNiermann.language-check');
 if (langCheck) {
     const api = await langCheck.activate();
     // Use the API...
@@ -25,21 +25,17 @@ for (const d of diagnostics) {
 }
 ```
 
-### `registerIgnoreRanges(uri: Uri, ranges: Array<{start: number, end: number}>): void`
+### `isRunning: boolean`
 
-Register byte ranges to ignore during checking. Useful for extensions that manage their own regions (e.g., code blocks, front matter).
+Whether the core process is running.
 
-### `clearIgnoreRanges(uri: Uri): void`
+### `version: string`
 
-Remove previously registered ignore ranges for a document.
+The extension's version.
 
-### `registerLanguageQuery(languageId: string, query: string): void`
+### Methods that do nothing yet
 
-Register a custom tree-sitter query for extracting prose from a language. This allows other extensions to add prose-checking support for custom file types.
-
-### `registerExternalProvider(provider: ExternalProviderConfig): void`
-
-Programmatically register an external checker provider at runtime, without requiring config file changes.
+`registerIgnoreRanges`, `clearIgnoreRanges`, `registerLanguageQuery` and `registerExternalProvider` can be called, and have no effect: no check reads what they are given. Until one does, use [directives](../reference/directives.md) to ignore text, a [config-only language](../guide-config-language.md) for a new file type, and [`engines.external`](providers.md) for a checker of your own.
 
 ## Diagnostic Interface
 

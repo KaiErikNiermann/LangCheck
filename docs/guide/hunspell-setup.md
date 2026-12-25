@@ -159,7 +159,7 @@ installed and working reports it, with suggestions:
 A pack that is missing reports the passage as unchecked instead:
 
 ```
-[2:1] languagecheck.no-provider: No enabled engine reads "he", so this passage went unchecked.
+[1:23] languagecheck.no-provider: No enabled engine reads "he", so this passage went unchecked. (languagecheck.no-provider)
 ```
 
 ## See also

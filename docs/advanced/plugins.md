@@ -54,19 +54,6 @@ A JSON string returned as the function result — an array of diagnostics:
 
 `language_id` is the natural language as a BCP-47 tag, not the markup format. The request and the diagnostic schema are identical to [external providers](providers.md).
 
-## Plugin Discovery
-
-Plugins can also be auto-discovered from a directory:
-
-```
-.languagecheck/
-  plugins/
-    spell-checker.wasm
-    style-linter.wasm
-```
-
-Any `.wasm` file in the plugins directory is loaded automatically, with the filename (minus extension) used as the plugin name.
-
 ## Building Plugins
 
 For a step-by-step tutorial, see the [WASM Plugin Guide](../guide-wasm-plugin.md). A complete reference implementation is available in `plugins/wordiness-check/`.
@@ -75,7 +62,7 @@ Plugins can be built with the [Extism PDK](https://extism.org/docs/write-a-plugi
 
 - **Rust**: `extism-pdk` crate
 - **Go**: `extism-pdk-go`
-- **JavaScript**: `@nicolo-ribaudo/extism-pdk`
+- **JavaScript**: the [`extism-js`](https://github.com/extism/js-pdk) compiler
 - **AssemblyScript**, **Zig**, **C/C++**, **Haskell**
 
 ### Example (Rust)

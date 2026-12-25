@@ -209,12 +209,11 @@ engines:
 ```
 
 ```bash
-echo "some problematic text" | language-check --stdin --language markdown
+echo "some problematic text" > test.md
+language-check check test.md
 ```
 
 ## Integrating with Language Check
-
-### Explicit Configuration
 
 Register your plugin in `.languagecheck.yaml`:
 
@@ -226,19 +225,9 @@ engines:
       extensions: [md, txt]  # optional: limit to specific file types
 ```
 
-### Auto-Discovery
-
-Place the `.wasm` file in the auto-discovery directory:
-
-```
-.languagecheck/plugins/my-checker.wasm
-```
-
-The filename (minus `.wasm`) becomes the plugin name.
-
 ## Debugging
 
-- **Extism errors**: The host logs plugin errors at `warn` level. Enable tracing in VS Code or use `--trace` on the CLI.
+- **Extism errors**: The host logs plugin errors at `warn` level. VS Code shows them under View > Output > Language Check, and the CLI prints them.
 - **Failures**: If `check` returns non-zero (`pdk.SetError`) or its output is not a JSON array of diagnostics, the host logs the error and reports the plugin as failed. The passage is marked unchecked if no other engine reported anything for it. Test your JSON serialization in unit tests.
 - **Byte offsets**: Offsets must be valid UTF-8 byte positions in the input text. Off-by-one errors here cause garbled diagnostic ranges.
 - **Empty output**: Return `[]` (empty JSON array), not an empty string, when there are no issues.
@@ -251,8 +240,8 @@ The Extism PDK is available for many languages:
 |---|---|---|
 | **Rust** | `extism-pdk` crate | `cargo build --target wasm32-unknown-unknown` |
 | **Go** | `github.com/extism/go-pdk` | `tinygo build -target wasi` |
-| **JavaScript** | `@nicolo-ribaudo/extism-pdk` | Javy / QuickJS |
-| **AssemblyScript** | `@nicolo-ribaudo/extism-pdk` | asc compiler |
+| **JavaScript** | [`extism-js`](https://github.com/extism/js-pdk) | `extism-js plugin.js -i plugin.d.ts -o plugin.wasm` |
+| **AssemblyScript** | [`@extism/as-pdk`](https://github.com/extism/assemblyscript-pdk) | `asc` compiler |
 | **Zig** | `extism-pdk-zig` | `zig build -Dtarget=wasm32-wasi` |
 | **C/C++** | `extism-pdk.h` | `clang --target=wasm32-wasi` |
 

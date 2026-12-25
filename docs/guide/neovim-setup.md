@@ -87,7 +87,7 @@ git clone https://github.com/KaiErikNiermann/lang-check.nvim \
 ## Configuration
 
 Pass options to `setup()` to override defaults. Here is a full example
-with all available keys and their defaults:
+with the keys it takes. A key you leave out keeps the value of the project's `.languagecheck.yaml`, or the default; one you set overrides the file, so copy only what you mean to change:
 
 ```lua
 require("lang_check").setup({
@@ -120,6 +120,15 @@ require("lang_check").setup({
         high_performance_mode = false,
         debounce_ms = 300,
         max_file_size = 0,  -- 0 = unlimited
+      },
+      names = {
+        enabled = false,    -- accept words that look like people's names
+        aggressiveness = "balanced",
+      },
+      dictionaries = {
+        bundled = true,
+        disabled = {},      -- bundled lists to leave out, by name
+        paths = {},         -- your own word lists
       },
     },
   },
@@ -192,10 +201,20 @@ In addition to LSP settings above, Language Check reads a
 configuration (rule overrides, exclude patterns, auto-fix rules, etc.).
 See [Configuration](configuration.md) for the full schema.
 
-The LSP settings passed via `setup()` and the YAML config are
-complementary — the YAML file is the primary source of truth for engine
-toggles and rules, while LSP settings provide an initial configuration
-before the server reads the YAML file.
+A setting passed to `setup()` overrides the same key of the YAML file. Keep
+what belongs to the project in the file, and use `setup()` for what is
+personal to your editor.
+
+### Trusting a project
+
+A project's config can start programs (`engines.external`) and load plugins
+(`engines.wasm_plugins`). `trust_workspace` says whether it may:
+
+| Value | Effect |
+|---|---|
+| `"ask"` (the default) | Neovim asks the first time a project's config wants to |
+| `true` | Always |
+| `false` | Never; the rest of the config still applies |
 
 ## Commands
 

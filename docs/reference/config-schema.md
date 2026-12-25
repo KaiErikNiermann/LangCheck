@@ -26,22 +26,49 @@ Other editors running `yaml-language-server` can load the schema with a modeline
 | `rules`       | `map<string, RuleConfig>`   | `{}`                  | Per-rule severity overrides   |
 | `include`     | `string[]`                  | `[]`                  | Glob patterns to check (empty: every file) |
 | `file_types`  | `string[]`                  | `[]`                  | Extensions to check, no leading dot (empty: every type) |
-| `exclude`     | `string[]`                  | `["node_modules/**", ".git/**"]` | Glob patterns to skip |
+| `exclude`     | `string[]`                  | See below             | Glob patterns to skip         |
 | `auto_fix`    | [`AutoFixRule[]`](#auto-fix)| `[]`                  | Custom find/replace rules     |
 | `performance` | [`PerformanceConfig`](#performance)| See below     | Performance tuning            |
 | `dictionaries`| [`DictionaryConfig`](#dictionaries)| See below     | Bundled and custom wordlists   |
 | `morphology`  | [`MorphologyConfig`](#morphology)  | See below     | Affixed forms of known words   |
 | `identifiers` | [`IdentifierConfig`](#identifiers) | See below     | Skip `snake_case`/`camelCase`  |
+| `names`       | [`NameConfig`](#names)             | See below     | Skip human names               |
 | `languages`   | [`LanguageConfig`](#languages)     | See below     | Per-language settings          |
+| `workspace`   | [`WorkspaceConfig`](#workspace)    | See below     | The index of the whole workspace |
+
+These patterns are always excluded. The ones in `exclude` are added to them:
+
+```yaml
+exclude:
+  - "**/node_modules/**"
+  - "**/.git/**"
+  - "**/target/**"
+  - "**/dist/**"
+  - "**/build/**"
+  - "**/.next/**"
+  - "**/.nuxt/**"
+  - "**/vendor/**"
+  - "**/__pycache__/**"
+  - "**/.venv/**"
+  - "**/venv/**"
+  - "**/.tox/**"
+  - "**/.mypy_cache/**"
+  - "*.min.js"
+  - "*.min.css"
+  - "*.bundle.js"
+  - "package-lock.json"
+  - "yarn.lock"
+  - "pnpm-lock.yaml"
+```
 
 ## Engines
 
 | Field            | Type                                        | Default   | Description                 |
 |------------------|---------------------------------------------|-----------|-----------------------------|
-| `harper`         | `bool` or `HarperConfig`                    | `true`    | Enable Harper engine        |
-| `languagetool`   | `bool` or `LanguageToolConfig`              | `false`   | Enable LanguageTool         |
-| `vale`           | `bool` or `ValeConfig`                      | `false`   | Enable Vale                 |
-| `proselint`      | `bool` or `ProselintConfig`                 | `false`   | Enable proselint            |
+| `harper`         | `bool` or [`HarperConfig`](#harperconfig)                    | `true`    | Enable Harper engine        |
+| `languagetool`   | `bool` or [`LanguageToolConfig`](#languagetoolconfig)              | `false`   | Enable LanguageTool         |
+| `vale`           | `bool` or [`ValeConfig`](#valeconfig)                      | `false`   | Enable Vale                 |
+| `proselint`      | `bool` or [`ProselintConfig`](#proselintconfig)                 | `false`   | Enable proselint            |
 | `hunspell`       | `bool` or [`HunspellConfig`](#hunspellconfig) | `false`   | Enable Hunspell             |
 | `spell_language` | `string`                                    | `"en-US"` | BCP-47 tag to check against |
 | `external`       | [`ExternalProvider[]`](#external-providers) | `[]`      | External checker binaries   |
@@ -59,6 +86,14 @@ engines:
     url: "http://10.0.10.3:8003"   # default: http://localhost:8010
     level: "picky"
 ```
+
+### HarperConfig
+
+| Field     | Type                | Default      | Description                                                    |
+|-----------|---------------------|--------------|----------------------------------------------------------------|
+| `enabled` | `bool`              | `true`       | Enable the engine                                              |
+| `dialect` | `string`            | `"American"` | `American`, `British`, `Canadian` or `Australian`              |
+| `linters` | `map<string, bool>` | `{}`         | Harper's rules by name, such as `LongSentences: false`; the others keep Harper's own default |
 
 ### LanguageToolConfig
 
@@ -81,56 +116,24 @@ for `engines.languagetool.url` and `engines.vale.config`. They are still read,
 but they log a warning and will be removed in a future release.
 ```
 
-## External Providers
+### ValeConfig
 
-| Field       | Type       | Required | Description                          |
-|-------------|------------|----------|--------------------------------------|
-| `name`      | `string`   | Yes      | Display name                         |
-| `command`   | `string`   | Yes      | Path to executable                   |
-| `args`      | `string[]` | No       | Command-line arguments               |
-| `extensions`| `string[]` | No       | File extensions to check (empty=all) |
+See [Vale Setup](../guide/vale-setup.md).
 
-## WASM Plugins
+| Field     | Type     | Default | Description                                          |
+|-----------|----------|---------|------------------------------------------------------|
+| `enabled` | `bool`   | `false` | Enable the engine                                    |
+| `config`  | `string` | unset   | Path to `.vale.ini`; unset leaves the search to Vale |
 
-| Field       | Type       | Required | Description                          |
-|-------------|------------|----------|--------------------------------------|
-| `name`      | `string`   | Yes      | Display name                         |
-| `path`      | `string`   | Yes      | Path to `.wasm` file                 |
-| `extensions`| `string[]` | No       | File extensions to check (empty=all) |
+### ProselintConfig
 
-## Rule Config
+See [Proselint Setup](../guide/proselint-setup.md).
 
-| Field      | Type     | Description                              |
-|-----------|----------|------------------------------------------|
-| `severity`| `string` | `"error"`, `"warning"`, `"info"`, `"hint"`, or `"off"` |
+| Field     | Type     | Default | Description                                                    |
+|-----------|----------|---------|----------------------------------------------------------------|
+| `enabled` | `bool`   | `false` | Enable the engine                                              |
+| `config`  | `string` | unset   | Path to a proselint config file; unset leaves the search to proselint |
 
-## Auto-Fix
-
-| Field        | Type     | Required | Description                         |
-|-------------|----------|----------|-------------------------------------|
-| `find`       | `string` | Yes      | Text pattern to find                |
-| `replace`    | `string` | Yes      | Replacement text                    |
-| `context`    | `string` | No       | Only apply when context string exists|
-| `description`| `string` | No       | Human-readable rule description     |
-
-## Performance
-
-| Field                  | Type     | Default | Description                          |
-|-----------------------|----------|---------|--------------------------------------|
-| `high_performance_mode`| `bool`  | `false` | Only use Harper (skip LT/externals) |
-| `debounce_ms`          | `number`| `500`   | Delay after the last keystroke, in milliseconds; `0` checks every change |
-| `max_file_size`        | `number`| `0`     | Max file size in bytes (0=unlimited)|
-| `result_cache_entries` | `number`| `131072`| Engine answers kept, keyed by the prose that produced them; `0` disables |
-| `max_range_bytes`      | `number`| `2048`  | Longest prose range handed on; longer ones split at sentence bounds. `0` disables |
-
-## Languages
-
-| Field        | Type                                  | Default | Description                          |
-|-------------|---------------------------------------|---------|--------------------------------------|
-| `extensions`| `map<string, string[]>`               | `{}`    | Additional file extensions per language ID |
-| `latex`     | [`LaTeXConfig`](#languages-latex)     | See below | LaTeX-specific settings            |
-
-(languages-latex)=
 ### HunspellConfig
 
 Spelling for the languages the other engines do not read. See
@@ -158,6 +161,58 @@ neither can ship inside an MIT binary. Install one with
 `language-check packs install <lang>`, through your package manager, or by
 naming an existing pair under `dictionary_paths`.
 
+## External Providers
+
+| Field       | Type       | Required | Description                          |
+|-------------|------------|----------|--------------------------------------|
+| `name`      | `string`   | Yes      | Display name                         |
+| `command`   | `string`   | Yes      | Path to executable                   |
+| `args`      | `string[]` | No       | Command-line arguments               |
+| `extensions`| `string[]` | No       | File extensions to check (empty=all) |
+| `languages` | `string[]` | No       | BCP-47 tags to check (empty=all)     |
+
+## WASM Plugins
+
+| Field       | Type       | Required | Description                          |
+|-------------|------------|----------|--------------------------------------|
+| `name`      | `string`   | Yes      | Display name                         |
+| `path`      | `string`   | Yes      | Path to `.wasm` file                 |
+| `extensions`| `string[]` | No       | File extensions to check (empty=all) |
+| `languages` | `string[]` | No       | BCP-47 tags to check (empty=all)     |
+
+## Rule Config
+
+| Field      | Type     | Description                              |
+|-----------|----------|------------------------------------------|
+| `severity`| `string` | `"error"`, `"warning"`, `"info"`, `"hint"`, or `"off"` |
+
+## Auto-Fix
+
+| Field        | Type     | Required | Description                         |
+|-------------|----------|----------|-------------------------------------|
+| `find`       | `string` | Yes      | Text pattern to find                |
+| `replace`    | `string` | Yes      | Replacement text                    |
+| `context`    | `string` | No       | Only apply when context string exists|
+| `description`| `string` | No       | Human-readable rule description     |
+
+## Performance
+
+| Field                  | Type     | Default | Description                          |
+|-----------------------|----------|---------|--------------------------------------|
+| `high_performance_mode`| `bool`  | `false` | Check with Harper alone: no LanguageTool, Vale, proselint, Hunspell, external provider or WASM plugin |
+| `debounce_ms`          | `number`| `500`   | Delay after the last keystroke, in milliseconds; `0` checks every change |
+| `max_file_size`        | `number`| `0`     | Max file size in bytes (0=unlimited)|
+| `result_cache_entries` | `number`| `131072`| Engine answers kept, keyed by the prose that produced them; `0` disables |
+| `max_range_bytes`      | `number`| `2048`  | Longest prose range handed on; longer ones split at sentence bounds. `0` disables |
+
+## Languages
+
+| Field        | Type                                  | Default | Description                          |
+|-------------|---------------------------------------|---------|--------------------------------------|
+| `extensions`| `map<string, string[]>`               | `{}`    | Additional file extensions per language ID |
+| `latex`     | [`LaTeXConfig`](#languages-latex)     | See below | LaTeX-specific settings            |
+
+(languages-latex)=
 ### `languages.latex`
 
 | Field               | Type       | Default | Description                                     |
@@ -188,8 +243,8 @@ domain wordlists ship with the checker and all of them load by default.
 | `bundled`  | `bool`     | `true`  | Load the bundled domain wordlists                    |
 | `disabled` | `string[]` | `[]`    | Names of individual bundled wordlists to skip        |
 | `paths`    | `string[]` | `[]`    | Extra wordlist files, one word per line, `#` comments |
-| `site`     | `merge` \| `ignore` \| `only` | `merge` | The site's own dictionary, in the browser extension |
-| `add_to`   | `languagecheck` \| `site` \| a path | `languagecheck` | Where "Add to dictionary" puts a word |
+| `site`     | `merge` \| `ignore` \| `only` | `"merge"` | The site's own dictionary, in the browser extension |
+| `add_to`   | `languagecheck` \| `site` \| a path | `"languagecheck"` | Where "Add to dictionary" puts a word |
 
 ```yaml
 dictionaries:
@@ -390,9 +445,10 @@ split on underscores, so for `parse_json_blob` they report `json` on its own,
 and Harper reports it as a capitalization error. The flagged span is widened
 to the whole token before its shape is checked.
 
-A shift-key slip has the camel shape too: `tHe`. It stays visible when the
-engine suggests the same word in another case, which Harper does.
+A shift-key slip has the camel shape too. It stays visible when the engine
+reports it and suggests the same word in another case.
 
+## Names
 
 Opt-in suppression of spelling diagnostics on human names. Off by default.
 
@@ -432,3 +488,10 @@ capitalized and the shape carries no information.
 
 Use the **Names** tab in the Inspector to see exactly which words were suppressed and
 which signals fired for each.
+
+## Workspace
+
+| Field           | Type     | Default | Description                                                          |
+|-----------------|----------|---------|----------------------------------------------------------------------|
+| `index_on_open` | `bool`   | `false` | Check every file of the workspace when it is opened                  |
+| `db_path`       | `string` | unset   | Where the index is kept; unset puts it in the user's data directory  |

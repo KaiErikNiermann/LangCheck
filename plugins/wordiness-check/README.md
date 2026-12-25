@@ -18,7 +18,7 @@ make test     # runs Go unit tests (no TinyGo needed)
 
 ## Usage
 
-Copy `wordiness-check.wasm` to your project's plugin directory or configure it explicitly:
+Copy `wordiness-check.wasm` into your project and name it in the config:
 
 ```yaml
 # .languagecheck.yaml
@@ -26,12 +26,6 @@ engines:
   wasm_plugins:
     - name: wordiness-check
       path: path/to/wordiness-check.wasm
-```
-
-Or use auto-discovery:
-
-```
-.languagecheck/plugins/wordiness-check.wasm
 ```
 
 ## Detected Phrases

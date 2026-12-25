@@ -68,7 +68,7 @@ language-check check . --fail-on warning
 
 ### `fix`
 
-Replace each finding the engine is at least 80% sure about with its first suggestion, in the file itself. There is no preview, so commit the file first.
+Replace each finding the engine is at least 80% sure about with its first suggestion, in the file itself, after applying the config's [auto-fix rules](../guide/configuration.md#auto-fix-rules). There is no preview, so commit the file first.
 
 ```text
 language-check fix [OPTIONS] <PATH>

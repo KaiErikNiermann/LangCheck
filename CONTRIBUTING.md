@@ -6,8 +6,8 @@ Thanks for your interest in contributing! This guide covers the development work
 
 1. Fork and clone the repository
 2. Install prerequisites:
-   - Rust 2024 edition (1.85+)
-   - Node.js 18+ and pnpm
+   - Rust 1.97 or later
+   - Node.js 22.12 or later, and pnpm
    - Protobuf compiler (`protoc`)
    - [Lefthook](https://github.com/evilmartians/lefthook) for git hooks: `lefthook install`
 3. Build both components:
@@ -55,7 +55,7 @@ cd extension
 pnpm test
 ```
 
-Lefthook pre-push hooks will also run these checks automatically.
+The Lefthook pre-push hooks run `cargo test`, the type check and the linters. They do not run `pnpm test`; `just check` does.
 
 The end-to-end suites (`pnpm run test:e2e`, `pnpm run test:ui`, `pnpm run bench:e2e`) launch real VS Code windows. On Linux they run on a virtual X display through `xvfb-run`, so nothing opens on your desktop; install Xvfb (`xorg-server-xvfb` on Arch, `xvfb` on Debian/Ubuntu) first. Set `LANGCHECK_E2E_HEADED=1` to watch the windows instead.
 
@@ -86,7 +86,7 @@ chore: update tree-sitter-markdown to 0.8.0
 
 - Strict mode with `exactOptionalPropertyTypes`
 - Use `vscode.l10n.t()` for all user-facing strings
-- Message types go in `events.ts`
+- Message types between the extension and its panels go in `src/ui/webviews/protocol.ts`
 - Webview components use Svelte 5 with Tailwind utility classes
 
 ### General
@@ -169,7 +169,7 @@ The extension spawns the core binary as a child process. They communicate via le
 
 ## Browser extension
 
-The browser extension in `web/` (Overleaf, Typst, Notion and Gmail) reuses the VS Code client's checking code behind a `vscode` shim and reaches the core through the `language-check-native-host` binary in `rust-core/`. Build and check it from `web/` with `pnpm run build` and `pnpm run check`, or build it and register the host with `just install-local-web`. `just check` does not run the web package's checks. How the pieces fit, how to add a site and how the tests are laid out are in [docs/web/architecture.md](docs/web/architecture.md) and [docs/web/development.md](docs/web/development.md), and `web/README.md` is the short version.
+The browser extension in `web/` (Overleaf, Typst, Notion and Gmail) reuses the VS Code client's checking code behind a `vscode` shim and reaches the core through the `language-check-native-host` binary in `rust-core/`. Build and check it from `web/` with `pnpm run build` and `pnpm run check`, or build it and register the host with `just install-local-web`. `just check` runs its type check, linter and unit tests, and not its end-to-end tests. How the pieces fit, how to add a site and how the tests are laid out are in [docs/web/architecture.md](docs/web/architecture.md) and [docs/web/development.md](docs/web/development.md), and `web/README.md` is the short version.
 
 ## Adding a New Engine
 
@@ -209,7 +209,7 @@ the checker and no non-prose fragment does.
 
 ## Translating
 
-Translations are contributed by pull request. The VS Code extension UI uses flat JSON files under `extension/`, and the documentation uses gettext `.po` catalogs under `docs/locale/`. See the [localization guide](https://kaierikniermann.github.io/lang-check/guide/localization.html) for the file layout, how to add a new language, and how to preview translated docs locally.
+Translations are contributed by pull request. The VS Code extension UI uses flat JSON files under `extension/`, and the documentation uses gettext `.po` catalogs under `docs/locale/`. See the [localization guide](https://kaierikniermann.github.io/LangCheck/guide/localization.html) for the file layout, how to add a new language, and how to preview translated docs locally.
 
 Run `just check-l10n` to verify translation files are in sync before submitting.
 

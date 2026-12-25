@@ -43,8 +43,8 @@ engines:
   vale: true
 ```
 
-Or use the **Language Check: Toggle Vale** command from the VS Code command
-palette.
+Or tick Vale in the **Language Check: Manage Engines** command of the VS Code
+command palette.
 
 ## Vale Configuration
 
@@ -113,8 +113,10 @@ BasedOnStyles = Vale, Google, write-good, proselint
 Language Check sends document text to Vale via stdin with:
 
 ```
-vale --output=JSON --no-exit --ext=.md [--config=<path>]
+vale --output=JSON --no-exit --ext=<extension> [--config=<path>]
 ```
+
+The extension is that of the document's format, such as `.md` for Markdown.
 
 Vale's JSON output is parsed and converted to Language Check diagnostics:
 

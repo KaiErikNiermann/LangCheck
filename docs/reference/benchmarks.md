@@ -1,6 +1,6 @@
 # Benchmarks and memory tests
 
-LangCheck has three sets of performance checks besides its unit and end-to-end tests: the core's own (Rust), the VS Code extension's end-to-end benchmarks, and the browser extension's benchmarks, memory bounds and soak. None of them run in CI: timings depend on the machine and on what else it is doing. They are a record of what each case costs, and a ceiling far above a normal run that only something broken (a quadratic step, a cache that never hits, a hang) reaches.
+LangCheck has three sets of performance checks besides its unit and end-to-end tests: the core's own (Rust), the VS Code extension's end-to-end benchmarks, and the browser extension's benchmarks, memory bounds and soak. CI runs the malformed-input test at a small size, and the core's microbenchmarks on pull requests. The others run by hand: timings depend on the machine and on what else it is doing. They are a record of what each case costs, and a ceiling far above a normal run that only something broken (a quadratic step, a cache that never hits, a hang) reaches.
 
 The two editor harnesses share their generated documents and their recorder: `extension/src/test/e2e/bench/corpus.ts` (seeded generators, so each run checks text the core has never seen) and `extension/src/test/e2e/bench/measure.ts` (median, spread, ceilings, one JSON line per metric).
 
@@ -13,6 +13,7 @@ The two editor harnesses share their generated documents and their recorder: `ex
 | Browser: memory at the edges | `cd web && pnpm run bench memory` | `web/.bench/results.jsonl` |
 | Browser: soak | `cd web && SOAK_MINUTES=60 pnpm run bench soak` | `web/.bench/results.jsonl`, `web/.bench/soak-<time>.jsonl` |
 | Browser e2e scale and memory fixtures | `cd web && pnpm exec playwright test realPathScale realPathMemory` | `web/.bench/scale.jsonl` |
+| Core: microbenchmarks | `cd rust-core && cargo bench --bench benchmarks` | the command's output |
 | Core: malformed input | `MALFORMED_FUZZ_ITERATIONS=5000 cargo test --release --test malformed_input_fuzz` | the test's output |
 | Core: server memory over 100 000 checks | `cargo test --release --test server_protocol checking_for_long_does_not_grow_the_server -- --ignored` | the test's output |
 

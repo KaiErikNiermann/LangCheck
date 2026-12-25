@@ -9,7 +9,7 @@ import { uriKey, type UriKey } from './shared/documents';
  *
  * Other extensions can access this via:
  * ```ts
- * const ext = vscode.extensions.getExtension('KaiErikNiermann.extension');
+ * const ext = vscode.extensions.getExtension('KaiErikNiermann.language-check');
  * const api: LanguageCheckAPI = ext?.exports;
  * ```
  */
@@ -17,16 +17,16 @@ export interface LanguageCheckAPI {
     /** Check a document and return diagnostics. */
     checkDocument(uri: vscode.Uri): Promise<LanguageCheckDiagnostic[]>;
 
-    /** Register byte ranges to ignore for a specific document. */
+    /** Register byte ranges to ignore for a specific document. No check reads them yet. */
     registerIgnoreRanges(uri: vscode.Uri, ranges: IgnoreRange[]): void;
 
     /** Clear previously registered ignore ranges for a document. */
     clearIgnoreRanges(uri: vscode.Uri): void;
 
-    /** Register a custom language query for prose extraction. */
+    /** Register a custom language query for prose extraction. Does nothing yet. */
     registerLanguageQuery(languageId: string, query: string): void;
 
-    /** Register an external provider callback. */
+    /** Register an external provider callback. Does nothing yet. */
     registerExternalProvider(provider: ExternalProviderRegistration): vscode.Disposable;
 
     /** Whether the language-check core process is running. */

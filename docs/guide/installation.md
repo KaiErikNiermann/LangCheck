@@ -59,12 +59,12 @@ With that set the extension never attempts a download.
 
 Download the latest release for your platform from [GitHub Releases](https://github.com/KaiErikNiermann/LangCheck/releases).
 
-Available targets:
+Each target is one archive, `language-check-<target>.tar.gz`, with `language-check` and `language-check-server` in it:
 - `x86_64-unknown-linux-gnu` — Linux x86_64
 - `aarch64-unknown-linux-gnu` — Linux ARM64
 - `x86_64-apple-darwin` — macOS Intel
 - `aarch64-apple-darwin` — macOS Apple Silicon
-- `x86_64-pc-windows-msvc.exe` — Windows x86_64
+- `x86_64-pc-windows-msvc` — Windows x86_64
 
 ### Nix
 
@@ -102,14 +102,14 @@ cd LangCheck/rust-core
 cargo build --release
 ```
 
-The binary will be at `target/release/language-check-server`.
+The binaries are `target/release/language-check` and `target/release/language-check-server`.
 
 ### Verify the download
 
-Each release includes `.sha256` checksum files:
+Each release has one `checksums.txt` for all its files. In the folder with the download:
 
 ```bash
-sha256sum -c language-check-server-x86_64-unknown-linux-gnu.sha256
+sha256sum -c --ignore-missing checksums.txt
 ```
 
 ## Browser extension (beta)

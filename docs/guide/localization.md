@@ -150,9 +150,9 @@ open docs/_build/html/fr/index.html
 
 ### Adding a new language
 
-1. Add the language code to the `languages` list in `docs/conf.py`
-2. Generate `.po` files: `just docs-intl-update` (add `-l <code>` to the `sphinx-intl` command in the Justfile)
-3. Translate the `.po` files
+1. Generate `.po` files: `just docs-intl-update` (add `-l <code>` to the `sphinx-intl` command in the Justfile)
+2. Translate the `.po` files
+3. To publish it, add the code to `languages` and `supported_languages` in `docs/conf.py`, and a build step for it in `.github/workflows/pages.yml`
 4. Submit a PR
 
 ## CI Checks

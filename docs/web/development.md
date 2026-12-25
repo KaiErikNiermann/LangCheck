@@ -59,7 +59,7 @@ pnpm run test:e2e    # builds the test extension, then Playwright
 pnpm run check       # all of the above
 ```
 
-`just check` covers the Rust core, the VS Code client and Lua, and does not run these.
+`just check` runs the type check, the linter and the unit tests along with the other packages' checks, and not the end-to-end tests.
 
 The unit tests (`web/test/unit/`) run under vitest with the same `vscode` alias the build uses and no real browser.
 

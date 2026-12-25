@@ -38,7 +38,7 @@ In short, this project does not itself do any checking at all, the bulk of what 
 - **Tree-sitter parsing** — extracts prose from Markdown, HTML, LaTeX, Typst, and more while skipping code blocks, math, and markup
 - **SpeedFix panel** — keyboard-driven batch review: press `1`–`9` for suggestions, `a` to add to dictionary, `i` to ignore, `Space` to skip
 - **Inline suggestions** — inlay hints, ghost text completions, and quickfix code actions
-- **Standalone CLI** — `language-check check`, `fix`, `list-rules`, `config`, and `packs` subcommands
+- **Standalone CLI** — `language-check check`, `fix`, `list-rules`, `dictionary`, `config`, and `packs` subcommands
 - **Workspace indexing** — background indexing with redb-backed caching
 - **Rule normalization** — unified rule IDs across providers for consistent severity overrides
 - **Prose insights** — word count, sentence count, and Automated Readability Index in the status bar
@@ -105,7 +105,9 @@ lang-check/
 │   │   └── ...
 │   └── src/bin/
 │       ├── language-check-server.rs   LSP + Protobuf stdio server
+│       ├── language-check-native-host.rs  Bridge for the browser extension
 │       └── language-check.rs          Standalone CLI
+├── web/                Browser extension (beta)
 ├── editors/nvim/       Neovim plugin (lang-check.nvim)
 │   ├── lua/lang_check/   Plugin core (config, binary, health)
 │   ├── lsp/              Neovim 0.11+ native LSP config
@@ -148,10 +150,10 @@ engines:
   languagetool:
     enabled: true
     url: "http://localhost:8010"   # your LanguageTool server
+  vale: true                       # needs vale installed, and a .vale.ini
   external:
-    - name: vale
-      command: /usr/bin/vale
-      args: ["--output", "JSON"]
+    - name: my-checker             # your program: JSON in, a list of findings out
+      command: ./scripts/my-checker
       extensions: [md, rst]
   wasm_plugins:
     - name: custom-checker
@@ -179,8 +181,8 @@ See `language-check config init` to generate a default configuration.
 
 ### Prerequisites
 
-- Rust 2024 edition (1.85+)
-- Node.js 18+ and pnpm
+- Rust 1.97 or later
+- Node.js 22.12 or later, and pnpm
 - Protobuf compiler (`protoc`)
 
 ### Building
@@ -230,17 +232,16 @@ docker compose up -d
 
 ### Git Hooks
 
-The project uses [Lefthook](https://github.com/evilmartians/lefthook) for pre-push checks (cargo check, clippy, fmt, test, and tsc).
+The project uses [Lefthook](https://github.com/evilmartians/lefthook) for pre-push checks: `rustfmt`, `clippy` and `cargo test`, `tsc` and ESLint, that the generated protocol files are current, and the Lua linters where installed. Each runs only when files it covers changed.
 
 ## Plugin System
 
-Language Check supports three extension mechanisms:
+Language Check supports two extension mechanisms:
 
 | Type | Sandboxed | Config key | Protocol |
 |------|-----------|------------|----------|
 | External binary | No | `engines.external` | JSON over stdin/stdout |
 | WASM plugin | Yes (Extism) | `engines.wasm_plugins` | `check(input) -> output` export |
-| VS Code API | N/A | — | `LanguageCheckAPI` interface |
 
 See `docs/advanced/plugins.md` for the WASM plugin development guide.
 

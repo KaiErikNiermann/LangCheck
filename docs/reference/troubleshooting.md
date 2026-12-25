@@ -8,7 +8,7 @@
 
 **Solutions:**
 1. Check the VS Code Output panel (View > Output > Language Check) for error messages.
-2. Ensure the active file is a supported type (Markdown, HTML, or LaTeX).
+2. Ensure the active file is a [supported type](../guide/languages.md).
 3. Run `Language Check: Check Current Document` from the Command Palette.
 
 ### Core binary not found
@@ -32,7 +32,7 @@
 ### High memory usage
 
 **Solutions:**
-1. Enable High Performance Mode to disable LT and external providers.
+1. Set `performance.high_performance_mode: true` in `.languagecheck.yaml` to check with Harper alone. The VS Code setting of a similar name only simplifies the SpeedFix panel.
 2. Set `performance.max_file_size` to skip large files.
 3. Add large directories to `exclude` patterns.
 

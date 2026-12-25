@@ -134,7 +134,7 @@ In the browser extension a site's documents have no files on disk. Each check ca
 
 ## Auto-Fix Rules
 
-Define custom find-and-replace rules applied automatically:
+Define find-and-replace rules. [`language-check fix`](../reference/cli.md#fix) applies them to the file; a check and the editors do not:
 
 ```yaml
 auto_fix:
@@ -152,8 +152,8 @@ Tune performance for large workspaces:
 
 ```yaml
 performance:
-  high_performance_mode: false  # Only use Harper (skip LT and externals)
-  debounce_ms: 300              # LSP debounce delay
+  high_performance_mode: false  # Check with Harper alone, no other engine or plugin
+  debounce_ms: 300              # VS Code: wait this long after the last keystroke
   max_file_size: 1048576        # Skip files larger than 1MB (0 = unlimited)
 ```
 
@@ -225,7 +225,7 @@ identifiers:
   enabled: false                # check identifiers like any other word
 ```
 
-A typo with a stray capital, like `tHe`, is still reported. See
+A typo with a stray capital stays visible when the engine suggests the same word in another case. See
 [Configuration Schema](../reference/config-schema.md#identifiers).
 
 ## Full Example

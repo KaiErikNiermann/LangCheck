@@ -470,7 +470,8 @@ const BUILTIN_EXTENSIONS: &[(&str, &str)] = &[
 
 ```rust
 pub const SUPPORTED_LANGUAGE_IDS: &[&str] = &[
-    "markdown", "html", "latex", "forester", "tinylang"
+    // ... existing entries ...
+    "tinylang",
 ];
 ```
 
@@ -543,7 +544,8 @@ activates when a file of your language is opened:
 ```
 
 **2. `extension/src/checking/languages.ts`** -- add your language ID to
-the `SUPPORTED_LANGUAGES` array:
+the `SUPPORTED_LANGUAGES` array, and its file extension to
+`LANGUAGE_OF_EXTENSION`, which a test compares with `BUILTIN_EXTENSIONS`:
 
 ```typescript
 export const SUPPORTED_LANGUAGES: readonly string[] = [
