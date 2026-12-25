@@ -257,6 +257,32 @@ suite('dictionaries and morphology', () => {
         }
     });
 
+    test('editing the dictionary file of a language takes effect at once', async function () {
+        this.timeout(BUDGET_MS + 30_000);
+        const file = '.languagecheck/dictionary.en.txt';
+        await settlesTo(
+            document,
+            'the word to be reported before the file exists',
+            found => found.has('quasiblorp') && found.has('subxyzzy'),
+        );
+        try {
+            await writeWatched(file, 'quasiblorp\n');
+            await settlesTo(
+                document,
+                'the word in the file to be accepted, and only that one',
+                found => !found.has('quasiblorp') && found.has('subxyzzy'),
+            );
+            await writeWatched(file, 'subxyzzy\n');
+            await settlesTo(
+                document,
+                'the edited file to be read again',
+                found => found.has('quasiblorp') && !found.has('subxyzzy'),
+            );
+        } finally {
+            await forgetAddedWord(document);
+        }
+    });
+
     test('adding a word never writes through a symlinked dictionary', async function () {
         this.timeout(BUDGET_MS + 30_000);
         // A cloned repository decides what `.languagecheck/dictionary.txt`

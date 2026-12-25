@@ -76,6 +76,14 @@ function foldersAbove(relative: string): string[] {
  */
 const SCHEMA_DIR_PATTERN = '.langcheck/schemas/**/*';
 
+/**
+ * The word lists of one language (`dictionary.de.txt`).
+ *
+ * Any change to one is read by the core anew: a line can bring forms the
+ * extension does not know, or take a word away.
+ */
+const LANGUAGE_DICTIONARY_PATTERN = '.languagecheck/dictionary.*.txt';
+
 export class ConfigWatchers {
     /**
      * Watchers over the wordlists the config names, rebuilt when it changes.
@@ -261,15 +269,17 @@ export class ConfigWatchers {
         const folder = vscode.workspace.workspaceFolders?.[0];
         if (!folder) return;
 
-        const schemaWatcher = vscode.workspace.createFileSystemWatcher(
-            new vscode.RelativePattern(folder, SCHEMA_DIR_PATTERN),
-        );
-        const reloadSchemas = () => this.deps.reloader.reinitializeAndRecheck();
-        schemaWatcher.onDidChange(reloadSchemas);
-        schemaWatcher.onDidCreate(reloadSchemas);
-        schemaWatcher.onDidDelete(reloadSchemas);
-        this.dictionaryWatchers.push(schemaWatcher);
-        this.subscriptions.push(schemaWatcher);
+        for (const pattern of [SCHEMA_DIR_PATTERN, LANGUAGE_DICTIONARY_PATTERN]) {
+            const watcher = vscode.workspace.createFileSystemWatcher(
+                new vscode.RelativePattern(folder, pattern),
+            );
+            const reload = () => this.deps.reloader.reinitializeAndRecheck();
+            watcher.onDidChange(reload);
+            watcher.onDidCreate(reload);
+            watcher.onDidDelete(reload);
+            this.dictionaryWatchers.push(watcher);
+            this.subscriptions.push(watcher);
+        }
 
         const paths = new Set<string>([
             // The file `Add to dictionary` writes to. The core updates its own

@@ -75,6 +75,10 @@ exports[`activation order > in production, when the core has to be downloaded fi
   "workspace.createFileSystemWatcher.onDidChange()",
   "workspace.createFileSystemWatcher.onDidCreate()",
   "workspace.createFileSystemWatcher.onDidDelete()",
+  "workspace.createFileSystemWatcher(RelativePattern(".languagecheck/dictionary.*.txt"))",
+  "workspace.createFileSystemWatcher.onDidChange()",
+  "workspace.createFileSystemWatcher.onDidCreate()",
+  "workspace.createFileSystemWatcher.onDidDelete()",
   "workspace.createFileSystemWatcher(RelativePattern(".languagecheck/dictionary.txt"))",
   "workspace.createFileSystemWatcher.onDidChange()",
   "workspace.createFileSystemWatcher.onDidCreate()",
@@ -83,7 +87,7 @@ exports[`activation order > in production, when the core has to be downloaded fi
   "workspace.createFileSystemWatcher.onDidDelete()",
   "languages.onDidChangeDiagnostics(function)",
   "--- activated ---",
-  "--- 60 subscriptions ---",
+  "--- 61 subscriptions ---",
 ]
 `;
 
@@ -173,6 +177,10 @@ exports[`activation order > under the test host, with a local core build 1`] = `
   "workspace.createFileSystemWatcher.onDidChange()",
   "workspace.createFileSystemWatcher.onDidCreate()",
   "workspace.createFileSystemWatcher.onDidDelete()",
+  "workspace.createFileSystemWatcher(RelativePattern(".languagecheck/dictionary.*.txt"))",
+  "workspace.createFileSystemWatcher.onDidChange()",
+  "workspace.createFileSystemWatcher.onDidCreate()",
+  "workspace.createFileSystemWatcher.onDidDelete()",
   "workspace.createFileSystemWatcher(RelativePattern(".languagecheck/dictionary.txt"))",
   "workspace.createFileSystemWatcher.onDidChange()",
   "workspace.createFileSystemWatcher.onDidCreate()",
@@ -181,7 +189,7 @@ exports[`activation order > under the test host, with a local core build 1`] = `
   "workspace.createFileSystemWatcher.onDidDelete()",
   "languages.onDidChangeDiagnostics(function)",
   "--- activated ---",
-  "--- 60 subscriptions ---",
+  "--- 61 subscriptions ---",
 ]
 `;
 
@@ -272,6 +280,10 @@ exports[`activation order > under the test host, with no local core build 1`] = 
   "workspace.createFileSystemWatcher.onDidChange()",
   "workspace.createFileSystemWatcher.onDidCreate()",
   "workspace.createFileSystemWatcher.onDidDelete()",
+  "workspace.createFileSystemWatcher(RelativePattern(".languagecheck/dictionary.*.txt"))",
+  "workspace.createFileSystemWatcher.onDidChange()",
+  "workspace.createFileSystemWatcher.onDidCreate()",
+  "workspace.createFileSystemWatcher.onDidDelete()",
   "workspace.createFileSystemWatcher(RelativePattern(".languagecheck/dictionary.txt"))",
   "workspace.createFileSystemWatcher.onDidChange()",
   "workspace.createFileSystemWatcher.onDidCreate()",
@@ -280,7 +292,7 @@ exports[`activation order > under the test host, with no local core build 1`] = 
   "workspace.createFileSystemWatcher.onDidDelete()",
   "languages.onDidChangeDiagnostics(function)",
   "--- activated ---",
-  "--- 60 subscriptions ---",
+  "--- 61 subscriptions ---",
 ]
 `;
 
