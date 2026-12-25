@@ -397,6 +397,25 @@ describe('LanguageClient', () => {
             }
         });
 
+        it.each([
+            ['gives up on a core that keeps dying after two seconds', 2000, 1],
+            ['goes on restarting one that dies now and then', 6000, 0],
+        ])('%s', (_, livesFor, failures) => {
+            vi.useFakeTimers();
+            try {
+                const failed = vi.fn();
+                client.onFailure(failed);
+                client.start();
+                for (let i = 0; i < 6; i++) {
+                    mock.mockProcess.emit('exit', 1);
+                    vi.advanceTimersByTime(1001 + livesFor);
+                }
+                expect(failed).toHaveBeenCalledTimes(failures);
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
         it('should fire onFailure exactly once with the underlying cause', () => {
             vi.useFakeTimers();
             try {

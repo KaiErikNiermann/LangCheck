@@ -171,8 +171,11 @@ export class LanguageClient {
             this.start();
             // Only reset attempts and fire callbacks after the process
             // survives for a reasonable duration (not an instant crash).
+            // It, and not one started since: a core that dies every two
+            // seconds would otherwise be restarted for ever.
+            const started = this.generation;
             const resetTimer = setTimeout(() => {
-                if (this.process && !this.stopped) {
+                if (this.generation === started && !this.stopped) {
                     this.restartAttempts = 0;
                 }
             }, 5000);
