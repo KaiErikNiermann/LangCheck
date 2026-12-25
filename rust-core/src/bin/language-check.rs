@@ -620,7 +620,7 @@ async fn visible_findings(
         lang,
         Some(path),
         Some(schema_registry),
-        &prose::ExtractOptions::default(),
+        &prose::ExtractOptions::from_config(orchestrator.get_config()),
     )?;
     let units = prose::range_units(
         &ranges,
