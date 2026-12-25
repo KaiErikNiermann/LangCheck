@@ -179,7 +179,15 @@ impl HarperEngine {
             "British" => Dialect::British,
             "Canadian" => Dialect::Canadian,
             "Australian" => Dialect::Australian,
-            _ => Dialect::American,
+            "American" => Dialect::American,
+            other => {
+                warn!(
+                    dialect = other,
+                    "Unknown `engines.harper.dialect`; using American. It takes American, \
+                     British, Canadian or Australian."
+                );
+                Dialect::American
+            }
         };
         let dict = FstDictionary::curated();
         let mut linter = LintGroup::new_curated(dict.clone(), dialect);

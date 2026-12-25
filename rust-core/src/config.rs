@@ -188,6 +188,10 @@ pub struct LaTeXConfig {
     /// (which includes `texttt`, `verb`, `url`, etc.).
     #[serde(default)]
     pub skip_commands: Vec<String>,
+    /// Environment names whose text is prose. They are checked like any other;
+    /// the editor stops showing its hint to skip them.
+    #[serde(default)]
+    pub prose_environments: Vec<String>,
 }
 
 /// Workspace-level settings.

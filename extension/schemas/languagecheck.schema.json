@@ -441,6 +441,15 @@
       "description": "LaTeX-specific configuration.\n\n```yaml\nlanguages:\n  latex:\n    skip_environments:\n      - prooftree\n      - mycustomenv\n```",
       "markdownDescription": "LaTeX-specific configuration.\n\n```yaml\nlanguages:\n  latex:\n    skip_environments:\n      - prooftree\n      - mycustomenv\n```",
       "properties": {
+        "prose_environments": {
+          "default": [],
+          "description": "Environment names whose text is prose. They are checked like any other;\nthe editor stops showing its hint to skip them.",
+          "items": {
+            "type": "string"
+          },
+          "markdownDescription": "Environment names whose text is prose. They are checked like any other;\nthe editor stops showing its hint to skip them.",
+          "type": "array"
+        },
         "skip_commands": {
           "default": [],
           "description": "Extra command names whose arguments should be skipped during prose\nextraction. These are checked in addition to the built-in skip list\n(which includes `texttt`, `verb`, `url`, etc.).",
@@ -486,6 +495,7 @@
             }
           ],
           "default": {
+            "prose_environments": [],
             "skip_commands": [],
             "skip_environments": []
           },
@@ -1000,6 +1010,7 @@
       "default": {
         "extensions": {},
         "latex": {
+          "prose_environments": [],
           "skip_commands": [],
           "skip_environments": []
         }

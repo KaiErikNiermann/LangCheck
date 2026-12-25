@@ -163,6 +163,8 @@ naming an existing pair under `dictionary_paths`.
 | Field               | Type       | Default | Description                                     |
 |--------------------|------------|---------|--------------------------------------------------|
 | `skip_environments`| `string[]` | `[]`    | Extra environment names to skip during prose extraction |
+| `skip_commands`    | `string[]` | `[]`    | Extra command names whose arguments are skipped, besides the built-in ones (`texttt`, `verb`, `url` and others) |
+| `prose_environments`| `string[]` | `[]`   | Environment names whose text is prose. They are checked like any other; the editor stops showing its hint to skip them |
 
 Environments listed here are skipped in addition to the built-in set (algorithm,
 equation, tikzpicture, tabular, etc.). Use this for custom or niche environments
