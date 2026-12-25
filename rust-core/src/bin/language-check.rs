@@ -1276,8 +1276,13 @@ fn get_line_col(text: &str, byte_offset: usize) -> (usize, usize) {
 
 /// The documentation against the CLI it describes.
 #[cfg(test)]
+#[path = "support/pages.rs"]
+mod pages;
+
+#[cfg(test)]
 mod documentation {
-    use super::Cli;
+    use super::{Cli, pages};
+    use clap::error::ErrorKind;
     use clap::{Arg, Command, CommandFactory, Parser};
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::Path;
@@ -1395,6 +1400,57 @@ mod documentation {
         }
     }
 
+    /// `command` up to what the shell takes for itself. A table writes a bar as `\\|`.
+    fn before_the_shell(command: &str) -> String {
+        let shell = ["<", ">", "|", "\\|", "#", "&&", "||"];
+        let words = command.split_whitespace();
+        words
+            .take_while(|word| !shell.contains(word))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// The commands for this program in a page's shell blocks. One may stand after a pipe
+    /// (`echo text | language-check ...`), and ends where the shell takes over.
+    fn examples(page: &str) -> Vec<(usize, String)> {
+        let mut found = Vec::new();
+        for (line, block) in pages::code_blocks(page, &["bash", "sh", "console", "text", ""]) {
+            for (offset, command) in block.lines().enumerate() {
+                for part in command.split(" | ") {
+                    let part = part.trim().trim_start_matches("$ ");
+                    let part = part.trim_start_matches("./target/release/");
+                    if part.starts_with("language-check ") {
+                        found.push((line + offset + 1, before_the_shell(part)));
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    /// The commands for this program named in a page's text, as code between backticks.
+    fn mentions(page: &str) -> Vec<(usize, String)> {
+        page.lines()
+            .enumerate()
+            .flat_map(|(index, line)| {
+                line.split('`')
+                    .skip(1)
+                    .step_by(2)
+                    .filter(|code| code.starts_with("language-check "))
+                    .map(move |code| (index + 1, before_the_shell(code)))
+            })
+            .collect()
+    }
+
+    fn first_line(error: &clap::Error) -> String {
+        error
+            .to_string()
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_string()
+    }
+
     #[test]
     fn every_example_is_a_command_line_the_cli_takes() {
         let usages: BTreeSet<_> = commands()
@@ -1402,24 +1458,45 @@ mod documentation {
             .chain([Cli::command()])
             .map(|mut c| c.render_usage().to_string())
             .collect();
-        for page in [REFERENCE, "README.md", "extension/README.md"] {
-            let text = read(page);
-            let examples: Vec<_> = text
-                .lines()
-                .map(|line| line.trim_start_matches("./target/release/"))
-                .filter(|line| line.starts_with("language-check "))
-                .filter(|line| !usages.contains(&format!("Usage: {line}")))
-                .collect();
-            assert!(!examples.is_empty(), "{page} has no examples");
-            for example in examples {
-                // Up to what the shell takes for itself.
-                let words = example
-                    .split_whitespace()
-                    .take_while(|word| !["<", ">", "|", "#", "&&"].contains(word));
-                if let Err(error) = Cli::try_parse_from(words) {
-                    panic!("{page}: {example}\n{error}");
+        let mut wrong = Vec::new();
+        let (mut run, mut named) = (0, 0);
+        for (page, text) in pages::english_pages() {
+            for (line, example) in examples(&text) {
+                if usages.contains(&format!("Usage: {example}")) {
+                    continue;
+                }
+                run += 1;
+                if let Err(error) = Cli::try_parse_from(example.split_whitespace()) {
+                    wrong.push(format!(
+                        "{page}:{line}: {example}\n    {}",
+                        first_line(&error)
+                    ));
+                }
+            }
+            for (line, mention) in mentions(&text) {
+                named += 1;
+                // `language-check fix` names the command and leaves out its path.
+                let whole = [
+                    ErrorKind::DisplayVersion,
+                    ErrorKind::MissingRequiredArgument,
+                    ErrorKind::MissingSubcommand,
+                    ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand,
+                ];
+                match Cli::try_parse_from(mention.split_whitespace()) {
+                    Err(error) if !whole.contains(&error.kind()) => {
+                        wrong.push(format!(
+                            "{page}:{line}: {mention}\n    {}",
+                            first_line(&error)
+                        ));
+                    }
+                    _ => {}
                 }
             }
         }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        assert!(
+            run > 10 && named > 10,
+            "found only {run} examples and {named} mentions"
+        );
     }
 }
