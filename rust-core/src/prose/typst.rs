@@ -2,9 +2,8 @@ use std::ops::Range;
 
 use tree_sitter::Node;
 
-use super::shared::{
-    absorb_linebreak_left, absorb_linebreak_right, child_of_kind, dedup_exclusions,
-};
+use super::sentence::{Delimiters, Sentences};
+use super::shared::child_of_kind;
 use super::{LanguageSpan, ProseRange};
 
 /// Node types whose own text is never prose.
@@ -103,28 +102,35 @@ const ASIDE_CALLS: &[&str] = &["cite", "footnote"];
 pub fn extract(text: &str, root: Node) -> Vec<ProseRange> {
     let mut walk = Walk::new(text);
     walk.collect_prose(root, None);
-    let mut ranges = walk.ranges;
-    dedup_exclusions(&mut ranges);
-    ranges
+    walk.out.finish()
 }
+
+/// Typst's inline markup and quotes, which the grammar leaves between text nodes.
+///
+/// Left in the checked text, `_réception_` reaches `LanguageTool` as one token
+/// and comes back as a French misspelling. Excluded, the emphasis is invisible
+/// to the engine and the sentence still reads as one sentence.
+///
+/// Quotes and apostrophes are kept. Typst parses `n'est` as two text nodes
+/// around a smart quote, so the apostrophe arrives here as a gap — and
+/// excluding it would hand the engine `n est`, breaking every French
+/// contraction in the document.
+const DELIMITERS: Delimiters = Delimiters {
+    excluded: &['*', '_', '`'],
+    kept: &['/', '"', '\''],
+};
 
 /// The walk over one document, or over one footnote in it.
 struct Walk<'t> {
     text: &'t str,
-    ranges: Vec<ProseRange>,
-    /// What was skipped inside the sentence since the last text, in order.
-    skipped: Vec<(usize, usize)>,
-    /// The next text belongs to another block, whatever is before it.
-    at_block_start: bool,
+    out: Sentences<'t>,
 }
 
 impl<'t> Walk<'t> {
     const fn new(text: &'t str) -> Self {
         Self {
             text,
-            ranges: Vec::new(),
-            skipped: Vec::new(),
-            at_block_start: false,
+            out: Sentences::new(text, DELIMITERS),
         }
     }
 
@@ -139,7 +145,7 @@ impl<'t> Walk<'t> {
 
         if SKIP_NODES.contains(&kind) {
             if INLINE_NODES.contains(&kind) || is_inline_math(node, self.text) {
-                self.skipped.push((node.start_byte(), node.end_byte()));
+                self.out.skip(node.start_byte(), node.end_byte());
             } else if !OPAQUE_NODES.contains(&kind) {
                 self.collect_code(node, lang);
             }
@@ -148,31 +154,31 @@ impl<'t> Walk<'t> {
 
         // Text leaf nodes are the primary prose content
         if kind == "text" {
+            let language = lang.map(|d| (d.tag.as_str(), d.span));
             // A comment after a word is inside the word's text node.
             let mut at = node.start_byte();
             let mut cursor = node.walk();
             for comment in node.children(&mut cursor) {
                 if comment.kind() == "comment" {
-                    self.add_text(at, comment.start_byte(), lang);
-                    self.skipped
-                        .push((comment.start_byte(), comment.end_byte()));
+                    self.out.text(at, comment.start_byte(), language);
+                    self.out.skip(comment.start_byte(), comment.end_byte());
                     at = comment.end_byte();
                 }
             }
-            self.add_text(at, node.end_byte(), lang);
+            self.out.text(at, node.end_byte(), language);
             return;
         }
 
         // Heading text: extract the text content, skip the # markers
         if kind == "heading" {
-            self.at_block_start = true;
+            self.out.end_block();
             let mut cursor = node.walk();
             for child in node.children(&mut cursor) {
                 if matches!(child.kind(), "text" | "emph" | "strong") {
                     self.collect_prose(child, lang);
                 }
             }
-            self.at_block_start = true;
+            self.out.end_block();
             return;
         }
 
@@ -188,43 +194,6 @@ impl<'t> Walk<'t> {
         }
     }
 
-    /// Add the text `start..end` without the space around it, to the last range
-    /// where the sentence goes on.
-    fn add_text(&mut self, start: usize, end: usize, lang: Option<&Declared>) {
-        let node_text = &self.text[start..end];
-        let end = start + node_text.trim_end().len();
-        let start = start + node_text.len() - node_text.trim_start().len();
-        if start >= end {
-            return;
-        }
-        let skipped = std::mem::take(&mut self.skipped);
-        let at_block_start = std::mem::take(&mut self.at_block_start);
-        // Only bridge into a range written in the same language, or the
-        // two halves would be checked as one under whichever came first.
-        if let Some(last) = self.ranges.last_mut()
-            && !at_block_start
-            && last.language.as_deref() == lang.map(|d| d.tag.as_str())
-            && is_bridgeable(self.text, last.end_byte, start, &skipped)
-        {
-            exclude_gap(
-                self.text,
-                last.end_byte,
-                start,
-                &skipped,
-                &mut last.exclusions,
-            );
-            last.end_byte = end;
-            return;
-        }
-        self.ranges.push(ProseRange {
-            start_byte: start,
-            end_byte: end,
-            exclusions: Vec::new(),
-            language: lang.map(|d| d.tag.clone()),
-            language_span: lang.map(|d| d.span),
-        });
-    }
-
     /// Collect the prose in a `code` node, noting where its call stands in a sentence.
     fn collect_code(&mut self, node: Node, lang: Option<&Declared>) {
         let (start, end) = (node.start_byte(), node.end_byte());
@@ -232,19 +201,15 @@ impl<'t> Walk<'t> {
             Placement::Aside => {
                 let mut aside = Walk::new(self.text);
                 aside.collect_nested_content(node, lang);
-                // Before the sentence's own next text, so not to `ranges` while
-                // the sentence is open: the last range is the one text joins.
-                let at = self.ranges.len().saturating_sub(1);
-                self.ranges.splice(at..at, aside.ranges);
-                self.skipped.push((start, end));
+                self.out.aside(start, end, aside.out);
             }
             // `#highlight[` and `]` around the content, which is part of the sentence.
             Placement::Around(content) => {
-                self.skipped.push((start, content.start));
+                self.out.skip(start, content.start);
                 self.collect_nested_content(node, lang);
-                self.skipped.push((content.end, end));
+                self.out.skip(content.end, end);
             }
-            Placement::Inline => self.skipped.push((start, end)),
+            Placement::Inline => self.out.skip(start, end),
             Placement::Unknown => self.collect_nested_content(node, lang),
         }
     }
@@ -420,83 +385,6 @@ fn tagged_string<'a>(group: Node, text: &'a str, name: &str) -> Option<(&'a str,
         }
     }
     None
-}
-
-/// Characters that delimit inline markup and are not part of the prose.
-///
-/// Left in the checked text, `_réception_` reaches `LanguageTool` as one token
-/// and comes back as a French misspelling. Excluded, the emphasis is invisible
-/// to the engine and the sentence still reads as one sentence.
-///
-/// Quotes and apostrophes are deliberately absent. Typst parses `n'est` as two
-/// text nodes around a smart quote, so the apostrophe arrives here as a gap —
-/// and excluding it would hand the engine `n est`, breaking every French
-/// contraction in the document.
-const MARKUP_DELIMITERS: &[char] = &['*', '_', '`'];
-
-/// Record the markup delimiters inside a bridged gap as exclusions.
-///
-/// Per run rather than the whole gap, so the whitespace and quotes between the
-/// delimiters survive as the word boundaries they are.
-fn exclude_markup(text: &str, from: usize, to: usize, out: &mut Vec<(usize, usize)>) {
-    let mut run: Option<usize> = None;
-    for (offset, ch) in text[from..to].char_indices() {
-        let at = from + offset;
-        if MARKUP_DELIMITERS.contains(&ch) {
-            run.get_or_insert(at);
-        } else if let Some(start) = run.take() {
-            out.push((start, at));
-        }
-    }
-    if let Some(start) = run {
-        out.push((start, to));
-    }
-}
-
-/// Record what is between two texts of one sentence as exclusions: the `skipped`
-/// spans, and the markup delimiters between those.
-///
-/// A line break next to a skipped span goes with it, or a comment on a line of
-/// its own would leave the engines an empty line in the middle of the sentence.
-fn exclude_gap(
-    text: &str,
-    from: usize,
-    to: usize,
-    skipped: &[(usize, usize)],
-    out: &mut Vec<(usize, usize)>,
-) {
-    let mut at = from;
-    for &(start, end) in skipped {
-        exclude_markup(text, at, start, out);
-        out.push((
-            absorb_linebreak_left(text.as_bytes(), from, start),
-            absorb_linebreak_right(text.as_bytes(), to, end),
-        ));
-        at = end;
-    }
-    exclude_markup(text, at, to, out);
-}
-
-/// Check if a gap between text nodes can be bridged.
-///
-/// Outside the `skipped` spans, a gap of whitespace (no empty line) and inline
-/// markup delimiters (`*`, `_`, `` ` ``) is bridgeable.
-fn is_bridgeable(text: &str, from: usize, to: usize, skipped: &[(usize, usize)]) -> bool {
-    let plain = |gap: &str| {
-        !gap.contains("\n\n")
-            && !gap.contains("\r\n\r\n")
-            && gap
-                .chars()
-                .all(|c| c.is_whitespace() || "*/_ \"'`".contains(c))
-    };
-    let mut at = from;
-    for &(start, end) in skipped {
-        if !text.get(at..start).is_some_and(plain) {
-            return false;
-        }
-        at = end;
-    }
-    text.get(at..to).is_some_and(plain)
 }
 
 #[cfg(test)]
@@ -962,18 +850,8 @@ mod tests {
         Ok(())
     }
 
-    /// The text of each range, as the engines read it, with blanks collapsed.
     fn checked(text: &str) -> Vec<String> {
-        let ranges = typst_extractor()
-            .and_then(|mut e| e.extract(text, "typst", &LatexExtras::default()))
-            .expect("it extracts");
-        ranges
-            .iter()
-            .map(|r| {
-                let read = r.extract_text(text);
-                read.split_whitespace().collect::<Vec<_>>().join(" ")
-            })
-            .collect()
+        crate::prose::shared::checked("typst", text)
     }
 
     #[test]

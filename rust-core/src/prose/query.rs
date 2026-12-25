@@ -17,7 +17,6 @@ pub fn extract(
         // A table cell holds prose like any other block; without it every
         // table in the document goes unchecked.
         "markdown" => "(paragraph) @prose (atx_heading) @prose (pipe_table_cell) @prose",
-        "html" => "(text) @prose",
         _ => "(paragraph) @prose",
     };
 

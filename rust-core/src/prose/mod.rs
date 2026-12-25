@@ -1,6 +1,7 @@
 mod bibtex;
 mod forester;
 pub mod gap;
+mod html;
 pub mod latex;
 mod markdown_depth;
 pub mod memo;
@@ -8,6 +9,7 @@ mod org;
 mod query;
 mod rst;
 mod rst_runs;
+mod sentence;
 mod shared;
 mod sweave;
 mod tinylang;
@@ -84,6 +86,7 @@ impl ProseExtractor {
             "bibtex" => bibtex::extract(text, root),
             "org" => org::extract(text, root),
             "typst" => typst::extract(text, root),
+            "html" => html::extract(text, root),
             lang => query::extract(text, root, &self.language, lang)?,
         };
 

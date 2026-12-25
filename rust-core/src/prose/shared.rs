@@ -508,6 +508,22 @@ fn is_natural_continuation(prev: &ProseRange, next: &ProseRange, text: &str) -> 
     matches!(next_text.trim_start().chars().next(), Some(c) if c.is_lowercase())
 }
 
+/// The text of each range of `text`, as the engines read it, with the blanks in it
+/// collapsed. For tests.
+#[cfg(test)]
+pub fn checked(lang_id: &str, text: &str) -> Vec<String> {
+    let language = crate::languages::resolve_ts_language(lang_id);
+    super::ProseExtractor::new(language)
+        .and_then(|mut e| e.extract(text, lang_id, &super::latex::LatexExtras::default()))
+        .expect("it extracts")
+        .iter()
+        .map(|range| {
+            let read = range.extract_text(text);
+            read.split_whitespace().collect::<Vec<_>>().join(" ")
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
