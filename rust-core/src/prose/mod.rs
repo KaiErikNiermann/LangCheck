@@ -607,15 +607,43 @@ impl ProseRange {
     }
 
     /// Take ownership of an engine's findings for this range: drop the
-    /// skip-induced false positives, then rebase the survivors from range-local
-    /// onto document byte offsets.
+    /// skip-induced false positives, rebase the survivors from range-local
+    /// onto document byte offsets, and place a report about the range's language
+    /// on what declared it.
     #[allow(clippy::cast_possible_truncation)]
     pub fn adopt_diagnostics(&self, text: &str, diagnostics: &mut Vec<Diagnostic>) {
         diagnostics
             .retain(|d| !self.suppresses_diagnostic(text, d.start_byte, d.end_byte, &d.unified_id));
-        for d in diagnostics {
+        for d in diagnostics.iter_mut() {
             d.start_byte += self.start_byte as u32;
             d.end_byte += self.start_byte as u32;
+        }
+        self.place_language_reports(diagnostics);
+    }
+
+    /// Move an unchecked-language report onto the declaration that caused it.
+    ///
+    /// The orchestrator emits the report at the start of the passage, because
+    /// that is all it can see -- it is handed text and a language, not a
+    /// document. Where the language came from a comment, the comment is the thing
+    /// to change, so the report is relocated once the offsets are the document's.
+    ///
+    /// A passage with no declaration keeps the report at its first word.
+    #[allow(clippy::cast_possible_truncation)]
+    fn place_language_reports(&self, diagnostics: &mut [Diagnostic]) {
+        let Some(LanguageSpan {
+            report: (start, end),
+            ..
+        }) = self.language_span
+        else {
+            return;
+        };
+        for diagnostic in diagnostics
+            .iter_mut()
+            .filter(|d| d.rule_id == "languagecheck.no-provider")
+        {
+            diagnostic.start_byte = start as u32;
+            diagnostic.end_byte = end as u32;
         }
     }
 }
@@ -660,35 +688,6 @@ pub fn range_units(ranges: &[ProseRange], text: &str, default_language: &str) ->
             ),
         })
         .collect()
-}
-
-/// Move an unchecked-language report onto the declaration that caused it.
-///
-/// The orchestrator emits the report at the start of the passage, because
-/// that is all it can see -- it is handed text and a language, not a
-/// document. Where the language came from a comment, the comment is the thing
-/// to change, so the report is relocated here, after the offsets have been
-/// rebased onto the document.
-///
-/// A passage with no declaration keeps the report at its first word.
-pub fn place_language_reports(range: &ProseRange, diagnostics: &mut [crate::checker::Diagnostic]) {
-    let Some(LanguageSpan {
-        report: (start, end),
-        ..
-    }) = range.language_span
-    else {
-        return;
-    };
-    for diagnostic in diagnostics
-        .iter_mut()
-        .filter(|d| d.rule_id == "languagecheck.no-provider")
-    {
-        #[allow(clippy::cast_possible_truncation)]
-        {
-            diagnostic.start_byte = start as u32;
-            diagnostic.end_byte = end as u32;
-        }
-    }
 }
 
 /// How a diagnostic span sits relative to a range's skipped segments.

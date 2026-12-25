@@ -1,0 +1,157 @@
+//! What `language-check-server --lsp` publishes for an open document.
+
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+#[path = "common/lsp.rs"]
+mod lsp;
+use lsp::{Server, file_uri};
+
+const HARPER_ALONE: &str =
+    "engines:\n  harper:\n    enabled: true\n  languagetool:\n    enabled: false\n";
+
+/// A server on a workspace with `config`, and Harper as its one engine.
+fn serve(workspace: &Path, config: &str) -> Server {
+    std::fs::write(
+        workspace.join(".languagecheck.yaml"),
+        format!("{HARPER_ALONE}{config}"),
+    )
+    .unwrap();
+    let mut server = Server::start();
+    server.send(
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "processId": null, "rootUri": file_uri(workspace), "capabilities": {},
+        }}),
+    );
+    server.until(|m| m["id"] == 1);
+    server.send(&json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
+    server
+}
+
+/// The misspelled words the server publishes next for `path`, which holds `text`.
+fn published(server: &Server, path: &Path, text: &str) -> Vec<String> {
+    let uri = file_uri(path);
+    let messages = server.until(|m| {
+        m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri.as_str()
+    });
+    let lines: Vec<&str> = text.lines().collect();
+    let at = |place: &Value| {
+        let part = |name: &str| usize::try_from(place[name].as_u64().unwrap()).unwrap();
+        (part("line"), part("character"))
+    };
+    messages.last().unwrap()["params"]["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["code"] == "spelling.typo")
+        .map(|d| {
+            let ((line, start), (_, end)) = (at(&d["range"]["start"]), at(&d["range"]["end"]));
+            lines[line][start..end].to_owned()
+        })
+        .collect()
+}
+
+fn open(server: &mut Server, path: &Path, language: &str, text: &str) -> Vec<String> {
+    server.send(
+        &json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+            "textDocument": {
+                "uri": file_uri(path), "languageId": language, "version": 1, "text": text,
+            },
+        }}),
+    );
+    published(server, path, text)
+}
+
+#[test]
+fn a_file_the_config_excludes_has_no_findings() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = serve(dir.path(), "exclude: ['a.md']\n");
+    let text = "I recieve it.\n";
+    assert!(open(&mut server, &dir.path().join("a.md"), "markdown", text).is_empty());
+    let other = open(&mut server, &dir.path().join("b.md"), "markdown", text);
+    assert_eq!(other, ["recieve"]);
+}
+
+#[test]
+fn a_file_is_read_with_the_schema_for_its_extension() {
+    let dir = tempfile::tempdir().unwrap();
+    let schemas = dir.path().join(".langcheck/schemas");
+    std::fs::create_dir_all(&schemas).unwrap();
+    std::fs::write(
+        schemas.join("notes.yaml"),
+        "name: notes\nextensions: [notes]\nprose_patterns:\n  - pattern: '^SAY '\n",
+    )
+    .unwrap();
+    let mut server = serve(dir.path(), "");
+    let text = "SAY we recieve it.\nRUN seperate thing.\n";
+    let found = open(&mut server, &dir.path().join("a.notes"), "plaintext", text);
+    assert_eq!(found, ["recieve"]);
+}
+
+#[test]
+fn neovims_filetypes_are_read_as_the_languages_they_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = serve(dir.path(), "");
+    for (name, filetype, text) in [
+        ("a.tex", "tex", "We recieve it.\n% a seperate thing\n"),
+        ("b.tex", "plaintex", "We recieve it.\n% a seperate thing\n"),
+        ("a.rst", "rst", "We recieve it.\n\n.. a seperate thing\n"),
+        (
+            "a.bib",
+            "bib",
+            "@article{seperate,\n  title = {We recieve it},\n  file = {seperate thing}\n}\n",
+        ),
+        (
+            "a.Rnw",
+            "rnoweb",
+            "We recieve it.\n\n<<a>>=\nx <- \"seperate thing\"\n@\n",
+        ),
+    ] {
+        let found = open(&mut server, &dir.path().join(name), filetype, text);
+        assert_eq!(found, ["recieve"], "{filetype}");
+    }
+}
+
+fn execute(server: &mut Server, command: &str, argument: &Value) {
+    server.send(
+        &json!({"jsonrpc": "2.0", "id": 7, "method": "workspace/executeCommand", "params": {
+            "command": command, "arguments": [argument],
+        }}),
+    );
+}
+
+#[test]
+fn a_word_added_leaves_the_open_document() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = serve(dir.path(), "");
+    let path = dir.path().join("a.md");
+    let text = "The frobnicator works.\n";
+    assert_eq!(open(&mut server, &path, "markdown", text), ["frobnicator"]);
+    execute(
+        &mut server,
+        "langCheck.addDictionaryWord",
+        &json!("frobnicator"),
+    );
+    assert!(published(&server, &path, text).is_empty());
+}
+
+#[test]
+fn a_spell_language_from_the_editor_counts_as_one_from_the_config() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".languagecheck")).unwrap();
+    std::fs::write(
+        dir.path().join(".languagecheck/dictionary.txt"),
+        "frobnicator\n",
+    )
+    .unwrap();
+    let mut server = serve(dir.path(), "  spell_language: de-DE\n");
+    server.send(
+        &json!({"jsonrpc": "2.0", "method": "workspace/didChangeConfiguration", "params": {
+            "settings": {"langCheck": {"engines": {"spell_language": "en-US"}}},
+        }}),
+    );
+    let text = "The frobnicators work, we recieve them.\n";
+    let found = open(&mut server, &dir.path().join("a.md"), "markdown", text);
+    assert_eq!(found, ["recieve"]);
+}

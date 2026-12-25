@@ -274,7 +274,9 @@ impl Backend {
                 &config.engines.spell_language,
             ))
         });
-        if settings.dictionaries.is_some()
+        // The wordlists loaded, and the forms accepted for them, are the language's.
+        let respelled = config.engines.spell_language != next.config.engines.spell_language;
+        if (settings.dictionaries.is_some() || respelled)
             && let Some(root) = next.root.clone()
             && let Some(dictionary) = load_dictionary(&root, &config)
         {
@@ -332,11 +334,19 @@ impl Backend {
         // One state for the whole document: extraction and filters describe
         // the same config.
         let state = self.state.snapshot();
+        let path = uri.to_file_path().ok();
+        if path.as_deref().is_some_and(|path| !state.selects(path)) {
+            // Said, not left out: the config may have excluded it since.
+            self.client
+                .publish_diagnostics(uri.clone(), Vec::new(), None)
+                .await;
+            return;
+        }
 
         let extraction = prose::extract_with_fallback(
             text,
             canonical,
-            None,
+            path.as_deref(),
             Some(&state.schemas),
             &state.extract_options(),
         );
@@ -358,7 +368,7 @@ impl Backend {
                 crate::prose::range_units(&ranges, text, &orch.get_config().engines.spell_language);
             orch.check_units_in(
                 &units,
-                &crate::orchestrator::CheckContext::for_path(uri.to_file_path().ok().as_deref()),
+                &crate::orchestrator::CheckContext::for_path(path.as_deref()),
             )
             .await
         };
@@ -559,6 +569,7 @@ impl LanguageServer for Backend {
                             .show_message(MessageType::WARNING, e.to_string())
                             .await;
                     }
+                    self.rediagnose_all().await;
                 }
             }
             "langCheck.ignoreDiagnostic" => {
@@ -585,6 +596,7 @@ impl LanguageServer for Backend {
                     self.state
                         .update(|next| Arc::make_mut(&mut next.ignores).ignore(&fp))
                         .await;
+                    self.rediagnose_all().await;
                 }
             }
             _ => {}

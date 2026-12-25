@@ -573,13 +573,11 @@ async fn main() -> Result<()> {
                         .document_path
                         .as_deref()
                         .and_then(lang_check::selection::document_path);
-                    let skipped = state.root.as_ref().is_some_and(|root| {
-                        file_path
-                            .map(Path::to_path_buf)
-                            .or_else(|| document_path.as_ref().map(|d| root.join(d)))
-                            .is_some_and(|path| !state.config.checks(&path, root))
+                    let place = file_path.map(Path::to_path_buf).or_else(|| {
+                        let root = state.root.as_ref()?;
+                        document_path.as_ref().map(|d| root.join(d))
                     });
-                    if skipped {
+                    if place.is_some_and(|path| !state.selects(&path)) {
                         debug!(id = request_id, file = ?file_path, document = ?document_path, "CheckProse: not selected by config");
                         break 'check Some(response::Payload::CheckProse(CheckResponse::default()));
                     }
@@ -740,10 +738,6 @@ async fn main() -> Result<()> {
                                     // is what both the cache and the
                                     // suppression pass below expect.
                                     range.adopt_diagnostics(&req.text, &mut diagnostics);
-                                    // And an unchecked-language report moves
-                                    // onto whatever declared the language,
-                                    // which the orchestrator cannot see.
-                                    prose::place_language_reports(range, &mut diagnostics);
                                     all_diagnostics.extend(diagnostics);
                                 }
                                 debug!(

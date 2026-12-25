@@ -635,9 +635,6 @@ async fn visible_findings(
     let mut found = Vec::new();
     for (range, mut diagnostics) in ranges.iter().zip(batch) {
         range.adopt_diagnostics(text, &mut diagnostics);
-        // An unchecked-language report moves onto whatever declared the
-        // language, which the orchestrator cannot see.
-        prose::place_language_reports(range, &mut diagnostics);
         retain_visible(&mut diagnostics, text, &suppression.context(&directives));
         found.extend(diagnostics);
     }

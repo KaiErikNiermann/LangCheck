@@ -14,7 +14,7 @@
 //! Writers queue on one lock, so two of them cannot each start from the same
 //! state and drop the other's change.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
@@ -47,6 +47,15 @@ pub struct WorkspaceState {
 }
 
 impl WorkspaceState {
+    /// Whether the config's `include`, `exclude` and `file_types` leave the file at
+    /// `path` to be checked. Everything is, before a workspace is known.
+    #[must_use]
+    pub fn selects(&self, path: &Path) -> bool {
+        self.root
+            .as_ref()
+            .is_none_or(|root| self.config.checks(path, root))
+    }
+
     /// What a check of `text` depends on, for looking a stored result up.
     #[must_use]
     pub fn fingerprint(&self, text: &str) -> u64 {
