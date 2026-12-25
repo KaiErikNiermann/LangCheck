@@ -15,12 +15,14 @@ on:
     paths:
       - "rust-core/src/packs/**"
       - "rust-core/src/engines/hunspell.rs"
+      - "rust-core/src/language_words.rs"
       - "rust-core/src/bin/language-check.rs"
       - ".github/workflows/hunspell-smoke.yml"
   pull_request:
     paths:
       - "rust-core/src/packs/**"
       - "rust-core/src/engines/hunspell.rs"
+      - "rust-core/src/language_words.rs"
   workflow_dispatch:
 
 permissions:
@@ -147,6 +149,44 @@ jobs:
           echo "$out"
           echo "$out" | grep -q 'languagecheck.no-provider' \
             || { echo "::error::an unservable language passed as clean"; exit 1; }
+
+      - name: A German word inflects like its model word
+        shell: bash
+        working-directory: rust-core
+        run: |
+          set -euo pipefail
+          mkdir -p smoke-german/.languagecheck
+          # Any LanguageTool or Harper is left out: Hunspell finds the words, and the
+          # dictionary file accepts those that inflect like `Haus`.
+          cat > smoke-german/.languagecheck.yaml <<'CONFIG'
+          engines:
+            harper:
+              enabled: false
+            languagetool:
+              enabled: false
+            hunspell:
+              enabled: true
+              languages: ["de"]
+              search_paths: ["../smoke-dicts"]
+            spell_language: de-DE
+          CONFIG
+          printf 'Zorbhaus/Haus\n' > smoke-german/.languagecheck/dictionary.de.txt
+          printf 'Zwei Zorbh\xc3\xa4user und eine Zorbhaust\xc3\xbcr, aber keine Zorbhauser.\n' > smoke-german/doc.md
+          cd smoke-german
+          # Without the pack the CLI says what to install.
+          ../target/release/language-check check doc.md > /dev/null 2> told.txt || true
+          grep -q 'packs install de' told.txt \
+            || { echo "::error::nothing said which pack to install"; cat told.txt; exit 1; }
+          ../target/release/language-check packs install de --dir ../smoke-dicts
+          ../target/release/language-check check doc.md --format json > found.json
+          python3 - <<'PY'
+          import json
+          with open("found.json", encoding="utf-8") as file:
+              flagged = [found["text"] for found in json.load(file)]
+          if flagged != ["Zorbhauser"]:
+              print(f"::error::expected only the wrong plural, got {flagged}")
+              raise SystemExit(1)
+          PY
 
       - name: A tampered pin is refused
         shell: bash
