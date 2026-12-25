@@ -32,6 +32,7 @@
 
 use crate::checker::{Diagnostic, ForeignCategory, ForeignFinding};
 use crate::config::Config;
+use crate::languages::primary_subtag;
 use crate::prose::ProseRange;
 
 /// The most foreign findings one check takes; the rest are dropped. A page
@@ -148,13 +149,7 @@ fn is_name(name: &str) -> bool {
 /// Whether a word read in `theirs` belongs in a passage read in `ours`: the
 /// same primary language (`en_US`, `en-GB` and `en` agree), or `theirs` unknown.
 fn same_language(theirs: &str, ours: &str) -> bool {
-    let primary = |tag: &str| {
-        tag.split(['-', '_'])
-            .next()
-            .unwrap_or_default()
-            .to_ascii_lowercase()
-    };
-    theirs.is_empty() || primary(theirs) == primary(ours)
+    theirs.is_empty() || primary_subtag(theirs).eq_ignore_ascii_case(primary_subtag(ours))
 }
 
 /// The host's message, bounded, or one naming the word and who found it.

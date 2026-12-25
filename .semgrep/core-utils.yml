@@ -742,3 +742,20 @@ rules:
               metavariable: $FILE
               # Anchored at the start of the value, quotes included.
               regex: .*scale\.jsonl
+
+  - id: use-primary-subtag
+    languages: [rust]
+    severity: WARNING
+    message: >-
+      `languages::primary_subtag` gives the language of a tag (`de` of `de-AT` and `de_AT`).
+      Eleven sites split the tag by hand, and seven of them only at `-`, so they took `de_AT`,
+      Hunspell's spelling, for a language of its own. Matched 10 sites on the pre-refactor
+      revision.
+    paths:
+      include:
+        - "**/rust-core/src/"
+      exclude:
+        - "**/rust-core/src/languages.rs"
+    pattern-either:
+      - pattern: $TAG.split('-').next()
+      - pattern: $TAG.split(['-', '_']).next()

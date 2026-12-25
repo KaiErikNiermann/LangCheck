@@ -73,9 +73,7 @@ fn lang_to_tag(lang: Lang) -> String {
 
 /// Convert a BCP-47 tag back to `whatlang::Lang`, if supported.
 fn tag_to_lang(tag: &str) -> Option<Lang> {
-    // Normalize: take the primary subtag only (e.g. "en-US" -> "en")
-    let primary = tag.split('-').next().unwrap_or(tag);
-    match primary {
+    match crate::languages::primary_subtag(tag) {
         "en" => Some(Lang::Eng),
         "fr" => Some(Lang::Fra),
         "de" => Some(Lang::Deu),

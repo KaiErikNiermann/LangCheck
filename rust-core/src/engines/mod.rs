@@ -79,13 +79,12 @@ pub fn engine_supports_language(engine: &(dyn Engine + Send), lang_tag: &str) ->
     if supported.is_empty() {
         return true;
     }
-    let primary = lang_tag.split('-').next().unwrap_or(lang_tag);
+    let primary = crate::languages::primary_subtag(lang_tag);
     supported.iter().any(|declared| {
         // Declared `en` matches asked-for `en-GB`, and declared `en-GB`
         // matches asked-for `en`: a provider naming a variant still speaks the
         // language, and one naming the language still speaks the variant.
-        let declared_primary = declared.split(['-', '_']).next().unwrap_or(declared);
-        declared_primary.eq_ignore_ascii_case(primary)
+        crate::languages::primary_subtag(declared).eq_ignore_ascii_case(primary)
     })
 }
 

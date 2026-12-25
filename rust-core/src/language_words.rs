@@ -15,6 +15,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use crate::dictionary::single_word;
+use crate::languages::primary_subtag;
 use crate::morphology::analogy;
 
 /// What the language files of a workspace say.
@@ -190,7 +191,7 @@ impl LanguageWords {
 
 /// The forms of `word` when it inflects like `model` in the language `tag`.
 fn forms_like(word: &str, model: &str, tag: &str) -> Result<Vec<String>, String> {
-    if !primary(tag).eq_ignore_ascii_case("en") {
+    if !primary_subtag(tag).eq_ignore_ascii_case("en") {
         return Err(format!("model words are not supported for \"{tag}\""));
     }
     match analogy::forms_like(word, model) {
@@ -205,16 +206,12 @@ fn language_of(name: &str) -> Option<&str> {
     name.strip_prefix("dictionary.")?.strip_suffix(".txt")
 }
 
-fn primary(tag: &str) -> &str {
-    tag.split(['-', '_']).next().unwrap_or(tag)
-}
-
 /// Whether `tag` reads like `de` or `de-AT`, and not like the `old` of a copy.
 fn is_language_tag(tag: &str) -> bool {
     tag.split(['-', '_'])
         .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric()))
-        && matches!(primary(tag).len(), 2 | 3)
-        && !matches!(primary(tag), "old" | "bak" | "tmp" | "new")
+        && matches!(primary_subtag(tag).len(), 2 | 3)
+        && !matches!(primary_subtag(tag), "old" | "bak" | "tmp" | "new")
 }
 
 #[cfg(test)]

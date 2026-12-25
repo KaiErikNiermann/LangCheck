@@ -206,14 +206,17 @@ pub fn resolve_spell_language(declared: &str, default_language: &str) -> String 
         return declared.to_string();
     }
     let default_language = with_spell_variant(default_language);
-    let default_primary = default_language
-        .split('-')
-        .next()
-        .unwrap_or(default_language);
-    if default_primary.eq_ignore_ascii_case(declared) {
+    if primary_subtag(default_language).eq_ignore_ascii_case(declared) {
         return default_language.to_string();
     }
     with_spell_variant(declared).to_string()
+}
+
+/// The language of a tag, without its region or script: `de` of `de-AT` and of
+/// `de_AT`, the way Hunspell writes it. In the case the tag has.
+#[must_use]
+pub fn primary_subtag(tag: &str) -> &str {
+    tag.split(['-', '_']).next().unwrap_or(tag)
 }
 
 /// The configured `spell_language` as the engines receive it.
@@ -495,5 +498,13 @@ languages:
         assert_eq!(resolve_spell_language("DE", "de"), "de-DE");
         assert_eq!(resolve_spell_language("en-GB", "en"), "en-GB");
         assert_eq!(resolve_spell_language("fr", "fr"), "fr");
+    }
+
+    #[test]
+    fn the_primary_subtag_is_the_same_however_the_tag_is_written() {
+        for tag in ["de", "de-AT", "de_AT", "de-Latn-AT"] {
+            assert_eq!(primary_subtag(tag), "de", "{tag}");
+        }
+        assert_eq!(primary_subtag(""), "");
     }
 }

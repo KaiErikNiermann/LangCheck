@@ -12,6 +12,8 @@
 //! wire, so the honest response is to stop and say the published dictionary no
 //! longer matches, rather than to trust whatever arrived.
 
+use crate::languages::primary_subtag;
+
 /// One downloadable file, and the bytes it must turn out to be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RemoteFile {
@@ -74,17 +76,13 @@ pub const CATALOGUE: &[CataloguePack] = &[CataloguePack {
 /// Matched on the primary subtag, so `he-IL` finds the `he` entry.
 #[must_use]
 pub fn find(language: &str) -> Option<&'static CataloguePack> {
-    let primary = language
-        .split(['-', '_'])
-        .next()
-        .unwrap_or(language)
-        .to_ascii_lowercase();
+    let primary = primary_subtag(language);
     if primary.is_empty() {
         return None;
     }
     CATALOGUE
         .iter()
-        .find(|pack| pack.language.eq_ignore_ascii_case(&primary))
+        .find(|pack| pack.language.eq_ignore_ascii_case(primary))
 }
 
 #[cfg(test)]

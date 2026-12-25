@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use anyhow::Result;
 
 use crate::checker::{Diagnostic, Severity};
+use crate::languages::primary_subtag;
 use crate::packs::{PackError, PackRegistry, ResolvedPack};
 
 /// How many suggestions to ask for.
@@ -182,11 +183,11 @@ impl super::Engine for HunspellEngine {
         // An explicit list means "only these", so a deployment can keep this
         // engine to the gaps and leave English to Harper.
         if !self.languages.is_empty() {
-            let primary = language_id.split('-').next().unwrap_or(language_id);
-            let wanted = self.languages.iter().any(|l| {
-                let configured = l.split('-').next().unwrap_or(l);
-                configured.eq_ignore_ascii_case(primary)
-            });
+            let primary = primary_subtag(language_id);
+            let wanted = self
+                .languages
+                .iter()
+                .any(|l| primary_subtag(l).eq_ignore_ascii_case(primary));
             if !wanted {
                 return Err(anyhow::Error::new(super::UnsupportedLanguage {
                     engine: "hunspell",

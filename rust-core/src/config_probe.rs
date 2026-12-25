@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use crate::checker;
 use crate::config::Config;
+use crate::languages::primary_subtag;
 
 /// How long any one probe may take before it is called down.
 ///
@@ -467,8 +468,7 @@ fn serves(served: &BTreeSet<String>, tag: &str) -> bool {
     if served.contains(&tag) {
         return true;
     }
-    let base = tag.split('-').next().unwrap_or(&tag);
-    served.contains(base)
+    served.contains(primary_subtag(&tag))
 }
 
 /// `GET /v2/languages`, with the failure phrased as advice.
@@ -589,7 +589,7 @@ async fn probe_spell_language(config: &Config, workspace_root: &Path) -> Vec<Pro
         )];
     }
 
-    let base = tag.split('-').next().unwrap_or(&tag).to_lowercase();
+    let base = primary_subtag(&tag).to_lowercase();
     let mut servers: Vec<String> = Vec::new();
     if config.engines.harper.enabled && base == "en" {
         servers.push("Harper".to_string());
