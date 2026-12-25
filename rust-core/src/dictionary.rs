@@ -626,13 +626,19 @@ fn append_word(path: &Path, content: String, word: &str) -> Result<()> {
     crate::fs_util::write_replacing(path, text.as_bytes())
 }
 
+/// Whether `word` can be a dictionary entry: a line of several words never matches, and
+/// one that starts with `#` is read back as a comment.
+#[must_use]
+pub fn is_one_word(word: &str) -> bool {
+    !word.is_empty()
+        && !word.starts_with('#')
+        && !word.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
 /// `word` trimmed, refused when it is not one word: such an entry never matches.
 fn single_word(word: &str) -> Result<&str> {
     let word = word.trim();
-    anyhow::ensure!(
-        !word.is_empty() && !word.chars().any(|c| c.is_whitespace() || c.is_control()),
-        "{word:?} is not a single word"
-    );
+    anyhow::ensure!(is_one_word(word), "{word:?} is not a single word");
     Ok(word)
 }
 
