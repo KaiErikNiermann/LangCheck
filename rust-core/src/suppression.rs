@@ -21,6 +21,7 @@ use crate::identifiers::Identifier;
 use crate::ignore_rules::{IgnoreParser, ResolvedDirectives};
 use crate::morphology::AffixAnalyzer;
 use crate::names::{NameFilter, NameQuery, NameVerdict, is_initial};
+use crate::near_words::put_first;
 use crate::prose::is_spelling_category;
 use crate::text_util::{min_suggestion_distance, safe_slice};
 
@@ -287,6 +288,11 @@ pub struct DetectedName {
 
 /// Drop suppressed diagnostics, reporting any dropped because they were names.
 ///
+/// A spelling finding that stays is then offered the user's own words that are
+/// close to it, before the engines' suggestions. Only then: the pass above reads
+/// those suggestions as evidence about the token, and the user's words must not
+/// change what is dropped. What comes out is for showing, not for storing.
+///
 /// The report exists so the inspector can show exactly what the filter silenced and on
 /// what evidence — without it the feature is invisible and undebuggable. Call sites that
 /// don't surface it simply discard the return value.
@@ -309,7 +315,23 @@ pub fn retain_visible(
             false
         }
     });
+    if let Some(dictionary) = ctx.dictionary {
+        suggest_own_words(diagnostics, text, dictionary);
+    }
     detected
+}
+
+fn suggest_own_words(diagnostics: &mut [Diagnostic], text: &str, dictionary: &Dictionary) {
+    for diagnostic in diagnostics {
+        if is_spelling_category(&diagnostic.unified_id) {
+            let word = safe_slice(
+                text,
+                diagnostic.start_byte as usize,
+                diagnostic.end_byte as usize,
+            );
+            put_first(&mut diagnostic.suggestions, dictionary.near(word));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -554,6 +576,55 @@ mod tests {
         let detected = retain_visible(&mut diagnostics, text, &SuppressionContext::new());
         assert_eq!(diagnostics.len(), 1, "opt-in: must stay flagged");
         assert!(detected.is_empty());
+    }
+
+    /// A dictionary of the words in `list`, as a workspace would load it.
+    fn dictionary_of(list: &str) -> Dictionary {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".languagecheck")).unwrap();
+        std::fs::write(dir.path().join(".languagecheck/dictionary.txt"), list).unwrap();
+        let config = crate::config::Config::default();
+        Dictionary::for_workspace(dir.path(), &config, &config.dictionaries)
+            .unwrap()
+            .0
+    }
+
+    #[test]
+    fn a_dictionary_word_is_suggested_before_the_engines() {
+        let text = "Kuberentix";
+        let dict = dictionary_of("Kubernetix\n");
+        let ctx = SuppressionContext::new().with_dictionary(&dict);
+        let mut diagnostics = vec![with_suggestions(0, 10, &["Kubernetes"])];
+        retain_visible(&mut diagnostics, text, &ctx);
+        assert_eq!(diagnostics[0].suggestions, ["Kubernetix", "Kubernetes"]);
+    }
+
+    #[test]
+    fn only_spelling_findings_get_dictionary_words() {
+        let text = "Kuberentix";
+        let dict = dictionary_of("Kubernetix\n");
+        let ctx = SuppressionContext::new().with_dictionary(&dict);
+        let mut grammar = with_suggestions(0, 10, &["Kubernetes"]);
+        grammar.unified_id = "grammar.agreement".to_string();
+        let mut diagnostics = vec![grammar];
+        retain_visible(&mut diagnostics, text, &ctx);
+        assert_eq!(diagnostics[0].suggestions, ["Kubernetes"]);
+    }
+
+    /// `untill` reads as `un` + `till`, and with no suggestion near it is taken
+    /// for that. A dictionary word one edit away must not count as one: it is
+    /// added after the finding was judged.
+    #[test]
+    fn dictionary_words_do_not_change_what_is_dropped() {
+        let analyzer = AffixAnalyzer::new("en-US");
+        let text = "untill";
+        let dict = dictionary_of("untilt\n");
+        let ctx = SuppressionContext::new()
+            .with_dictionary(&dict)
+            .with_morphology(&analyzer);
+        let mut diagnostics = vec![with_suggestions(0, 6, &[])];
+        retain_visible(&mut diagnostics, text, &ctx);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
     }
 
     #[test]

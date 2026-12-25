@@ -1,12 +1,14 @@
 use anyhow::Result;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use tracing::{debug, warn};
 
 use crate::config::{AddTarget, AddTargetName, Config, DictionaryConfig};
 use crate::language_words::LanguageWords;
 use crate::morphology::inflection::{self, Origin};
 use crate::morphology::{self, HYPHENS};
+use crate::near_words::NearWords;
 use crate::packs::PackRegistry;
 use crate::site_dictionary::SiteWords;
 
@@ -34,6 +36,13 @@ pub struct Dictionary {
     site_derived: HashSet<String>,
     /// The words of the files named for a language (`crate::language_words`).
     language_words: LanguageWords,
+    /// How the user's own and listed words were typed, and the site's: the
+    /// lower-cased word to its spelling, for those that have capitals.
+    typed: HashMap<String, String>,
+    site_typed: HashMap<String, String>,
+    /// The words [`Self::near`] searches, built on the first search and
+    /// dropped whenever they change.
+    near: OnceLock<NearWords>,
     /// Which of the user's own words and the site's are accepted (`dictionaries.site`).
     use_own: bool,
     use_site: bool,
@@ -86,6 +95,9 @@ impl Dictionary {
             site_words: HashSet::new(),
             site_derived: HashSet::new(),
             language_words: LanguageWords::default(),
+            typed: HashMap::new(),
+            site_typed: HashMap::new(),
+            near: OnceLock::new(),
             use_own: true,
             use_site: true,
             inflect: true,
@@ -210,14 +222,20 @@ impl Dictionary {
 
     /// Which dictionaries are accepted, as `dictionaries.site` says. Set before
     /// [`Self::derive_inflections`], which leaves out the words this turns off.
-    const fn set_site_mode(&mut self, mode: crate::config::SiteDictionaryMode) {
+    fn set_site_mode(&mut self, mode: crate::config::SiteDictionaryMode) {
         self.use_own = mode.uses_own();
         self.use_site = mode.uses_site();
+        self.near.take();
     }
 
     /// Replaces the site's words.
     pub fn set_site_words(&mut self, words: &[String]) {
         self.site_words = words.iter().map(|w| w.to_lowercase()).collect();
+        self.site_typed.clear();
+        for word in words {
+            note_spelling(&mut self.site_typed, word);
+        }
+        self.near.take();
         self.site_derived = self.forms_of(&self.site_words, Origin::Chosen);
     }
 
@@ -229,6 +247,8 @@ impl Dictionary {
         let forms = self.forms_of([&lower], Origin::Chosen);
         self.site_derived.extend(forms);
         self.site_words.insert(lower);
+        note_spelling(&mut self.site_typed, word);
+        self.near.take();
     }
 
     /// The forms accepted along with `words`: none when inflecting is off.
@@ -264,7 +284,12 @@ impl Dictionary {
 
         if dict_path.exists() {
             let content = std::fs::read_to_string(&dict_path)?;
-            dict.problem = parse_wordlist_into(&content, &dict_path, &mut dict.user_words);
+            dict.problem = parse_wordlist_into(
+                &content,
+                &dict_path,
+                &mut dict.user_words,
+                Some(&mut dict.typed),
+            );
         }
 
         Ok(dict)
@@ -303,7 +328,7 @@ impl Dictionary {
                 continue;
             }
             // The lists' own tests keep every line one word.
-            let _ = parse_wordlist_into(words_str, Path::new(name), &mut self.bundled_words);
+            let _ = parse_wordlist_into(words_str, Path::new(name), &mut self.bundled_words, None);
         }
     }
 
@@ -315,7 +340,13 @@ impl Dictionary {
         let resolved = Self::wordlist_path(path, base)?;
         let content = std::fs::read_to_string(&resolved)
             .map_err(|e| anyhow::anyhow!("Cannot read wordlist {}: {e}", resolved.display()))?;
-        self.problem = parse_wordlist_into(&content, &resolved, &mut self.listed_words);
+        self.problem = parse_wordlist_into(
+            &content,
+            &resolved,
+            &mut self.listed_words,
+            Some(&mut self.typed),
+        );
+        self.near.take();
         Ok(())
     }
 
@@ -338,6 +369,8 @@ impl Dictionary {
         let forms = self.forms_of([&lower], Origin::Chosen);
         self.derived_words.extend(forms);
         self.listed_words.insert(lower);
+        note_spelling(&mut self.typed, word);
+        self.near.take();
         Ok(())
     }
 
@@ -435,6 +468,8 @@ impl Dictionary {
         if self.user_words.insert(lower.clone()) {
             let forms = self.forms_of([&lower], Origin::Chosen);
             self.derived_words.extend(forms);
+            note_spelling(&mut self.typed, word);
+            self.near.take();
             self.persist(word)?;
         }
         Ok(())
@@ -497,6 +532,22 @@ impl Dictionary {
                 && whole.contains(HYPHENS)
                 && self.is_known(&whole.replace(HYPHENS, "-"))
         })
+    }
+
+    /// The words of the user's own list, their wordlists and the site's
+    /// dictionary that are close to `word`, closest first, as they were typed.
+    #[must_use]
+    pub fn near(&self, word: &str) -> Vec<String> {
+        let index = self.near.get_or_init(|| {
+            let own = self.user_words.iter().filter(|_| self.use_own);
+            let site = self.site_words.iter().filter(|_| self.use_site);
+            NearWords::new(
+                own.chain(&self.listed_words)
+                    .map(|w| spelled(&self.typed, w))
+                    .chain(site.map(|w| spelled(&self.site_typed, w))),
+            )
+        });
+        index.closest(word)
     }
 
     /// Look a single token up in every list. Only the files named for a language
@@ -591,8 +642,8 @@ impl Dictionary {
                 let mut words: Vec<&str> = self
                     .user_words
                     .iter()
-                    .map(String::as_str)
-                    .filter(|known| *known != word.to_lowercase())
+                    .filter(|known| **known != word.to_lowercase())
+                    .map(|known| spelled(&self.typed, known).1)
                     .collect();
                 words.sort_unstable();
                 words.join("\n")
@@ -672,14 +723,34 @@ pub(crate) fn single_word(word: &str) -> Result<&str> {
     Ok(word)
 }
 
-/// Parse the wordlist at `path` (one word per line) into a set.
+/// Remembers how `word` was typed, when lower-casing it changes it.
+fn note_spelling(typed: &mut HashMap<String, String>, word: &str) {
+    let word = word.trim();
+    let lower = word.to_lowercase();
+    if lower != word {
+        typed.entry(lower).or_insert_with(|| word.to_string());
+    }
+}
+
+/// `lower` with the spelling it was typed in.
+fn spelled<'a>(typed: &'a HashMap<String, String>, lower: &'a String) -> (&'a str, &'a str) {
+    (lower, typed.get(lower).unwrap_or(lower))
+}
+
+/// Parse the wordlist at `path` (one word per line) into a set, and the
+/// spellings into `typed` when given.
 ///
 /// Words are looked up one at a time, so a line of several can never match and is
 /// left out. Returns a sentence saying so when there are any. It gives the place and
 /// not the text: a config can name any file under `~/.config` as a wordlist, and
 /// what is in one must not end up in a log.
 #[must_use]
-fn parse_wordlist_into(content: &str, path: &Path, set: &mut HashSet<String>) -> Option<String> {
+fn parse_wordlist_into(
+    content: &str,
+    path: &Path,
+    set: &mut HashSet<String>,
+    mut typed: Option<&mut HashMap<String, String>>,
+) -> Option<String> {
     let mut first = None;
     let mut unusable = 0;
     for (index, line) in content.lines().enumerate() {
@@ -689,6 +760,9 @@ fn parse_wordlist_into(content: &str, path: &Path, set: &mut HashSet<String>) ->
         }
         if let Ok(word) = single_word(line) {
             set.insert(word.to_lowercase());
+            if let Some(typed) = typed.as_deref_mut() {
+                note_spelling(typed, word);
+            }
         } else {
             first.get_or_insert(index + 1);
             unusable += 1;
@@ -1398,7 +1472,7 @@ mod tests {
     #[test]
     fn every_bundled_line_is_one_word() {
         for (name, words) in bundled::ALL {
-            let problem = parse_wordlist_into(words, Path::new(name), &mut HashSet::new());
+            let problem = parse_wordlist_into(words, Path::new(name), &mut HashSet::new(), None);
             assert_eq!(problem, None, "{name}");
         }
     }

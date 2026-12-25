@@ -31,6 +31,7 @@ pub mod lsp;
 pub mod morphology;
 pub mod names;
 pub mod native_host;
+mod near_words;
 pub mod orchestrator;
 pub mod packs;
 pub mod prose;

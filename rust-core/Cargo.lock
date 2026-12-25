@@ -3657,6 +3657,7 @@ dependencies = [
  "indicatif",
  "insta",
  "jsonschema",
+ "levenshtein_automata",
  "lru 0.19.2",
  "proptest",
  "prost",

@@ -211,3 +211,58 @@ fn a_language_file_says_which_forms_of_a_word_are_right() {
         "{told}"
     );
 }
+
+/// The first suggestion of each finding of `check`, by flagged text.
+fn suggestions(dir: &tempfile::TempDir) -> Vec<(String, Vec<String>)> {
+    let found: Vec<serde_json::Value> =
+        serde_json::from_str(&stdout(&run(dir, &["check", "doc.md", "-f", "json"], ""))).unwrap();
+    found
+        .iter()
+        .map(|d| {
+            let offered = d["suggestions"].as_array().unwrap();
+            (
+                d["text"].as_str().unwrap().to_string(),
+                offered
+                    .iter()
+                    .map(|s| s.as_str().unwrap().to_string())
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_typo_of_a_dictionary_word_suggests_that_word_first() {
+    let dir = workspace(&[
+        (
+            ".languagecheck.yaml",
+            "dictionaries:\n  paths: [words.txt]\n",
+        ),
+        (".languagecheck/dictionary.txt", "Kubernetix\n"),
+        ("words.txt", "blorpword\n"),
+        (
+            "doc.md",
+            "We run Kuberentix here.\n\nThe Kubernetx and the blorpwrod are new.\n",
+        ),
+    ]);
+    let found = suggestions(&dir);
+    let first: Vec<_> = found
+        .iter()
+        .map(|(text, offered)| (text.as_str(), offered.first().map(String::as_str)))
+        .collect();
+    assert_eq!(
+        first,
+        [
+            ("Kuberentix", Some("Kubernetix")),
+            ("Kubernetx", Some("Kubernetix")),
+            ("blorpwrod", Some("blorpword")),
+        ]
+    );
+    // The engine's own stay, after it.
+    assert!(
+        found[0].1.iter().skip(1).any(|s| s == "Kubernetes"),
+        "{found:?}"
+    );
+    // A dictionary word that is not close is not offered.
+    assert!(!found[0].1.contains(&"blorpword".to_string()), "{found:?}");
+}
