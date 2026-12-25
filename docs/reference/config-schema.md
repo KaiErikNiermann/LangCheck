@@ -360,6 +360,8 @@ In this file and in every wordlist, each word goes on its own line. A line with
 several words never matches, and is warned about on the command line and in the
 server log.
 
+A `dictionary.txt` that is a link to a file outside the workspace is read, and nothing else: its words are not suggested, and *Add to dictionary* says that it adds nothing there.
+
 ### Word lists for one language
 
 `dictionary.txt` guesses: it ignores capitals, and an English word brings its plural. To say exactly which forms are right, put the word in `.languagecheck/dictionary.<language>.txt` instead, such as `dictionary.en.txt`. Each line is one of these, with `#` for comments:
@@ -405,7 +407,6 @@ A misspelling of one of your words is offered that word first, in the case you t
 - "Close" counts a swap of two neighbouring letters as one edit. Words of up to three letters get no suggestion, words of four to seven letters allow one edit, and longer words two; the shorter of the two words sets the limit.
 - At most three of your words are offered, closest first. Words longer than 64 letters are left out.
 - Only the word itself is offered, not the forms accepted with it (see [Morphology](#morphology)). A possessive keeps its ending.
-- A `dictionary.txt` that is a symbolic link is read in lower case, so its words are suggested that way.
 
 ## Morphology
 

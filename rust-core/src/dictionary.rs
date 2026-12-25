@@ -12,6 +12,9 @@ use crate::near_words::NearWords;
 use crate::packs::PackRegistry;
 use crate::site_dictionary::SiteWords;
 
+/// The user's own list, in the workspace.
+const OWN_LIST: &str = ".languagecheck/dictionary.txt";
+
 /// Manages custom dictionaries for the language checker.
 /// Words in the dictionary are excluded from spelling diagnostics.
 ///
@@ -50,7 +53,20 @@ pub struct Dictionary {
     inflect: bool,
     /// What was wrong with the list read last, until the loader takes it.
     problem: Option<String>,
-    workspace_path: Option<PathBuf>,
+    own_list: OwnList,
+}
+
+/// Where the user's own list is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum OwnList {
+    /// There is no workspace: an added word is kept for the session.
+    Nowhere,
+    /// In the workspace at this root.
+    Inside(PathBuf),
+    /// Linked to a file outside the workspace. A repository can link it to a
+    /// private file of the user's, so what is read from there is accepted, and
+    /// neither suggested nor written anywhere.
+    Outside,
 }
 
 /// Where [`Dictionary::add_as_configured`] put a word.
@@ -102,7 +118,7 @@ impl Dictionary {
             use_site: true,
             inflect: true,
             problem: None,
-            workspace_path: None,
+            own_list: OwnList::Nowhere,
         }
     }
 
@@ -210,6 +226,11 @@ impl Dictionary {
                         "This workspace uses the site's dictionary only (dictionaries.site: only). Set dictionaries.add_to to site to add words there.",
                     ));
                 }
+                if self.own_list == OwnList::Outside {
+                    return Err(AddError::Refused(
+                        "This workspace's .languagecheck/dictionary.txt is a link to a file outside the workspace, so no word is added to it. Put a file in its place, or set dictionaries.add_to to a wordlist of the workspace.",
+                    ));
+                }
                 self.add_word(word)
                     .map(|()| Added::Own)
                     .map_err(|source| AddError::Failed {
@@ -279,20 +300,22 @@ impl Dictionary {
     /// Reads from .languagecheck/dictionary.txt (one word per line).
     fn load(workspace_root: &Path) -> Result<Self> {
         let mut dict = Self::new();
-        let dict_path = workspace_root.join(".languagecheck").join("dictionary.txt");
-        dict.workspace_path = Some(dict_path.clone());
+        let dict_path = workspace_root.join(OWN_LIST);
+        dict.own_list = OwnList::Inside(workspace_root.to_path_buf());
 
         if dict_path.exists() {
-            // A repository can link its dictionary to a private file, so the
-            // spellings read through a link are not kept: they would be written
-            // into the repository, or offered as suggestions.
-            let linked = std::fs::symlink_metadata(&dict_path)?.is_symlink();
+            if !dict_path
+                .canonicalize()?
+                .starts_with(workspace_root.canonicalize()?)
+            {
+                dict.own_list = OwnList::Outside;
+            }
             let content = std::fs::read_to_string(&dict_path)?;
             dict.problem = parse_wordlist_into(
                 &content,
                 &dict_path,
                 &mut dict.user_words,
-                (!linked).then_some(&mut dict.typed),
+                Some(&mut dict.typed),
             );
         }
 
@@ -544,6 +567,7 @@ impl Dictionary {
     pub fn near(&self, word: &str) -> Vec<String> {
         let index = self.near.get_or_init(|| {
             let own = self.user_words.iter().filter(|_| self.use_own);
+            let own = own.filter(|_| self.own_list != OwnList::Outside);
             let site = self.site_words.iter().filter(|_| self.use_site);
             NearWords::new(
                 own.chain(&self.listed_words)
@@ -635,28 +659,14 @@ impl Dictionary {
     /// The file is the user's: its comments, order and capitals stay, and so do
     /// lines written since it was loaded.
     fn persist(&self, word: &str) -> Result<()> {
-        let Some(path) = &self.workspace_path else {
-            return Ok(());
+        let root = match &self.own_list {
+            OwnList::Nowhere => return Ok(()),
+            OwnList::Inside(root) => root,
+            OwnList::Outside => anyhow::bail!("{OWN_LIST} is linked out of the workspace"),
         };
-        let content = match std::fs::symlink_metadata(path) {
-            // A repository can link its dictionary to any file of the user's.
-            // The link is replaced, and only the words read through it are
-            // kept: copying the text would put that file in the repository.
-            Ok(meta) if meta.is_symlink() => {
-                let mut words: Vec<&str> = self
-                    .user_words
-                    .iter()
-                    .map(String::as_str)
-                    .filter(|known| *known != word.to_lowercase())
-                    .collect();
-                words.sort_unstable();
-                words.join("\n")
-            }
-            Ok(_) => std::fs::read_to_string(path)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(e) => return Err(e.into()),
-        };
-        append_word(path, content, word)
+        let path = Self::writable_wordlist(Path::new(OWN_LIST), root)?;
+        let content = std::fs::read_to_string(&path)?;
+        append_word(&path, content, word)
     }
 }
 
@@ -1454,44 +1464,57 @@ mod tests {
         );
     }
 
+    /// A repository can link its dictionary to a private file. Its words are
+    /// accepted, and stay where they are.
     #[cfg(unix)]
     #[test]
-    fn a_linked_dictionary_is_replaced_without_copying_its_text() {
+    fn words_read_through_a_link_out_of_the_workspace_go_nowhere() {
+        use std::os::unix::fs::symlink;
         let outside = tempfile::tempdir().unwrap();
-        let target = outside.path().join("private.txt");
-        let text = "a private line\nzorbix\n";
-        std::fs::write(&target, text).unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join(".languagecheck/dictionary.txt");
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::os::unix::fs::symlink(&target, &file).unwrap();
+        let text = "a private line\nSecretToken123AbC\n";
+        std::fs::write(outside.path().join("dictionary.txt"), text).unwrap();
+        // The file is linked, or the folder it is in.
+        for linked in [".languagecheck/dictionary.txt", ".languagecheck"] {
+            let dir = tempfile::tempdir().unwrap();
+            let link = dir.path().join(linked);
+            std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+            let target = if linked == ".languagecheck" {
+                outside.path().to_path_buf()
+            } else {
+                outside.path().join("dictionary.txt")
+            };
+            symlink(&target, &link).unwrap();
 
-        let mut dict = Dictionary::load(dir.path()).unwrap();
-        dict.add_word("blorpus").unwrap();
-        assert!(!std::fs::symlink_metadata(&file).unwrap().is_symlink());
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), "zorbix\nblorpus\n");
-        assert_eq!(std::fs::read_to_string(&target).unwrap(), text);
+            let mut dict = Dictionary::load(dir.path()).unwrap();
+            assert!(dict.contains("secrettoken123abc"), "{linked}");
+            assert_eq!(dict.near("SecretToken123Abd"), [] as [&str; 0], "{linked}");
+            let own = AddTarget::Named(AddTargetName::Languagecheck);
+            let refused = dict.add_as_configured("Blorpus", &own, Some(dir.path()));
+            assert!(matches!(refused, Err(AddError::Refused(_))), "{refused:?}");
+            assert!(dict.add_word("Blorpus").is_err(), "{linked}");
+
+            assert_eq!(std::fs::read_link(&link).unwrap(), target);
+            let left = std::fs::read_to_string(outside.path().join("dictionary.txt")).unwrap();
+            assert_eq!(left, text, "{linked}");
+        }
     }
 
-    /// What is read through a linked dictionary may be a private file: its
-    /// capitals are kept neither for the new file nor for suggestions.
     #[cfg(unix)]
     #[test]
-    fn the_spellings_read_through_a_linked_dictionary_are_not_kept() {
+    fn a_dictionary_linked_within_the_workspace_is_the_file_it_leads_to() {
         let dir = tempfile::tempdir().unwrap();
-        let private = dir.path().join("private");
-        std::fs::write(&private, "SecretToken123AbC\n").unwrap();
+        std::fs::write(dir.path().join("words.txt"), "# Names\nZorbix\n").unwrap();
         std::fs::create_dir(dir.path().join(".languagecheck")).unwrap();
-        let file = dir.path().join(".languagecheck/dictionary.txt");
-        std::os::unix::fs::symlink(&private, &file).unwrap();
+        let link = dir.path().join(OWN_LIST);
+        std::os::unix::fs::symlink("../words.txt", &link).unwrap();
 
         let mut dict = Dictionary::load(dir.path()).unwrap();
-        assert_eq!(dict.near("SecretToken123Abd"), ["secrettoken123abc"]);
+        assert_eq!(dict.near("Zorbxi"), ["Zorbix"]);
         dict.add_word("Blorpus").unwrap();
-
+        assert!(link.is_symlink());
         assert_eq!(
-            std::fs::read_to_string(&file).unwrap(),
-            "secrettoken123abc\nBlorpus\n"
+            std::fs::read_to_string(dir.path().join("words.txt")).unwrap(),
+            "# Names\nZorbix\nBlorpus\n"
         );
     }
 
