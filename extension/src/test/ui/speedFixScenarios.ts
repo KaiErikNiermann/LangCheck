@@ -143,7 +143,7 @@ export const SPEEDFIX_SCENARIOS: readonly SpeedFixScenario[] = [
             await walk();
             await driver.press('ArrowUp');
             await driver.press('Enter');
-            await expect.poll(() => driver.dictionary()).toContain('teh');
+            await expect.poll(() => driver.dictionary()).toContain('Teh');
             expect(await driver.editorText()).toContain('Teh cat');
         },
     },
