@@ -127,6 +127,26 @@ which conventions were **deliberately left out** and why. If a finding is wrong,
 line with a reason — `// nosemgrep: rule-id — why` — rather than deleting the rule; an unreasoned
 suppression is a hole, a reasoned one is a decision.
 
+### Inflection audit
+
+`just inflection-audit` judges the word forms the checker generates (`rust-core/src/morphology/inflection.rs`) against outside references. Run it before and after changing an inflection rule, an exception or a bundled word list. It is a measuring tool, not a gate: nothing in CI runs it, and it exits 0 whatever it finds.
+
+- Needs `hunspell` on `PATH`, Python 3.11 or newer, and network access on the first run. The references are pinned by commit or version and checked by SHA-256, then cached in `.cache/inflection-audit/refs/`.
+- Two word sets: the bundled lists, and the lower-case stems of the reference dictionaries. `--words bundled` or `--words reference` picks one.
+- Each form is `attested` (a reference lists it), `rejected` (a reference knows the word, not the form) or `unknown` (no reference knows either). Rejected does not mean wrong: many are correct plurals the references lack.
+- The report groups forms by rule (`+s`, `-y +ies`, ...) and then by the word's last three letters. `--endings` and `--examples` set how much is shown; the full table is in `.cache/inflection-audit/runs/`.
+- It ends with the forms added and removed since the previous run. `--no-save` keeps that previous run as the baseline, so a change can be tried repeatedly against the same starting point.
+- Forms are generated one word at a time, so a form that the same list already holds is still counted.
+- Another language is another entry in `scripts/inflection_audit/config.py`. The rules that generate the forms are English only.
+- `just check-inflection-audit` lints, type-checks and tests the tool itself (needs `uv`).
+
+The references are downloaded, never committed:
+
+| Reference | Pinned in `config.py` | License |
+|---|---|---|
+| [UniMorph English](https://github.com/unimorph/eng) | commit | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) |
+| [SCOWL Hunspell dictionaries](https://wordlist.aspell.net/dicts/), `en_US-large` and `en_GB-large` | release | SCOWL's permissive license; the affix files are under Geoff Kuenning's BSD license. Both texts are in the README inside each downloaded zip |
+
 ## Architecture Overview
 
 ```
