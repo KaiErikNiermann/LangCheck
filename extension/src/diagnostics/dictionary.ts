@@ -25,7 +25,7 @@ export interface AddedWords {
 }
 
 /** Take the findings about `words`, in lower case, off every document. Returns how many there were. */
-function dropFindings(store: DiagnosticStore, words: ReadonlySet<string>): number {
+export function dropFindings(store: DiagnosticStore, words: ReadonlySet<string>): number {
     let dropped = 0;
     for (const [uri, diagnostics] of store) {
         const remaining = diagnostics.filter(d => d.word === undefined || !words.has(d.word.toLowerCase()));

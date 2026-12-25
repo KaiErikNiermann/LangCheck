@@ -8,9 +8,9 @@ import * as vscode from 'vscode';
 import type { Checker } from '../checking/checker';
 import type { Reloader } from '../checking/reload';
 import type { CoreService } from '../core/coreService';
-import { isSpelling } from '../diagnostics/diagnostic';
+import { dropFindings } from '../diagnostics/dictionary';
 import type { DiagnosticStore } from '../diagnostics/store';
-import { findOpenDocument, uriKey, type UriKey } from '../shared/documents';
+import { uriKey, type UriKey } from '../shared/documents';
 import type { Logger } from '../shared/logger';
 import type { StatusBars } from '../ui/statusBars';
 import { spellLanguageOf } from './edits';
@@ -241,17 +241,7 @@ export class ConfigWatchers {
     private async applyAcceptedWords(added: ReadonlySet<string>): Promise<void> {
         if (added.size > 0) {
             this.deps.log.info('Wordlist gained words, filtering in place', { words: [...added] });
-            for (const [uri, diagnostics] of this.deps.store) {
-                const document = findOpenDocument(uri);
-                if (!document) continue;
-                const remaining = diagnostics.filter(d => {
-                    if (!isSpelling(d)) return true;
-                    return !added.has(document.getText(d.range).toLowerCase());
-                });
-                if (remaining.length === diagnostics.length) continue;
-                this.deps.store.write(uri, document.uri, remaining);
-            }
-            this.deps.store.notify();
+            dropFindings(this.deps.store, added);
         }
         await this.deps.core.initialize();
         // No clear: `checkDocument` replaces a document's diagnostics in one
