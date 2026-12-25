@@ -13,6 +13,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
@@ -21,6 +22,9 @@ use super::{PackError, PackReport, PackSource, ResolvedPack, validate};
 
 /// Room to leave free after writing, so an install does not fill a disk.
 const HEADROOM_BYTES: u64 = 16 * 1024 * 1024;
+
+/// How long to wait before each further attempt at a transfer that failed.
+const RETRY_AFTER: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(4)];
 
 /// Why an install did not happen.
 #[derive(Debug)]
@@ -133,65 +137,100 @@ fn room_for(path: &Path, needed: u64) -> Result<(), InstallError> {
 /// Fetch one file and return its bytes, or refuse them.
 async fn fetch(client: &reqwest::Client, file: &RemoteFile) -> Result<Vec<u8>, InstallError> {
     vet(file.url)?;
+    transfer(client, file, &RETRY_AFTER).await
+}
 
-    let response = client
-        .get(file.url)
-        .send()
-        .await
-        .map_err(|e| InstallError::Transport {
+/// Whether an answer with this status may be different in a moment.
+fn is_passing(status: reqwest::StatusCode) -> bool {
+    status.is_server_error()
+        || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+        || status == reqwest::StatusCode::REQUEST_TIMEOUT
+}
+
+/// Transfer one file, trying again after each of `waits` while the failure
+/// is one that may pass. Bytes that do not match the pin are not: they are
+/// refused at once.
+async fn transfer(
+    client: &reqwest::Client,
+    file: &RemoteFile,
+    waits: &[Duration],
+) -> Result<Vec<u8>, InstallError> {
+    let mut waits = waits.iter();
+    loop {
+        let (error, passing) = match attempt(client, file).await {
+            Ok(body) => return Ok(body),
+            Err(failure) => failure,
+        };
+        let Some(wait) = waits.next().filter(|_| passing) else {
+            return Err(error);
+        };
+        tracing::warn!(%error, "Trying the download again");
+        tokio::time::sleep(*wait).await;
+    }
+}
+
+/// One transfer. A failure comes with whether it may pass.
+async fn attempt(
+    client: &reqwest::Client,
+    file: &RemoteFile,
+) -> Result<Vec<u8>, (InstallError, bool)> {
+    let broken = |e: reqwest::Error| {
+        let error = InstallError::Transport {
             url: file.url.to_string(),
             detail: e.to_string(),
-        })?;
+        };
+        // One that used up the whole time allowed would only do so again.
+        (error, e.is_connect() || !e.is_timeout())
+    };
+    let response = client.get(file.url).send().await.map_err(broken)?;
 
-    if !response.status().is_success() {
-        return Err(InstallError::Transport {
+    let status = response.status();
+    if !status.is_success() {
+        let error = InstallError::Transport {
             url: file.url.to_string(),
-            detail: format!("HTTP {}", response.status()),
-        });
+            detail: format!("HTTP {status}"),
+        };
+        return Err((error, is_passing(status)));
     }
-
     // The server's own claim about the size, checked before the body is read
     // so an enormous response is refused rather than buffered.
-    if let Some(advertised) = response.content_length()
-        && advertised != file.bytes
-    {
-        return Err(InstallError::ContentMismatch {
-            url: file.url.to_string(),
-            expected: format!("{} bytes", file.bytes),
-            actual: format!("{advertised} bytes"),
-        });
+    let refused = |error| (error, false);
+    if let Some(advertised) = response.content_length() {
+        refuse_length(file, advertised).map_err(refused)?;
     }
+    let body = response.bytes().await.map_err(broken)?;
+    refuse_other(file, &body).map_err(refused)?;
+    Ok(body.to_vec())
+}
 
-    let body = response
-        .bytes()
-        .await
-        .map_err(|e| InstallError::Transport {
-            url: file.url.to_string(),
-            detail: e.to_string(),
-        })?;
-
-    if body.len() as u64 != file.bytes {
-        return Err(InstallError::ContentMismatch {
-            url: file.url.to_string(),
-            expected: format!("{} bytes", file.bytes),
-            actual: format!("{} bytes", body.len()),
-        });
+/// Refuse a length other than the pinned one.
+fn refuse_length(file: &RemoteFile, length: u64) -> Result<(), InstallError> {
+    if length == file.bytes {
+        return Ok(());
     }
+    Err(InstallError::ContentMismatch {
+        url: file.url.to_string(),
+        expected: format!("{} bytes", file.bytes),
+        actual: format!("{length} bytes"),
+    })
+}
 
+/// Refuse bytes other than the pinned ones.
+fn refuse_other(file: &RemoteFile, body: &[u8]) -> Result<(), InstallError> {
+    refuse_length(file, body.len() as u64)?;
     let mut digest = String::with_capacity(64);
-    for byte in Sha256::digest(&body) {
+    for byte in Sha256::digest(body) {
         use std::fmt::Write as _;
         let _ = write!(digest, "{byte:02x}");
     }
-    if digest != file.sha256 {
-        return Err(InstallError::ContentMismatch {
-            url: file.url.to_string(),
-            expected: file.sha256.to_string(),
-            actual: digest,
-        });
+    if digest == file.sha256 {
+        return Ok(());
     }
-
-    Ok(body.to_vec())
+    Err(InstallError::ContentMismatch {
+        url: file.url.to_string(),
+        expected: file.sha256.to_string(),
+        actual: digest,
+    })
 }
 
 /// Install `pack` into `dir`, or leave the directory untouched.
@@ -309,6 +348,84 @@ mod tests {
             url,
             sha256: "0".repeat(64).leak(),
             bytes: 1,
+        }
+    }
+
+    /// Serves `answers`, one per connection (`None` hangs up without one),
+    /// and says how many connections there were.
+    async fn serve(
+        answers: Vec<Option<&'static str>>,
+    ) -> (&'static str, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind an ephemeral port");
+        let url = format!("http://{}/x", listener.local_addr().expect("local addr"));
+        let served = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = served.clone();
+        tokio::spawn(async move {
+            for answer in answers {
+                let (mut socket, _) = listener.accept().await.expect("accept");
+                count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = socket.read(&mut [0u8; 2048]).await;
+                if let Some(answer) = answer {
+                    let _ = socket.write_all(answer.as_bytes()).await;
+                }
+                let _ = socket.shutdown().await;
+            }
+        });
+        (url.leak(), served)
+    }
+
+    const BUSY: &str =
+        "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    const MISSING: &str =
+        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+    const CUT_OFF: &str = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\na";
+    const ABC: &str = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc";
+    const ABD: &str = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabd";
+
+    /// Transfers a file pinned to `abc`, trying three times at most.
+    async fn transfer_abc(
+        answers: Vec<Option<&'static str>>,
+    ) -> (Result<Vec<u8>, InstallError>, usize) {
+        let (url, served) = serve(answers).await;
+        let file = RemoteFile {
+            url,
+            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            bytes: 3,
+        };
+        let result = transfer(&reqwest::Client::new(), &file, &[Duration::ZERO; 2]).await;
+        (result, served.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    #[tokio::test]
+    async fn a_transfer_that_fails_in_passing_is_tried_again() {
+        for failure in [None, Some(BUSY), Some(CUT_OFF)] {
+            let (result, served) = transfer_abc(vec![failure, failure, Some(ABC)]).await;
+            assert_eq!(
+                result.expect("the third attempt works"),
+                b"abc",
+                "{failure:?}"
+            );
+            assert_eq!(served, 3, "{failure:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_transfer_that_keeps_failing_gives_the_last_error() {
+        let (result, served) = transfer_abc(vec![Some(BUSY); 4]).await;
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("503"), "{error}");
+        assert_eq!(served, 3);
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_will_not_change_is_not_asked_for_again() {
+        for answer in [MISSING, ABD] {
+            let (result, served) = transfer_abc(vec![Some(answer), Some(ABC)]).await;
+            assert!(result.is_err(), "{answer}");
+            assert_eq!(served, 1, "{answer}");
         }
     }
 
