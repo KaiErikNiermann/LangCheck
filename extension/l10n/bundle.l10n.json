@@ -122,5 +122,10 @@
   "Suggestion: {0}": "Suggestion: {0}",
   "and {0} more": "and {0} more",
   "No unknown words in the documents checked so far.": "No unknown words in the documents checked so far.",
-  "No word matches the filter.": "No word matches the filter."
+  "No word matches the filter.": "No word matches the filter.",
+  "Add to dictionary: {0}": "Add to dictionary: {0}",
+  "Adding to dictionary...": "Adding to dictionary...",
+  "Hidden by the filter: {0}": "Hidden by the filter: {0}",
+  "Not added: {0}": "Not added: {0}",
+  "Language server is not running.": "Language server is not running."
 }

@@ -26,6 +26,7 @@ import { Packs } from './core/packs';
 import { detectEngineInfo } from './core/engineInfo';
 import { hasDockerCompose } from './core/languagetool';
 import { DiagnosticActions } from './diagnostics/actions';
+import { addWords } from './diagnostics/dictionary';
 import { registerCodeActions } from './providers/codeActions';
 import { registerInlayHints } from './providers/inlayHints';
 import { registerLanguageHints } from './providers/languageHints';
@@ -58,7 +59,11 @@ export async function activate(context: vscode.ExtensionContext) {
     });
     // What every diagnostics change refreshes, in this order.
     store.onChange(() => inlayHintEmitter.fire());
-    const words = new WordsPanel({ context, store });
+    const words = new WordsPanel({
+        context, store,
+        addWords: added => addWords(
+            { core, store, suppression, checker }, added, vscode.window.visibleTextEditors.map(e => e.document).filter(d => isCheckable(d))),
+    });
     store.onChange(() => speedFix.update());
     store.onChange(() => words.update());
     const inspector = new InspectorPanel({

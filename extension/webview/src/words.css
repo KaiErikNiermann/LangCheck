@@ -27,6 +27,9 @@
     --button: var(--vscode-button-secondaryBackground);
     --button-hover: var(--vscode-button-secondaryHoverBackground);
     --button-ink: var(--vscode-button-secondaryForeground);
+    --button-main: var(--vscode-button-background);
+    --button-main-hover: var(--vscode-button-hoverBackground);
+    --button-main-ink: var(--vscode-button-foreground);
     --button-line: var(--vscode-contrastBorder, var(--vscode-button-border, transparent));
 
     --text: 0.8125rem;

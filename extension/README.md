@@ -73,6 +73,7 @@ For completion and validation in `.languagecheck.yaml`, install the [Red Hat YAM
 |---------|-------------|
 | `Language Check: Check Document` | Run checks on the current file |
 | `Language Check: Check Workspace` | Check all supported files in the workspace |
+| `Language Check: Review Unknown Words` | List every word no dictionary knows, and add the right ones to yours |
 | `Language Check: Open SpeedFix` | Open the keyboard-driven fix panel (`Alt+F`) |
 | `Language Check: Select Language` | Override the detected language for the current file |
 | `Language Check: Open Inspector` | Open the debug inspector panel |
@@ -93,7 +94,7 @@ cargo install lang-check
 
 # Check files
 language-check check README.md
-language-check fix docs/
+language-check fix README.md
 language-check list-rules
 ```
 

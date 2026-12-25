@@ -41,6 +41,7 @@ guide/vale-setup
 guide/proselint-setup
 guide/hunspell-setup
 guide/configuration
+guide/unknown-words
 guide/languages
 guide/localization
 guide/motivation

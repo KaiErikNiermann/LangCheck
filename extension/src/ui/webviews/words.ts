@@ -5,6 +5,7 @@
 import * as vscode from 'vscode';
 
 import { COMMANDS, executeCommand } from '../../commands/ids';
+import type { AddedWords } from '../../diagnostics/dictionary';
 import type { DiagnosticStore } from '../../diagnostics/store';
 import { unknownWords, type UnknownWord } from '../../diagnostics/unknownWords';
 import { createBesidePanel, webviewHtml } from './html';
@@ -13,6 +14,7 @@ import type { ExtensionToWordsMessage, WordRow, WordsLabels, WordsToExtensionMes
 export interface WordsDeps {
     readonly context: vscode.ExtensionContext;
     readonly store: DiagnosticStore;
+    readonly addWords: (words: readonly string[]) => Promise<AddedWords>;
 }
 
 /** How long a run of finished checks is gathered into one update of the list. */
@@ -38,6 +40,10 @@ function labels(): WordsLabels {
         moreFiles: vscode.l10n.t('and {0} more'),
         none: vscode.l10n.t('No unknown words in the documents checked so far.'),
         noMatch: vscode.l10n.t('No word matches the filter.'),
+        add: vscode.l10n.t('Add to dictionary: {0}'),
+        adding: vscode.l10n.t('Adding to dictionary...'),
+        hidden: vscode.l10n.t('Hidden by the filter: {0}'),
+        refused: vscode.l10n.t('Not added: {0}'),
     };
 }
 
@@ -130,6 +136,13 @@ export class WordsPanel {
                     this.post({ type: 'setChecking', payload: false });
                 }
                 break;
+            case 'addWords': {
+                const { added, refused } = await this.deps.addWords(message.payload);
+                // The list without them first: a word leaves it and its tick in one go.
+                this.sendWords();
+                this.post({ type: 'wordsAdded', payload: { added, refused } });
+                break;
+            }
             case 'goToUse':
                 await this.goToUse(message.payload.key, message.payload.use);
                 break;

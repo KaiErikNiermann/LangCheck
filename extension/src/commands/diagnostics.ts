@@ -4,7 +4,8 @@ import * as vscode from 'vscode';
 import { deactivateRule } from '../config/edits';
 import { readTextOrEmpty, resolveConfigForEdit, writeConfigText } from '../config/file';
 import type { WorkspaceConfigState } from '../config/state';
-import { ignoreRequest, isSpelling, ruleIdOf, type DiagId } from '../diagnostics/diagnostic';
+import { ignoreRequest, ruleIdOf, type DiagId } from '../diagnostics/diagnostic';
+import { addWords } from '../diagnostics/dictionary';
 import { uriKey, type UriKey } from '../shared/documents';
 import { spanned } from '../shared/ignoreSpan';
 import type { Checker } from '../checking/checker';
@@ -118,50 +119,20 @@ export function diagnosticsCommands(app: DiagnosticsCommandDeps) {
             log.debug('addToDictionary', { word });
             inspectorLog.push('info', 'addToDictionary', `Sending request for "${word}"`);
             try {
-                const response = await core.client.sendRequest({
-                    addDictionaryWord: { word }
-                });
-                const rpcMs = performance.now() - t0;
-                if (response.ok) {
-                    inspectorLog.push('info', 'addToDictionary', `Server confirmed "${word}"`, { durationMs: rpcMs });
-                    // Suppress this word in any in-flight check results until the re-check completes
-                    const wordLower = word.toLowerCase();
-                    suppression.words.add(wordLower);
-                    // Optimistic removal: remove all spelling diagnostics for this word immediately
-                    const editor = fixTarget.findEditor();
-                    let removedCount = 0;
-                    if (editor) {
-                        const uri = uriKey(editor.document.uri);
-                        const diagnostics = store.get(uri);
-                        if (diagnostics) {
-                            const remaining = diagnostics.filter(d => {
-                                const diagWord = editor.document.getText(d.range);
-                                if (isSpelling(d) && diagWord.toLowerCase() === wordLower) {
-                                    removedCount++;
-                                    return false;
-                                }
-                                return true;
-                            });
-                            store.write(uri, editor.document.uri, remaining);
-                            store.notify();
-                        }
-                        inspectorLog.push('debug', 'addToDictionary', `Removed ${removedCount} diagnostics, re-checking`);
-                        // Full re-check for consistency (dictionary is now server-side updated)
-                        await checker.check(editor.document);
-                        suppression.words.delete(wordLower);
-                    }
-                    const extra = removedCount > 1 ? vscode.l10n.t(' ({0} occurrences resolved)', removedCount) : '';
+                const editor = fixTarget.findEditor();
+                const { refused, resolved } = await addWords(app, [word], editor ? [editor.document] : []);
+                const refusal = refused[0];
+                const elapsed = { durationMs: performance.now() - t0 };
+                if (refusal === undefined) {
+                    const extra = resolved > 1 ? vscode.l10n.t(' ({0} occurrences resolved)', resolved) : '';
                     vscode.window.showInformationMessage(vscode.l10n.t('Added "{0}" to dictionary', word) + extra);
-                    inspectorLog.push('info', 'addToDictionary', `Done`, { durationMs: performance.now() - t0 });
-                } else if (response.error) {
-                    inspectorLog.push('error', 'addToDictionary', `Server error: ${response.error.message}`, { durationMs: rpcMs });
-                    vscode.window.showErrorMessage(vscode.l10n.t('Failed to add word: {0}', response.error.message ?? ''));
+                    inspectorLog.push('info', 'addToDictionary', `Done, ${resolved} finding(s) resolved`, elapsed);
+                } else if (refusal.reason) {
+                    // Without a reason the request was dropped, and whoever dropped it has said so.
+                    inspectorLog.push('error', 'addToDictionary', refusal.reason, elapsed);
+                    log.error('addToDictionary failed', { word, error: refusal.reason });
+                    vscode.window.showErrorMessage(vscode.l10n.t('Failed to add word: {0}', refusal.reason));
                 }
-            } catch (err) {
-                const errStr = String(err);
-                inspectorLog.push('error', 'addToDictionary', errStr, { durationMs: performance.now() - t0 });
-                log.error('addToDictionary failed', { word, error: errStr });
-                vscode.window.showErrorMessage(vscode.l10n.t('Failed to add word: {0}', errStr));
             } finally {
                 speedFix.sendLoading(false);
             }

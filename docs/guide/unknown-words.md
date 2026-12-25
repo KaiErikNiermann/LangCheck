@@ -1,0 +1,54 @@
+# Set Up a Dictionary for a Project
+
+A project with its own vocabulary starts out with many words no dictionary knows. Instead of adding them one squiggle at a time, list them all, look for the real mistakes, and add the rest in one go.
+
+Both ways below write to `.languagecheck/dictionary.txt`, unless [`dictionaries.add_to`](../reference/config-schema.md#dictionaries) says otherwise.
+
+## In VS Code
+
+1. Run **Language Check: Review Unknown Words** from the command palette. The panel lists the words of every document checked so far.
+2. Press **Check whole workspace** to take in all files the [configuration](configuration.md) selects.
+3. Tick the words that are right. Nothing is ticked at first.
+4. Press **Add to dictionary**. It adds every ticked word, those the filter hides included.
+
+The list has two groups. *Possible typos* are words used once or twice that are close to a known word; everything else is under *Probably real words*. The split is a guess, so read both.
+
+Click a word to see where it is used. Another click goes to its next use.
+
+### Ticking many words
+
+| Action                       | What it does                                                    |
+|------------------------------|-----------------------------------------------------------------|
+| Click a box, Shift+click another | Ticks everything between them, across both groups           |
+| Shift+click again            | Moves the end of that range                                     |
+| Click further down, then Shift+click | Adds a second range to the first                        |
+| Shift+Up, Shift+Down         | Extends the range from the keyboard                             |
+| Ctrl+A (Cmd+A on macOS)      | Ticks all the words shown, or clears them when all are ticked  |
+| Click a group's own box      | Ticks or clears the group                                       |
+
+A range that starts by clearing a box clears the others too.
+
+### Filtering
+
+| Filter                      | Shows                                               |
+|-----------------------------|-----------------------------------------------------|
+| `autonomie`                 | Words that contain this                             |
+| `count:>=3`                 | Words used at least three times                     |
+| `file:drafts`               | Words in files with `drafts` in their path          |
+| `lang:de-DE`                | Words in text checked as German                     |
+| `is:typo`                   | The possible typos                                  |
+| `count:>=3 -file:drafts`    | Both conditions at once; `-` turns one around       |
+
+Ticks stay when the filter changes, so you can filter, tick with Ctrl+A, and go on to the next filter.
+
+## On the command line
+
+List the words, delete the real mistakes from the list, and add the rest:
+
+```bash
+language-check dictionary unknown . --bare > words.txt
+# edit words.txt
+language-check dictionary add - < words.txt
+```
+
+Without `--bare` the list also has counts, files and suggestions. See [`dictionary unknown`](../reference/cli.md#dictionary-unknown) and [`dictionary add`](../reference/cli.md#dictionary-add).

@@ -37,6 +37,10 @@ export interface WordsLabels {
     moreFiles: string;
     none: string;
     noMatch: string;
+    add: string;
+    adding: string;
+    hidden: string;
+    refused: string;
 }
 
 export interface WordsState {
@@ -48,10 +52,13 @@ export interface WordsState {
 export type ExtensionToWordsMessage =
     | { type: 'setLabels'; payload: WordsLabels }
     | { type: 'setWords'; payload: WordsState }
-    | { type: 'setChecking'; payload: boolean };
+    | { type: 'setChecking'; payload: boolean }
+    /** What came of `addWords`: the words now in the dictionary, and those that are not and why. */
+    | { type: 'wordsAdded'; payload: { added: readonly string[]; refused: readonly { word: string; reason: string }[] } };
 
 export type WordsToExtensionMessage =
     | { type: 'ready' }
     | { type: 'checkWorkspace' }
+    | { type: 'addWords'; payload: string[] }
     /** Go to one use of a word, the first being 0. */
     | { type: 'goToUse'; payload: { key: string; use: number } };

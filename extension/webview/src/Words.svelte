@@ -26,6 +26,8 @@
   let words: WordRow[] = $state.raw([]);
   let checking = $state(false);
   let query = $state('');
+  let adding = $state(false);
+  let refused: { word: string; reason: string }[] = $state.raw([]);
   /** Kept when a word leaves the list: a re-check takes it out and puts it back. */
   const ticks = new Ticks();
   /** The use of each word a click goes to next. */
@@ -35,6 +37,26 @@
   const shown = $derived(parse(query, schema).filter(words));
   const real = $derived(shown.filter((w) => !w.typo));
   const typos = $derived(shown.filter((w) => w.typo));
+
+  const ticked = $derived(words.filter((w) => ticks.has(w.key)));
+  const hidden = $derived(ticked.length - shown.filter((w) => ticks.has(w.key)).length);
+
+  function add() {
+    if (adding || ticked.length === 0) return;
+    adding = true;
+    refused = [];
+    vscode.postMessage({ type: 'addWords', payload: ticked.map((w) => w.word) });
+  }
+
+  /** Each word with the reason it was refused for, the words with the same one together. */
+  function refusals(): string {
+    return [...new Set(refused.map((r) => r.reason))]
+      .map((reason) => {
+        const refusedFor = refused.filter((r) => r.reason === reason).map((r) => r.word);
+        return refusedFor.join(', ') + (reason && ` (${reason})`);
+      })
+      .join('; ');
+  }
 
   /** The keys in the order they are listed, across both groups. */
   const listed = $derived([...real, ...typos].map((w) => w.key));
@@ -58,7 +80,12 @@
   function receive({ data }: MessageEvent<ExtensionToWordsMessage>) {
     if (data.type === 'setLabels') labels = data.payload;
     else if (data.type === 'setWords') words = data.payload.words;
-    else checking = data.payload;
+    else if (data.type === 'setChecking') checking = data.payload;
+    else {
+      adding = false;
+      refused = [...data.payload.refused];
+      ticks.setAll(data.payload.added.map((word) => word.toLowerCase()), false);
+    }
   }
 
   $effect(() => vscode.postMessage({ type: 'ready' }));
@@ -92,6 +119,16 @@
         <WordGroup title={labels.typos} hint={labels.typosHint} rows={typos} {labels} {ticks} {listed} {nextUse} {goTo} />
       </div>
     {/if}
+
+    <footer>
+      {#if refused.length > 0}<p class="refused" role="alert">{fill(labels.refused, refusals())}</p>{/if}
+      <div class="actions">
+        <button class="add" aria-busy={adding} aria-disabled={adding || ticked.length === 0} onclick={add}>
+          <span>{adding ? labels.adding : fill(labels.add, ticked.length)}</span>
+        </button>
+        {#if hidden > 0}<span class="shown">{fill(labels.hidden, hidden)}</span>{/if}
+      </div>
+    </footer>
   </main>
 {/if}
 
@@ -150,7 +187,40 @@
     color: var(--ink-secondary);
     background: transparent;
     border-color: var(--line);
+    cursor: default;
+  }
+
+  button[aria-busy='true'] {
     cursor: progress;
+  }
+
+  .add:not([aria-disabled='true']) {
+    background: var(--button-main);
+    color: var(--button-main-ink);
+  }
+
+  .add:not([aria-disabled='true']):hover {
+    background: var(--button-main-hover);
+  }
+
+  .add span {
+    font-variant-numeric: tabular-nums;
+  }
+
+  footer {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3) var(--space-3);
+    border-block-start: var(--hairline) solid var(--line);
+  }
+
+  .refused {
+    margin: 0;
+    max-block-size: calc(4 * var(--leading));
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+    color: var(--vscode-errorForeground);
   }
 
   button span {
@@ -165,6 +235,7 @@
   }
 
   .empty {
+    flex: 1;
     margin: 0;
     padding: var(--space-4) var(--space-3);
     color: var(--ink-secondary);

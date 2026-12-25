@@ -257,6 +257,7 @@ The checking pipeline has four stages:
 | `language-check.checkDocument`           | Language Check: Check Current Document |                |
 | `language-check.openSpeedFix`            | Language Check: Open SpeedFix          | `Alt+F`        |
 | `language-check.checkWorkspace`          | Language Check: Check Workspace        |                |
+| `language-check.reviewUnknownWords`      | Language Check: Review Unknown Words   |                |
 | `language-check.selectLanguage`          | Language Check: Select Language        |                |
 | `language-check.openInspector`           | Language Check: Open Inspector         |                |
 | `language-check.switchCore`              | Language Check: Switch Core Binary     |                |
