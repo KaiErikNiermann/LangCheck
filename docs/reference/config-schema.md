@@ -352,8 +352,9 @@ accepts that compound and nothing else: `quasi-blorv` does not accept `blorv`.
 
 *Add to dictionary* in the editor writes to `.languagecheck/dictionary.txt` in the
 workspace. That file is yours; the bundled wordlists are never written back to it.
-Each added word goes on a new line at the end, and your comments (lines starting
-with `#`) and the order of the lines stay as they are.
+Each added word goes on a new line at the end, written as it was typed, and your
+comments (lines starting with `#`) and the order of the lines stay as they are.
+Matching ignores case.
 
 In this file and in every wordlist, each word goes on its own line. A line with
 several words never matches, and is warned about on the command line and in the
@@ -395,6 +396,16 @@ These need the Hunspell dictionary of the language, which says how the model wor
 
 - A compound is accepted where the model word forms one: with the new word first, in the middle or last.
 - The dictionary has some forms as entries of their own, and each needs its own line: the participle of a verb (`gelebt`, `abgelegt`), the changed stems of a strong one (`fährt`, `fuhr`), and the linked first part of a compound (`Frauen-`, `Kinder-`).
+
+### Suggestions from your words
+
+A misspelling of one of your words is offered that word first, in the case you typed it, ahead of the engine's own suggestions: with `Kubernetix` in the dictionary, `Kuberentix` suggests `Kubernetix` before `Kubernetes`.
+
+- The words come from `dictionary.txt`, the wordlists in `paths` and `add_to`, and the site's dictionary, as `site` allows. The bundled wordlists are not searched: they are large, and the engine has words of its own.
+- "Close" counts a swap of two neighbouring letters as one edit. Words of up to three letters get no suggestion, words of four to seven letters allow one edit, and longer words two; the shorter of the two words sets the limit.
+- At most three of your words are offered, closest first. Words longer than 64 letters are left out.
+- Only the word itself is offered, not the forms accepted with it (see [Morphology](#morphology)). A possessive keeps its ending.
+- A `dictionary.txt` that is a symbolic link is read in lower case, so its words are suggested that way.
 
 ## Morphology
 

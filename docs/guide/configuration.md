@@ -186,6 +186,8 @@ Set `bundled: false` to switch all five off at once. See
 [Configuration Schema](../reference/config-schema.md#dictionaries) for the full
 field reference and how hyphenated words are matched.
 
+A typo of one of your own words gets that word as its first suggestion, in the case you typed it. See [Suggestions from your words](../reference/config-schema.md#suggestions-from-your-words).
+
 ## Morphology
 
 One dictionary entry covers the words built on it, so you do not have to add
