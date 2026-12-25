@@ -1013,6 +1013,30 @@ fn the_config_chooses_which_dictionaries_count() {
     child.kill().ok();
 }
 
+#[test]
+fn the_config_probe_reports_typst_names_that_match_no_call() {
+    let mut child = server();
+    let request = lang_check::checker::ProbeConfigRequest {
+        text: "typst:\n  inline_functions: [\"#gls\"]\n  asides: [todo]\n".to_string(),
+        ..Default::default()
+    };
+    let answer = ask(&mut child, 1, request::Payload::ProbeConfig(request));
+    let Some(response::Payload::ProbeConfig(probe)) = answer.payload else {
+        panic!("{:?}", answer.payload);
+    };
+    let issues: Vec<(&str, &str)> = probe
+        .issues
+        .iter()
+        .map(|i| (i.key.as_str(), i.message.as_str()))
+        .collect();
+    assert_eq!(issues.len(), 2, "{issues:?}");
+    assert_eq!(issues[0].0, "typst.asides");
+    assert_eq!(issues[1].0, "typst.inline_functions");
+    assert!(issues[1].1.contains("Write \"gls\"."), "{issues:?}");
+    child.kill().ok();
+    child.wait().ok();
+}
+
 /// The config page sees what arrived.
 #[test]
 fn the_config_probe_reports_the_sites_dictionary() {
