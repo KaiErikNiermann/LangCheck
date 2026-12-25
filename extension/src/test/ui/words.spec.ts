@@ -200,9 +200,9 @@ test('suggestions closed with Escape stay closed when the words change', async (
     await expect(panel.getByRole('option')).toHaveCount(0);
 
     // As a check that ends just then would send them.
-    await panel.locator('body').evaluate(() => {
+    await panel.locator('body').evaluate(body => {
         const word = { key: 'zibble', word: 'zibble', count: 1, files: ['a.md'], languages: ['en'], suggestion: '', typo: false };
-        globalThis.postMessage({ type: 'setWords', payload: { words: [word] } }, '*');
+        body.ownerDocument.defaultView!.postMessage({ type: 'setWords', payload: { words: [word] } }, '*');
     });
     await expect(panel.locator('.word')).toHaveText(['zibble']);
     await expect(panel.getByRole('option')).toHaveCount(0);
