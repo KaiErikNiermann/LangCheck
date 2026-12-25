@@ -33,6 +33,8 @@ export interface ExtendedDiagnostic extends vscode.Diagnostic {
     unifiedId?: string;
     /** The text at the finding's range when it was checked: see {@link isStillThere}. */
     found?: string;
+    /** Whether a word went on before and after that text then, as it does around a part of an identifier. */
+    insideWord?: readonly [boolean, boolean];
     /**
      * The text a spelling finding is about, and the language it was checked in.
      *
@@ -70,15 +72,28 @@ export function isSpelling(diagnostic: { readonly code?: unknown; readonly unifi
     return /spell|morfologik/i.test(ruleIdOf(diagnostic, ''));
 }
 
+/** Whether two neighbouring characters are of one word. */
+export function joinsWord(before: string | undefined, after: string | undefined): boolean {
+    return /^[\p{L}\p{N}]{2}$/u.test(`${before ?? ''}${after ?? ''}`);
+}
+
 /**
  * Whether the text a finding is about is still at its range.
  *
  * A finding keeps the range it was checked at until the next check, which
  * under the onSave trigger is the next save. An edit in front of it puts
- * other text there, and a fix offered then would replace that text.
+ * other text there, and a fix offered then would replace that text. An edit
+ * that joins it to more of a word leaves the text and not the finding: "ee",
+ * once fixed to "eek", is still at its range.
  */
-export function isStillThere(document: vscode.TextDocument, { found, range }: ExtendedDiagnostic): boolean {
-    return found === undefined || document.getText(range) === found;
+export function isStillThere(document: vscode.TextDocument, { found, insideWord, range }: ExtendedDiagnostic): boolean {
+    if (found === undefined) return true;
+    if (document.getText(range) !== found) return false;
+    if (found === '' || insideWord === undefined) return true;
+    const { start, end } = range;
+    const before = document.lineAt(start.line).text[start.character - 1];
+    const after = document.lineAt(end.line).text[end.character];
+    return (insideWord[0] || !joinsWord(before, found[0])) && (insideWord[1] || !joinsWord(found.at(-1), after));
 }
 
 export function getDiagnosticWord(document: vscode.TextDocument, diagnostic: vscode.Diagnostic): string {

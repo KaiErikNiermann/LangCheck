@@ -133,6 +133,7 @@ describe('keepFoundText', () => {
         ], text, toChar);
         keepFoundText(found, ranges, text, toChar);
         expect(found.map(d => d.found)).toEqual(['Wört', 'teh']);
+        expect(found.map(d => d.insideWord)).toEqual([[false, false], [false, false]]);
         expect(found.map(d => [d.word, d.checkedAs])).toEqual([['Wört', 'de-DE'], [undefined, undefined]]);
     });
 });

@@ -8,7 +8,7 @@
 import * as vscode from 'vscode';
 
 import { languagecheck } from '../proto/checker';
-import { isSpelling, type ExtendedDiagnostic } from '../diagnostics/diagnostic';
+import { isSpelling, joinsWord, type ExtendedDiagnostic } from '../diagnostics/diagnostic';
 import type { InspectorExclusion, InspectorNameSpan, InspectorProseRange } from '../ui/webviews/protocol';
 import { coreByte, type ByteOffset, type CharOffset } from './offsets';
 
@@ -100,7 +100,9 @@ export function keepFoundText(
     for (const d of diagnostics) {
         const { coreStartByte: start, coreEndByte: end } = d;
         if (start === undefined || end === undefined) continue;
-        d.found = textContent.substring(byteToChar(start), byteToChar(end));
+        const [from, to] = [byteToChar(start), byteToChar(end)];
+        d.found = textContent.substring(from, to);
+        d.insideWord = [joinsWord(textContent[from - 1], textContent[from]), joinsWord(textContent[to - 1], textContent[to])];
         if (!isSpelling(d)) continue;
         d.word = d.found;
         const language = ranges.find(r => r.startByte <= start && start < r.endByte)?.language;

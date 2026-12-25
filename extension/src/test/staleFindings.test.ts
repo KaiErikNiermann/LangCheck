@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type * as vscode from 'vscode';
 
 import { DiagnosticActions, type DiagnosticActionDeps } from '../diagnostics/actions';
-import type { ExtendedDiagnostic } from '../diagnostics/diagnostic';
+import { isStillThere, type ExtendedDiagnostic } from '../diagnostics/diagnostic';
 import { FixTarget } from '../diagnostics/fixTarget';
 import { DiagnosticStore } from '../diagnostics/store';
 import { uriKey } from '../shared/documents';
@@ -53,6 +53,24 @@ describe('SpeedFix over a document edited since its check', () => {
         store.publishCheck(Uri.file('/w/a.md') as unknown as vscode.Uri, [finding(4, 0, 'recieve')], 1);
         expect(() => store.notify()).not.toThrow();
         expect(shown().map(d => [d.text, d.context, d.lineNumber])).toEqual([['recieve', 'recieve', 5]]);
+    });
+});
+
+describe('a finding whose text an edit has joined to more of a word', () => {
+    const there = (line: string, start: number, insideWord: readonly [boolean, boolean]) =>
+        isStillThere(textDocument(line), { ...finding(0, start, 'ee'), insideWord } as ExtendedDiagnostic);
+
+    it('is gone, so that no fix is offered for the part', () => {
+        expect(there('The ee sat.', 4, [false, false])).toBe(true);
+        // "ee" fixed to "eek", and a letter typed in front of it.
+        expect(there('The eek sat.', 4, [false, false])).toBe(false);
+        expect(there('The bee sat.', 5, [false, false])).toBe(false);
+        expect(there('ee', 0, [false, false])).toBe(true);
+        expect(there('The ee, sat.', 4, [false, false])).toBe(true);
+    });
+
+    it('is still there when it was a part to begin with', () => {
+        expect(there('The meetEek sat.', 5, [true, true])).toBe(true);
     });
 });
 

@@ -247,6 +247,11 @@ suite('characterization: diagnostic actions', () => {
             // Behind the finding: it is still where it was found.
             await editor.edit(edit => edit.insert(document.positionAt(document.getText().length), 'More.\n'));
             assert.deepStrictEqual(await labels(), offeredBefore);
+            // The letters are still at that place, as a part of a longer word.
+            await editor.edit(edit => edit.insert(range.end, 'r'));
+            assert.strictEqual(document.getText(range), 'recieve');
+            assert.deepStrictEqual(await labels(), []);
+            assert.deepStrictEqual(await inlayHints(document), []);
             await editor.edit(edit => edit.insert(range.start, 'x'));
             assert.notStrictEqual(document.getText(range), 'recieve');
             assert.deepStrictEqual(await labels(), []);
