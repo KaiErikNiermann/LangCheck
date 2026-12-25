@@ -20,6 +20,7 @@ import { parseDictionaryPaths, wordsAdded } from './parsing';
 import { classifyConfigChange } from './rules';
 import { getSetting, settingId } from './settings';
 import type { WorkspaceConfigState } from './state';
+import { readChangedWordlist } from './wordlist';
 
 export interface WatcherDeps {
     readonly log: Logger;
@@ -296,8 +297,10 @@ export class ConfigWatchers {
             const key = uriKey(uri);
             this.wordlistContents.set(key, await readTextOrEmpty(uri));
             const reload = async () => {
-                const before = this.wordlistContents.get(key) ?? '';
-                const after = await readTextOrEmpty(uri);
+                const held = () => this.wordlistContents.get(key) ?? '';
+                const after = await readChangedWordlist(() => readTextOrEmpty(uri), held);
+                // Only now: another event may have been answered meanwhile.
+                const before = held();
                 this.wordlistContents.set(key, after);
                 const added = wordsAdded(before, after);
                 if (added === null) {
