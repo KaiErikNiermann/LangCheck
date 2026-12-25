@@ -273,3 +273,51 @@ fn gazetteer_loads() {
         "embedded names.fst failed to parse — regenerate via examples/build-name-fst.rs"
     );
 }
+
+/// Whether `token`, at its first occurrence in `text`, is taken for an initial.
+fn initial(token: &str, text: &str) -> bool {
+    let start = text.find(token).expect("token must occur in text");
+    is_initial(text, start, start + token.len())
+}
+
+#[test]
+fn an_initial_beside_a_surname_is_one() {
+    for (token, text) in [
+        ("T.", "See T. Smith."),
+        ("T", "See T. Smith."),
+        ("J.", "As J. R. R. Tolkien wrote."),
+        ("E.W.", "By E.W. Dijkstra."),
+        ("B.", "By B.-J. Chen."),
+        ("J.", "By B.-J. Chen."),
+        ("T.", r"In \textit{T.~Smith}."),
+        ("J.", r"By J.\,R. Tolkien."),
+        ("L.", "By L. van der Waals."),
+        ("J.", "By J. d'Alembert."),
+        ("É.", "By É. Cartan."),
+        ("T.", "Smith, T. A. (2001)."),
+        ("A.", "Smith, T. A. (2001)."),
+        ("T.", "Smith, T., and Jones, B."),
+        ("T.", "Smith, T."),
+        ("W.", r"\index{TIPPETT, W. H.} is"),
+        ("H.", r"\index{TIPPETT, W. H.} is"),
+        ("B.", r"\index{PASCAL, B.|(}"),
+        ("G.", r"\footnote{G.~P\'olya,"),
+    ] {
+        assert!(initial(token, text), "{token} in {text}");
+    }
+}
+
+#[test]
+fn a_letter_that_is_no_initial_is_not_one() {
+    for (token, text) in [
+        ("T.", "Let T. be a set."),
+        ("q.", "The q. Smith."),
+        ("T.", "However, T. is a set."),
+        ("T", "The T Smith."),
+        ("Th.", "See Th. Smith."),
+        ("T.", "Take T.\n\nSmith came."),
+        ("T.", "Take T."),
+    ] {
+        assert!(!initial(token, text), "{token} in {text}");
+    }
+}

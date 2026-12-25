@@ -184,3 +184,17 @@ fn a_reader_that_goes_early_ends_the_run_quietly() {
     assert_eq!(String::from_utf8_lossy(&output.stderr), "");
     assert_eq!(output.status.code(), Some(141));
 }
+
+#[test]
+fn an_initial_is_no_misspelling() {
+    let workspace = temp_workspace("lang_check_initials");
+    write(workspace.path(), ".languagecheck.yaml", CONFIG);
+    write(
+        workspace.path(),
+        "doc.md",
+        "This is by T. Smith and J. R. R. Tolkien.\n",
+    );
+    let output = run(workspace.path(), &["check", "doc.md", "--format", "json"]);
+    let found = String::from_utf8(output.stdout).unwrap();
+    assert!(!found.contains("spelling.typo"), "{found}");
+}

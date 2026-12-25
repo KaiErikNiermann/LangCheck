@@ -262,6 +262,62 @@ impl NameFilter {
     }
 }
 
+/// What may stand between two initials, or an initial and the surname: a space, a tie, a
+/// thin space or a hyphen, as in `J.~R.\,R. Tolkien` and `B.-J. Chen`.
+const BETWEEN: &str = r"(?:[\s~\u{2010}\u{2011}-]|\\[ ,])*";
+
+/// More initials, then a surname, with the particles some have. Its second letter may be a
+/// LaTeX accent (`P\'olya`).
+static SURNAME_AFTER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"^(?:{BETWEEN}\p{{Lu}}\.)*{BETWEEN}(?:(?:van|von|zu|der|den|de|del|della|di|da|dos|du|la|le|ten|ter|vos|al|el|bin|ibn)\b{BETWEEN})*(?:[dlO]['\u{{2019}}])?\p{{Lu}}[\p{{L}}'\u{{2019}}\\]"
+    ))
+    .expect("valid regex")
+});
+
+/// A surname and a comma before the initials, as bibliographies have it: `Smith, T. A.`
+static SURNAME_BEFORE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"\p{{Lu}}[\p{{L}}'\u{{2019}}-]+,{BETWEEN}(?:\p{{Lu}}\.{BETWEEN})*$"
+    ))
+    .expect("valid regex")
+});
+
+/// What follows the initials then: the end, punctuation, markup, a year, or the next author.
+/// Without it, `However, T. is` would count.
+static LISTED_AFTER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"^(?:{BETWEEN}\p{{Lu}}\.)*\s*(?:$|[,;:&()\[\]{{}}|\\\d]|(?:and|et|und|y|e)\b)"
+    ))
+    .expect("valid regex")
+});
+
+/// Whether the token at `start..end` is a person's initial: `T.` in `T. Smith`, `J. R. R.
+/// Tolkien` or `Smith, T.`, or several written together (`E.W. Dijkstra`).
+///
+/// Unlike [`NameFilter`] this needs no opting in. A capital letter and a full stop beside a
+/// surname has no spelling to get wrong, so no typo hides behind it.
+#[must_use]
+pub fn is_initial(text: &str, start: usize, end: usize) -> bool {
+    let token = safe_slice(text, start, end);
+    let mut after = following_window(text, end);
+    // Some engines report the letter without its full stop.
+    if !token.ends_with('.') {
+        let Some(rest) = after.strip_prefix('.') else {
+            return false;
+        };
+        after = rest;
+    }
+    let mut letters = token.trim_end_matches('.').split('.');
+    if !letters.all(|part| part.chars().count() == 1 && part.chars().all(char::is_uppercase)) {
+        return false;
+    }
+    // Nothing in the next paragraph belongs to this name.
+    let after = after.split("\n\n").next().unwrap_or_default();
+    SURNAME_AFTER.is_match(after)
+        || (SURNAME_BEFORE.is_match(preceding_window(text, start)) && LISTED_AFTER.is_match(after))
+}
+
 /// Case-insensitive gazetteer lookup, trying morphological bases in turn.
 fn gazetteer_contains(token: &str) -> bool {
     let Some(set) = GAZETTEER.as_ref() else {

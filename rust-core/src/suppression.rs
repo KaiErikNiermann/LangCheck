@@ -20,7 +20,7 @@ use crate::hashing::{DiagnosticFingerprint, IgnoreStore};
 use crate::identifiers::Identifier;
 use crate::ignore_rules::{IgnoreParser, ResolvedDirectives};
 use crate::morphology::AffixAnalyzer;
-use crate::names::{NameFilter, NameQuery, NameVerdict};
+use crate::names::{NameFilter, NameQuery, NameVerdict, is_initial};
 use crate::prose::is_spelling_category;
 use crate::text_util::{min_suggestion_distance, safe_slice};
 
@@ -176,6 +176,14 @@ fn classify(diagnostic: &Diagnostic, text: &str, ctx: &SuppressionContext<'_>) -
         diagnostic.start_byte as usize,
         diagnostic.end_byte as usize,
     );
+
+    if is_initial(
+        text,
+        diagnostic.start_byte as usize,
+        diagnostic.end_byte as usize,
+    ) {
+        return Outcome::Drop;
+    }
 
     if let Some(dictionary) = ctx.dictionary
         && (dictionary.contains(word)
