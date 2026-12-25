@@ -208,6 +208,8 @@ pub(super) struct Calls<'t> {
     extras: TypstExtras<'t>,
     /// In document order.
     seen: Vec<Seen>,
+    /// The offset of every line break.
+    breaks: Vec<usize>,
 }
 
 impl<'t> Calls<'t> {
@@ -216,6 +218,7 @@ impl<'t> Calls<'t> {
             text,
             extras,
             seen: Vec::new(),
+            breaks: text.match_indices('\n').map(|(at, _)| at).collect(),
         };
         calls.see(root, 0, false);
         calls
@@ -281,10 +284,10 @@ impl<'t> Calls<'t> {
 
     /// Whether the lines `call` starts and ends on have text of `scopes` outside it.
     fn is_on_a_line_of_text(&self, call: Range<usize>, scopes: &[usize]) -> bool {
-        let start = self.text[..call.start].rfind('\n').map_or(0, |at| at + 1);
-        let end = self.text[call.end..]
-            .find('\n')
-            .map_or(self.text.len(), |at| call.end + at);
+        let before = self.breaks.partition_point(|&at| at < call.start);
+        let start = before.checked_sub(1).map_or(0, |i| self.breaks[i] + 1);
+        let after = self.breaks.partition_point(|&at| at < call.end);
+        let end = self.breaks.get(after).copied().unwrap_or(self.text.len());
         self.seen_in(start..call.start)
             .chain(self.seen_in(call.end..end))
             .any(|s| scopes.contains(&s.scope))
@@ -293,13 +296,14 @@ impl<'t> Calls<'t> {
     /// Whether `content` reads as a sentence by itself: it does not start in lower
     /// case, and ends as a sentence does.
     fn is_a_sentence(&self, content: Range<usize>) -> bool {
-        let mut read = self
-            .seen_in(content.clone())
-            .map(|s| self.text[s.at.clone()].trim());
-        let Some(first) = read.next() else {
+        let through = self.seen.partition_point(|s| s.at.start < content.end);
+        let Some(last) = self.seen[..through]
+            .last()
+            .filter(|s| s.at.start >= content.start)
+        else {
             return false;
         };
-        let last = read.last().unwrap_or(first);
+        let last = self.text[last.at.clone()].trim();
         let initial = self
             .seen_in(content.clone())
             .find_map(|s| self.text[s.at.clone()].chars().find(|c| c.is_alphabetic()));
