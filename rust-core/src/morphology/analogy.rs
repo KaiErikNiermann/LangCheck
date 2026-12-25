@@ -17,6 +17,7 @@ const ADJECTIVE: [&str; 2] = ["er", "est"];
 
 /// The forms of `word` when it inflects like `model`, or `None` for a model that is no
 /// known word. `word` keeps its capitals.
+#[must_use]
 pub fn forms_like(word: &str, model: &str) -> Option<Vec<String>> {
     if !known(model) {
         return None;
@@ -70,8 +71,9 @@ fn plurals_like(word: &str, model: &str) -> Vec<String> {
 fn with_s(word: &str) -> String {
     let lower = word.to_lowercase();
     if let Some(beginning) = ends_in_consonant_y(word) {
-        format!("{beginning}ies")
-    } else if ["s", "x", "z", "ch", "sh"]
+        return format!("{beginning}ies");
+    }
+    if ["s", "x", "z", "ch", "sh"]
         .iter()
         .any(|end| lower.ends_with(end))
     {
@@ -101,8 +103,8 @@ fn with_ending(word: &str, end: &str, doubled: bool) -> Option<String> {
     let mut before = word.chars().rev().flat_map(char::to_lowercase);
     let (last, second) = (before.next()?, before.next()?);
     if doubled {
-        let doubles = !is_vowel(last) && !matches!(last, 'w' | 'x' | 'y') && is_vowel(second);
-        return doubles.then(|| format!("{word}{last}{end}"));
+        let can_double = !is_vowel(last) && !matches!(last, 'w'..='y') && is_vowel(second);
+        return can_double.then(|| format!("{word}{last}{end}"));
     }
     if last == 'e' {
         let keeps_e = end == "ing" && matches!(second, 'e' | 'o' | 'y');

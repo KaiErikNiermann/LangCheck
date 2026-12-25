@@ -114,6 +114,7 @@ impl LanguageWords {
     ///
     /// `packs` has the Hunspell dictionaries, whether or not they check anything: here
     /// they only say how a model word inflects.
+    #[must_use]
     pub fn load(root: &Path, packs: &PackRegistry) -> (Self, Vec<String>) {
         let mut words = Self::default();
         let mut problems = Vec::new();

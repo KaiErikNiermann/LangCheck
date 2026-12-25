@@ -505,8 +505,7 @@ impl Dictionary {
             return false;
         }
         let lower = &word.to_lowercase();
-        (self.use_own && self.language_words.accepts(word))
-            || (self.use_own && self.user_words.contains(lower))
+        (self.use_own && (self.language_words.accepts(word) || self.user_words.contains(lower)))
             || self.bundled_words.contains(lower)
             || self.listed_words.contains(lower)
             || self.derived_words.contains(lower)
