@@ -31,6 +31,8 @@ export interface ExtendedDiagnostic extends vscode.Diagnostic {
      * the same filter the core would.
      */
     unifiedId?: string;
+    /** The text at the finding's range when it was checked: see {@link isStillThere}. */
+    found?: string;
     /**
      * The text a spelling finding is about, and the language it was checked in.
      *
@@ -66,6 +68,17 @@ export function ruleIdOf<F extends string | undefined>(diagnostic: { readonly co
 export function isSpelling(diagnostic: { readonly code?: unknown; readonly unifiedId?: string }): boolean {
     if (diagnostic.unifiedId) return diagnostic.unifiedId.startsWith('spelling.');
     return /spell|morfologik/i.test(ruleIdOf(diagnostic, ''));
+}
+
+/**
+ * Whether the text a finding is about is still at its range.
+ *
+ * A finding keeps the range it was checked at until the next check, which
+ * under the onSave trigger is the next save. An edit in front of it puts
+ * other text there, and a fix offered then would replace that text.
+ */
+export function isStillThere(document: vscode.TextDocument, { found, range }: ExtendedDiagnostic): boolean {
+    return found === undefined || document.getText(range) === found;
 }
 
 export function getDiagnosticWord(document: vscode.TextDocument, diagnostic: vscode.Diagnostic): string {

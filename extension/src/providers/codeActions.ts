@@ -12,6 +12,7 @@ import {
     insertedText,
     isSpelling,
     isSpellingOf,
+    isStillThere,
     ruleIdOf,
 } from '../diagnostics/diagnostic';
 import type { DiagnosticStore } from '../diagnostics/store';
@@ -49,7 +50,7 @@ export function registerCodeActions(subscriptions: vscode.Disposable[], deps: Co
                     const extDiag = diagnostics.find(
                         ed => ed.range.isEqual(diag.range) && ed.message === diag.message
                     );
-                    if (!extDiag) continue;
+                    if (!extDiag || !isStillThere(document, extDiag)) continue;
                     const diagIndex = diagnostics.indexOf(extDiag);
 
                     // Two groups, emitted in this order. The always-present
@@ -185,7 +186,7 @@ export function registerCodeActions(subscriptions: vscode.Disposable[], deps: Co
                         start: document.offsetAt(range.start),
                         end: document.offsetAt(range.end),
                     },
-                    diagnostics.map(d => ({
+                    diagnostics.filter(d => isStillThere(document, d)).map(d => ({
                         start: document.offsetAt(d.range.start),
                         end: document.offsetAt(d.range.end),
                         code: ruleIdOf(d, undefined),

@@ -15,7 +15,7 @@ import type { languagecheck } from '../proto/checker';
 import { foreignKey, foreignToWire, type ForeignFinding } from './foreign';
 import { byteToCharConverter } from './offsets';
 import { checkedLanguageId } from './languages';
-import { nameMisspelledWords, positionsIn, toDiagnostic, toInspectorRanges, toNameSpans } from './response';
+import { keepFoundText, positionsIn, toDiagnostic, toInspectorRanges, toNameSpans } from './response';
 import type { CheckResults } from './results';
 import { CheckSlots } from './scheduler';
 import { WindowedFindings, windowsFor, type ByteWindow } from './windows';
@@ -295,7 +295,7 @@ export class Checker {
                     d => toDiagnostic(d, positions, byteToChar));
                 const inspectorRanges = toInspectorRanges(
                     response.checkProse.extraction?.proseRanges ?? [], textContent, byteToChar);
-                nameMisspelledWords(extendedDiagnostics, inspectorRanges, textContent, byteToChar);
+                keepFoundText(extendedDiagnostics, inspectorRanges, textContent, byteToChar);
                 timings.push({ name: 'Map diagnostics', durationMs: performance.now() - t2 });
 
                 // Filter out diagnostics for suppressed words / deactivated rules

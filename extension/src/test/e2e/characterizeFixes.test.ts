@@ -229,6 +229,33 @@ suite('characterization: diagnostic actions', () => {
             spans(first).length === 0 && spans(second).length === 0 ? true : undefined, BUDGET_MS);
     });
 
+    test('no fix or hint is offered where an unsaved edit has put other text', async function () {
+        // Findings keep the place they were found at until the next check,
+        // which under onSave is the next save. Typing one letter in front of
+        // a misspelling left "Fix" replacing the letters now at that place.
+        this.timeout(BUDGET_MS + 30_000);
+        const document = await checked('actions.md', ['recieve']);
+        const editor = await vscode.window.showTextDocument(document);
+        const { range } = ourDiagnostics(document.uri)[0]!;
+        // VS Code offers actions of its own too.
+        const labels = async () => (await codeActions(document.uri, range)).map(a => a.title)
+            .filter(title => /^Fix: |dictionary$|^Ignore|^Deactivate/u.test(title));
+        const offeredBefore = await labels();
+        assert.ok(offeredBefore.includes('Fix: "receive"'), offeredBefore.join(', '));
+        try {
+            // Behind the finding: it is still where it was found.
+            await editor.edit(edit => edit.insert(document.positionAt(document.getText().length), 'More.\n'));
+            assert.deepStrictEqual(await labels(), offeredBefore);
+            await editor.edit(edit => edit.insert(range.start, 'x'));
+            assert.notStrictEqual(document.getText(range), 'recieve');
+            assert.deepStrictEqual(await labels(), []);
+            assert.deepStrictEqual(await inlayHints(document), []);
+        } finally {
+            await vscode.commands.executeCommand('workbench.action.files.revert');
+            await vscode.commands.executeCommand('language-check.checkDocument');
+        }
+    });
+
     test('under the default onSave trigger, an edit is checked on save and not before', async function () {
         this.timeout(BUDGET_MS + 30_000);
         const document = await checked('save.md', []);

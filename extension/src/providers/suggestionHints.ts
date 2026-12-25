@@ -6,7 +6,7 @@
 import * as vscode from 'vscode';
 
 import { COMMANDS, commandLink } from '../commands/ids';
-import type { DiagId, ExtendedDiagnostic } from '../diagnostics/diagnostic';
+import { isStillThere, type DiagId, type ExtendedDiagnostic } from '../diagnostics/diagnostic';
 import { formatSuggestionLabel } from '../shared/inlayLabels';
 
 /**
@@ -38,7 +38,7 @@ export function suggestionHints(document: vscode.TextDocument, diagnostics: read
     for (let i = 0; i < diagnostics.length; i++) {
         const d = diagnostics[i]!;
         const suggestion = d.suggestions?.[0];
-        if (!sureEnough(d) || suggestion === undefined) continue;
+        if (!sureEnough(d) || suggestion === undefined || !isStillThere(document, d)) continue;
         const fmt = formatSuggestionLabel(document.getText(d.range), suggestion);
         if (!fmt) continue;
         const key = `${d.range.end.line}:${d.range.end.character}`;

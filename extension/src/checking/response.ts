@@ -90,8 +90,8 @@ export function toDiagnostic(
     return diagnostic;
 }
 
-/** Put on each spelling finding the word it is about, and the language of the prose it is in. */
-export function nameMisspelledWords(
+/** Put on each finding the text it was found in, and on a spelling one its word and the language of the prose around it. */
+export function keepFoundText(
     diagnostics: readonly ExtendedDiagnostic[],
     ranges: readonly InspectorProseRange[],
     textContent: string,
@@ -99,8 +99,10 @@ export function nameMisspelledWords(
 ): void {
     for (const d of diagnostics) {
         const { coreStartByte: start, coreEndByte: end } = d;
-        if (start === undefined || end === undefined || !isSpelling(d)) continue;
-        d.word = textContent.substring(byteToChar(start), byteToChar(end));
+        if (start === undefined || end === undefined) continue;
+        d.found = textContent.substring(byteToChar(start), byteToChar(end));
+        if (!isSpelling(d)) continue;
+        d.word = d.found;
         const language = ranges.find(r => r.startByte <= start && start < r.endByte)?.language;
         if (language) d.checkedAs = language;
     }

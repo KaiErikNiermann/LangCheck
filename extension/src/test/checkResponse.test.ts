@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type * as vscode from 'vscode';
 
 import { byteToCharConverter } from '../checking/offsets';
-import { exclusionKind, nameMisspelledWords, positionsIn, toDiagnostic, toInspectorRanges, toNameSpans } from '../checking/response';
+import { exclusionKind, keepFoundText, positionsIn, toDiagnostic, toInspectorRanges, toNameSpans } from '../checking/response';
 import { languagecheck } from '../proto/checker';
 import { DiagnosticSeverity, Position } from './__mocks__/vscode';
 
@@ -117,7 +117,7 @@ describe('positionsIn', () => {
     });
 });
 
-describe('nameMisspelledWords', () => {
+describe('keepFoundText', () => {
     it('gives a spelling finding its text and the language around it, past letters of several bytes', () => {
         const text = 'Größe teh Wört';
         const toChar = byteToCharConverter(text);
@@ -131,7 +131,8 @@ describe('nameMisspelledWords', () => {
             { startByte: 0, endByte: at('Wört'), exclusions: [], language: 'en-US' },
             { startByte: at('Wört'), endByte: at('Wört') + 5, exclusions: [], language: 'de-DE' },
         ], text, toChar);
-        nameMisspelledWords(found, ranges, text, toChar);
+        keepFoundText(found, ranges, text, toChar);
+        expect(found.map(d => d.found)).toEqual(['Wört', 'teh']);
         expect(found.map(d => [d.word, d.checkedAs])).toEqual([['Wört', 'de-DE'], [undefined, undefined]]);
     });
 });
