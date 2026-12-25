@@ -4,6 +4,7 @@ pub mod gap;
 mod html;
 pub mod latex;
 mod markdown_depth;
+mod markup_edge;
 pub mod memo;
 mod org;
 mod passage;
@@ -534,15 +535,17 @@ impl ProseRange {
             // edge that is itself whitespace still means a real word separated by
             // space, not a word-fragment fused to skip content.
             let rel = if doc_start >= ee {
-                let separates = byte_before_separates(text, ee);
-                if !separates && matches!(text.get(ee..doc_start), Some("'" | "\u{2019}")) {
-                    // The `s` of `@key's`, whose word is the skip.
+                let separates = || byte_before_separates(text, ee);
+                if matches!(text.get(ee..doc_start), Some("'" | "\u{2019}"))
+                    && (text.get(doc_start..doc_end) == Some("s") || !separates())
+                {
+                    // The `s` of `@key's`, whose word is the skip, or `<b>[1]</b>'s`.
                     ExclusionAdjacency::Glued
                 } else {
                     classify_gap(text, ee, doc_start, separates)
                 }
             } else {
-                classify_gap(text, doc_end, es, byte_at_separates(text, es))
+                classify_gap(text, doc_end, es, || skip_separates(text, es, ee))
             };
             best = best.max(rel);
             if best == ExclusionAdjacency::Glued {
@@ -707,13 +710,18 @@ pub enum ExclusionAdjacency {
 /// a skip: an all-whitespace (non-empty) gap is
 /// [`ExclusionAdjacency::WhitespaceAdjacent`], anything else (a real word lies
 /// between) is [`ExclusionAdjacency::None`]. When the gap is empty the two touch
-/// directly, and `skip_edge_separates` (the skip's boundary char) decides:
+/// directly, and `skip_edge_separates` (what the skip's edge is) decides:
 /// a separator there means a real, whole word next to the cut
 /// ([`ExclusionAdjacency::WhitespaceAdjacent`]); otherwise the diagnostic is a
 /// word-fragment fused to skip content ([`ExclusionAdjacency::Glued`]).
-fn classify_gap(text: &str, lo: usize, hi: usize, skip_edge_separates: bool) -> ExclusionAdjacency {
+fn classify_gap(
+    text: &str,
+    lo: usize,
+    hi: usize,
+    skip_edge_separates: impl FnOnce() -> bool,
+) -> ExclusionAdjacency {
     if lo == hi {
-        return if skip_edge_separates {
+        return if skip_edge_separates() {
             ExclusionAdjacency::WhitespaceAdjacent
         } else {
             ExclusionAdjacency::Glued
@@ -742,20 +750,40 @@ fn classify_gap(text: &str, lo: usize, hi: usize, skip_edge_separates: bool) -> 
 /// halves are now offered to the speller; intra-word emphasis is rare enough
 /// to be the better trade against silently skipping every italic.
 const fn separates_words(c: char) -> bool {
-    c.is_whitespace() || matches!(c, '[' | ']' | '_' | '*' | '`')
+    c.is_whitespace() || matches!(c, '[' | ']' | '_' | '*' | '`' | '~')
 }
 
 /// Whether the character ending at byte `pos` (i.e. just before it) separates words.
 fn byte_before_separates(text: &str, pos: usize) -> bool {
-    text.get(..pos)
-        .is_some_and(|before| before.ends_with(separates_words) || opens_running_text(before))
+    text.get(..pos).is_some_and(|before| {
+        if let Some(whole) = markup_edge::starts_word(text, pos) {
+            return whole;
+        }
+        // `tr\`es`, `ma\~nana` and `a\_b`: an accent, or a character of the name.
+        if ["\\`", "\\~", "\\_"]
+            .iter()
+            .any(|escape| before.ends_with(escape))
+        {
+            return false;
+        }
+        before.ends_with(separates_words)
+            || opens_running_text(before)
+            || SPACING.iter().any(|spacing| before.ends_with(spacing))
+    })
 }
+
+/// LaTeX's line break, spaces and signs, which stand between words.
+///
+/// Not `\-`, a place to break a word, nor an accent.
+const SPACING: &[&str] = &["\\\\", "\\,", "\\;", "\\:", "\\%", "\\&"];
 
 /// Commands whose braces hold words of the sentence around them.
 ///
 /// Any other's may hold a key, a file name or code, and are left alone.
 const TEXT_COMMANDS: &[&str] = &[
+    "em",
     "emph",
+    "strong",
     "textbf",
     "textit",
     "textsl",
@@ -845,18 +873,35 @@ const MARKS: &[&str] = &[
     "#cite",
     "\\footnote",
     "\\cite",
+    "\\label",
+    "\\index",
     "@",
     "/*",
     "//",
 ];
 
-/// Whether what starts at byte `pos` separates words.
-fn byte_at_separates(text: &str, pos: usize) -> bool {
-    text.get(pos..).is_some_and(|rest| {
-        rest.starts_with(separates_words)
-            || closes_running_text(text, pos)
-            || MARKS.iter().any(|mark| rest.starts_with(mark))
-    })
+/// What opens a formula or a comment, which a word may go on after: `sub$n$ord`.
+const FORMULAS: &[&str] = &["$", "\\(", "#{", "##{", "%"];
+
+/// Whether the skip at `start..end` leaves the word right before it whole.
+fn skip_separates(text: &str, start: usize, end: usize) -> bool {
+    let Some(rest) = text.get(start..) else {
+        return false;
+    };
+    let starts_with = |marks: &[&str]| marks.iter().any(|mark| rest.starts_with(mark));
+    if let Some(whole) = markup_edge::ends_word(text, start) {
+        return whole;
+    }
+    rest.starts_with(separates_words)
+        || closes_running_text(text, start)
+        || starts_with(MARKS)
+        || starts_with(SPACING)
+        // Typst's line break, and LaTeX's space.
+        || rest.strip_prefix('\\').is_some_and(|rest| rest.starts_with(char::is_whitespace))
+        || (starts_with(FORMULAS)
+            && !text
+                .get(end..)
+                .is_some_and(|after| after.starts_with(char::is_alphanumeric)))
 }
 
 /// Whether a unified rule id denotes a spelling diagnostic (e.g. `spelling.typo`).
@@ -1451,6 +1496,14 @@ mod tests {
         };
         assert!(range.suppresses_diagnostic(text, 7, 8, "spelling.typo"));
         assert!(!range.suppresses_diagnostic(text, 9, 13, "spelling.typo"));
+
+        let text = "<b>[1]</b>'s word";
+        let range = ProseRange {
+            exclusions: vec![(0, 3), (6, 10)],
+            end_byte: text.len(),
+            ..range
+        };
+        assert!(range.suppresses_diagnostic(text, 11, 12, "spelling.typo"));
     }
 
     #[test]

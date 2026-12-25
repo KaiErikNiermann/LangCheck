@@ -1,0 +1,239 @@
+//! Whether a word beside an HTML tag, a comment or a character reference is whole.
+//!
+//! Such markup is skipped inside a sentence, and says nothing of itself about the
+//! word touching it: `<b>word</b>` holds a whole word, `w<b>or</b>d` pieces of one.
+//! What decides is the text on the markup's other side.
+
+/// Elements shown as something of their own: `s` in `<code>f()</code>s` is no word.
+const SHOWN_AS_IS: &[&str] = &["code", "kbd", "math", "samp", "svg", "var"];
+
+/// Named references to what cannot be part of a word.
+///
+/// Any other, `&eacute;` or one not known here, is taken for a letter.
+const SEPARATORS: &[&str] = &[
+    "nbsp", "ensp", "emsp", "thinsp", "quot", "ldquo", "rdquo", "bdquo", "laquo", "raquo",
+    "lsaquo", "rsaquo", "ndash", "mdash", "hellip", "middot", "bull", "copy", "reg", "trade", "lt",
+    "gt", "para", "sect", "dagger", "larr", "rarr", "times",
+];
+
+/// References to an apostrophe or a single quote, which may stand in a word (`don&rsquo;t`).
+const QUOTES: &[&str] = &["apos", "lsquo", "rsquo", "sbquo"];
+
+/// What a tag, comment or reference says about a word touching it.
+enum Edge {
+    /// The word ends, or begins, here.
+    Separates,
+    /// The word may go on past it.
+    Transparent,
+    /// It stands for a letter, or for something the word is fused to.
+    Joins,
+}
+
+/// Whether the word ending at byte `pos` is whole, when markup starts there.
+///
+/// `None` when none does.
+pub fn ends_word(text: &str, pos: usize) -> Option<bool> {
+    let mut rest = text.get(pos..)?;
+    let mut raised = false;
+    let mut met = false;
+    while let Some((markup, after)) = split_first(rest) {
+        met = true;
+        match edge_of(markup) {
+            Edge::Separates => return Some(true),
+            Edge::Joins => return Some(false),
+            Edge::Transparent => {}
+        }
+        raised = tag_name(markup).is_some_and(|name| name.eq_ignore_ascii_case("sup"));
+        rest = after;
+    }
+    met.then(|| {
+        rest.chars().next().is_none_or(|next| {
+            // `word<sup>1</sup>` is a note after the word, H<sub>2</sub>O is not.
+            !continues_word(next) || (raised && next.is_numeric())
+        })
+    })
+}
+
+/// Whether the word starting at byte `pos` is whole, when markup ends there.
+///
+/// `None` when none does.
+pub fn starts_word(text: &str, pos: usize) -> Option<bool> {
+    let mut rest = text.get(..pos)?;
+    let mut met = false;
+    while let Some((before, markup)) = split_last(rest) {
+        met = true;
+        match edge_of(markup) {
+            Edge::Separates => return Some(true),
+            Edge::Joins => return Some(false),
+            Edge::Transparent => {}
+        }
+        rest = before;
+    }
+    met.then(|| !rest.ends_with(continues_word))
+}
+
+fn continues_word(c: char) -> bool {
+    c.is_alphanumeric() || matches!(c, '\'' | '\u{2019}')
+}
+
+fn edge_of(markup: &str) -> Edge {
+    if let Some(reference) = markup.strip_prefix('&') {
+        return edge_of_reference(reference.trim_end_matches(';'));
+    }
+    match tag_name(markup) {
+        Some(name) if name.eq_ignore_ascii_case("br") => Edge::Separates,
+        Some(name) if SHOWN_AS_IS.iter().any(|tag| name.eq_ignore_ascii_case(tag)) => Edge::Joins,
+        _ => Edge::Transparent,
+    }
+}
+
+fn edge_of_reference(name: &str) -> Edge {
+    let Some(number) = name.strip_prefix('#') else {
+        return if SEPARATORS.contains(&name) {
+            Edge::Separates
+        } else if QUOTES.contains(&name) {
+            Edge::Transparent
+        } else {
+            Edge::Joins
+        };
+    };
+    let code = number.strip_prefix(['x', 'X']).map_or_else(
+        || number.parse().ok(),
+        |hex| u32::from_str_radix(hex, 16).ok(),
+    );
+    match code.and_then(char::from_u32) {
+        Some('\'' | '\u{2018}'..='\u{201A}') => Edge::Transparent,
+        // The soft hyphen and the zero-width joiners stand inside words.
+        Some('\u{AD}' | '\u{200B}'..='\u{200D}') | None => Edge::Joins,
+        Some(c) if c.is_alphanumeric() => Edge::Joins,
+        Some(_) => Edge::Separates,
+    }
+}
+
+/// `strong` for `<strong class="x">` and `</strong>`; nothing for a comment.
+fn tag_name(markup: &str) -> Option<&str> {
+    let inside = markup.strip_prefix('<')?;
+    let inside = inside.strip_prefix('/').unwrap_or(inside);
+    let name = inside
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .next()?;
+    (!name.is_empty()).then_some(name)
+}
+
+/// The tag, comment or reference `text` starts with, and what follows it.
+fn split_first(text: &str) -> Option<(&str, &str)> {
+    let len = if text.starts_with("<!--") {
+        text.find("-->")? + "-->".len()
+    } else if text.starts_with('<') {
+        tag_name(text)?;
+        tag_len(text)?
+    } else {
+        reference_len(text)?
+    };
+    Some(text.split_at(len))
+}
+
+/// What precedes the tag, comment or reference `text` ends with, and that itself.
+fn split_last(text: &str) -> Option<(&str, &str)> {
+    let start = if text.ends_with("-->") {
+        text.rfind("<!--")?
+    } else if text.ends_with('>') {
+        // A quoted attribute may hold a `<` of its own.
+        text.rmatch_indices('<')
+            .take(MAX_ATTRIBUTE_ANGLES)
+            .map(|(at, _)| at)
+            .find(|&at| {
+                let tag = &text[at..];
+                tag_name(tag).is_some() && tag_len(tag) == Some(tag.len())
+            })?
+    } else if text.ends_with(';') {
+        let at = text.rfind('&')?;
+        (reference_len(&text[at..])? == text.len() - at).then_some(at)?
+    } else {
+        return None;
+    };
+    Some(text.split_at(start))
+}
+
+/// How many `<` before a `>` are tried as the one that opened it.
+const MAX_ATTRIBUTE_ANGLES: usize = 4;
+
+/// The length of the tag at the start of `text`, past any `>` in a quoted attribute.
+fn tag_len(text: &str) -> Option<usize> {
+    let mut quote = None;
+    for (at, c) in text.char_indices() {
+        match (quote, c) {
+            (None, '>') => return Some(at + 1),
+            (None, '"' | '\'') => quote = Some(c),
+            (Some(open), _) if open == c => quote = None,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn reference_len(text: &str) -> Option<usize> {
+    let name = text.strip_prefix('&')?;
+    let len = name.find(|c: char| !c.is_ascii_alphanumeric() && c != '#')?;
+    (len > 0 && name[len..].starts_with(';')).then_some(len + "&;".len())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ends_word, starts_word};
+
+    /// Whether `wrd` in `text` is whole, by what is before it and after it.
+    fn sides(text: &str) -> (Option<bool>, Option<bool>) {
+        let at = text.find("wrd").unwrap();
+        (starts_word(text, at), ends_word(text, at + 3))
+    }
+
+    #[test]
+    fn a_word_that_fills_an_element_is_whole() {
+        for text in [
+            "<b>wrd</b>",
+            "a <b>wrd</b>: b",
+            "<a href=\"x>y\">wrd</a>",
+            "<a title='a < b'>wrd</a> b",
+            "<li><b><i>wrd</i></b></li>",
+            "<br>wrd<br>it",
+            "<!-- a > b -->wrd<!-- c -->",
+            "&nbsp;wrd&mdash;it",
+            "&#8220;wrd&#x201D;",
+            "&lsquo;wrd&rsquo; b",
+            "<img src=x>wrd<sup>2</sup>",
+        ] {
+            assert_eq!(sides(text), (Some(true), Some(true)), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_piece_of_a_word_is_not() {
+        for text in [
+            "a<b>wrd</b>b",
+            "caf&eacute;wrd&#233;",
+            "don&rsquo;wrd&rsquo;t",
+            "H<sub>wrd</sub>O",
+            "19<sup>wrd<sub>2",
+            "<code>f()</code>wrd<code>f()</code>",
+            "a<wbr>wrd<wbr>b",
+            "a&shy;wrd&#173;b",
+        ] {
+            assert_eq!(sides(text), (Some(false), Some(false)), "{text}");
+        }
+    }
+
+    #[test]
+    fn other_text_is_not_judged() {
+        for text in [
+            "wrd",
+            "a > wrd < b",
+            "$x$wrd$x$",
+            "a;wrd& b",
+            "<wrd",
+            "é>wrd<é",
+        ] {
+            assert_eq!(sides(text), (None, None), "{text}");
+        }
+    }
+}

@@ -197,3 +197,91 @@ fn emphasis_before_punctuation_does_not_invent_a_whitespace_complaint() {
         );
     }
 }
+
+/// Each document alone, since what follows a word is what decides.
+fn assert_misspellings(lang: &str, name: &str, cases: &[(&str, &[&str])]) {
+    let dir = workspace();
+    for (contents, expected) in cases {
+        assert_eq!(
+            misspellings(dir.path(), name, contents, lang),
+            *expected,
+            "{contents}"
+        );
+    }
+}
+
+#[test]
+fn a_misspelling_touching_html_is_reported_and_a_fragment_is_not() {
+    assert_misspellings(
+        "html",
+        "a.html",
+        &[
+            (
+                "<li><strong>recieve</strong>: text here.</li>\n",
+                &["recieve"],
+            ),
+            ("<p>We recieve<sup>1</sup> mail.</p>\n", &["recieve"]),
+            (
+                "<h1>Introducton<a href=\"#x\">¶</a></h1>\n",
+                &["Introducton"],
+            ),
+            (
+                "<p>We <a href=\"x\">seperate</a> mail.</p>\n",
+                &["seperate"],
+            ),
+            ("<p>Ask the recieve<br>end.</p>\n", &["recieve"]),
+            ("<p>We recieve&nbsp;mail.</p>\n", &["recieve"]),
+            ("<p>He said &quot;recieve&quot; twice.</p>\n", &["recieve"]),
+            ("<p>We sep<em>era</em>te mail.</p>\n", &[]),
+            ("<p>See <b>[2]</b>'s mail.</p>\n", &[]),
+            ("<p>Two caf&eacute;s don&rsquo;t open.</p>\n", &[]),
+            ("<p>The 19<sup>th</sup> of H<sub>2</sub>O.</p>\n", &[]),
+            ("<p>Many <code>foo()</code>s here.</p>\n", &[]),
+        ],
+    );
+}
+
+#[test]
+fn a_misspelling_touching_other_markup_is_reported_and_a_fragment_is_not() {
+    assert_misspellings(
+        "markdown",
+        "a.md",
+        &[
+            ("This is a recieve<br>it.\n", &["recieve"]),
+            ("This is a recieve<!-- note --> it.\n", &["recieve"]),
+        ],
+    );
+    assert_misspellings(
+        "forester",
+        "a.tree",
+        &[
+            ("\\p{This is a \\em{recieve} it.}\n", &["recieve"]),
+            ("\\p{This is a recieve#{x} it.}\n", &["recieve"]),
+            ("\\p{The #{k}th word, un\\em{recieve} it.}\n", &[]),
+        ],
+    );
+    assert_misspellings(
+        "typst",
+        "a.typ",
+        &[
+            ("This is a recieve<lbl> it.\n", &["recieve"]),
+            ("This is a recieve$x$ it.\n", &["recieve"]),
+            ("This is a recieve~it.\n", &["recieve"]),
+            ("The $k$th word.\n", &[]),
+        ],
+    );
+    let latex = |body: &str| {
+        format!("\\documentclass{{article}}\n\\begin{{document}}\n{body}\n\\end{{document}}\n")
+    };
+    let cases = [
+        ("This is a recieve\\label{x} it.", &["recieve"][..]),
+        ("This is a recieve$^2$ it.", &["recieve"]),
+        ("This is a recieve\\\\ it.", &["recieve"]),
+        ("This is a recieve\\,it.", &["recieve"]),
+        ("The $k$th and sub$n$ord word.", &[]),
+        ("The tr\\`{e}s and ma\\~nana and a\\_strng word.", &[]),
+    ]
+    .map(|(body, expected)| (latex(body), expected));
+    let cases: Vec<_> = cases.iter().map(|(text, e)| (text.as_str(), *e)).collect();
+    assert_misspellings("latex", "a.tex", &cases);
+}
