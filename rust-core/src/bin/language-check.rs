@@ -28,6 +28,32 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+/// What a shell reports for a program stopped by SIGPIPE: 128 and the signal's number.
+const OUTPUT_CLOSED: i32 = 141;
+
+/// Write to standard output, and stop the run without a word when nobody reads it any more.
+///
+/// `language-check check . | head` closes the pipe early, on which the standard `println!`
+/// panics. The exit status is not 0: the run did not get to its end.
+fn print_out(text: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    if let Err(error) = std::io::stdout().write_fmt(text) {
+        if error.kind() == std::io::ErrorKind::BrokenPipe {
+            std::process::exit(OUTPUT_CLOSED);
+        }
+        panic!("failed printing to stdout: {error}");
+    }
+}
+
+/// In place of the standard macros; see [`print_out`].
+macro_rules! print {
+    ($($arg:tt)*) => { print_out(format_args!($($arg)*)) };
+}
+macro_rules! println {
+    () => { print_out(format_args!("\n")) };
+    ($($arg:tt)*) => { print_out(format_args!("{}\n", format_args!($($arg)*))) };
+}
+
 #[derive(Parser)]
 #[command(name = "language-check", version)]
 #[command(about = "Standalone CLI for the Ultimate Language Checker", long_about = None)]
@@ -795,9 +821,11 @@ fn add_words(words: &[String], root: &Path, config: &Config) -> Result<()> {
 
     let mut added = 0;
     let mut refused = 0;
+    // Told at the end: a reader that has gone ends the run.
+    let mut accepted = Vec::new();
     for word in words {
         if dictionary.contains(word) {
-            println!("{word} is accepted already.");
+            accepted.push(word);
             continue;
         }
         match dictionary.add_as_configured(word, &config.dictionaries.add_to, Some(root)) {
@@ -819,6 +847,9 @@ fn add_words(words: &[String], root: &Path, config: &Config) -> Result<()> {
         .add_to
         .path()
         .unwrap_or(".languagecheck/dictionary.txt");
+    for word in accepted {
+        println!("{word} is accepted already.");
+    }
     println!("Added {added} word(s) to {target}.");
     anyhow::ensure!(refused == 0, "{refused} word(s) could not be added");
     Ok(())
@@ -926,6 +957,18 @@ async fn fix_file(
         total_fixes += 1;
     }
 
+    // Apply user-defined auto-fix rules
+    let (fixed_text, auto_fix_count) = orchestrator.get_config().apply_auto_fixes(&text);
+    if auto_fix_count > 0 {
+        text = fixed_text;
+        total_fixes += auto_fix_count;
+    }
+
+    // Written before it is reported: a reader that has gone ends the run.
+    if total_fixes > 0 {
+        fs::write(path, text)?;
+    }
+
     if skipped > 0 {
         println!(
             "  {} {} (outside prose, or overlapping another fix)",
@@ -934,19 +977,13 @@ async fn fix_file(
         );
     }
 
-    // Apply user-defined auto-fix rules
-    let (fixed_text, auto_fix_count) = orchestrator.get_config().apply_auto_fixes(&text);
     if auto_fix_count > 0 {
-        text = fixed_text;
-        total_fixes += auto_fix_count;
         println!(
             "  Applied {} user-defined auto-fix replacements.",
             style(auto_fix_count).green()
         );
     }
-
     if total_fixes > 0 {
-        fs::write(path, text)?;
         println!("  Applied {} total fixes.", style(total_fixes).green());
     } else {
         println!("  No fixes applied.");

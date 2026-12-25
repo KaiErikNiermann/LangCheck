@@ -163,3 +163,24 @@ fn fix_says_that_it_takes_no_folder() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("is not a file"), "{stderr}");
 }
+
+/// `check | head`: the reader goes before the output ends, which the standard
+/// `println!` answers with a panic.
+#[cfg(unix)]
+#[test]
+fn a_reader_that_goes_early_ends_the_run_quietly() {
+    let workspace = temp_workspace("lang_check_closed_pipe");
+    // Gone before the run starts, so that its first write is sure to find nobody there.
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let output = Command::new(env!("CARGO_BIN_EXE_language-check"))
+        .current_dir(workspace.path())
+        .args(["config", "schema"])
+        .stdout(writer)
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .and_then(std::process::Child::wait_with_output)
+        .expect("the CLI runs");
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    assert_eq!(output.status.code(), Some(141));
+}
