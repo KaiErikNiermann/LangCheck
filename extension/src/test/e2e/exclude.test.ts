@@ -12,7 +12,7 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 
-import { eventually, fixture, openInEditor, ourDiagnostics } from './helpers';
+import { eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
 
 const BUDGET_MS = 45_000;
 
@@ -127,7 +127,7 @@ suite('excluded paths', () => {
             const config = Buffer.from(await vscode.workspace.fs.readFile(configUri)).toString('utf8');
             assert.ok(config.includes('byCommand.md'), `the file was not added to exclude:\n${config}`);
         } finally {
-            await vscode.workspace.fs.writeFile(configUri, original);
+            await writeWatched(configUri, original);
         }
     });
 });

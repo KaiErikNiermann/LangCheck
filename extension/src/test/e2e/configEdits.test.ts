@@ -18,7 +18,7 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 
-import { eventually, fixture, openInEditor, ourDiagnostics } from './helpers';
+import { eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
 
 const BUDGET_MS = 45_000;
 const SIGNAL = 'preimage';
@@ -70,7 +70,7 @@ suite('config edits', () => {
 
     teardown(async function () {
         this.timeout(BUDGET_MS + 15_000);
-        await vscode.workspace.fs.writeFile(configUri, Buffer.from(originalConfig, 'utf8'));
+        await writeWatched(configUri, originalConfig);
         // Waited for, so the next test starts from the config it expects and
         // not from whatever the last one left in flight.
         await settlesTo(
@@ -122,7 +122,7 @@ suite('config edits', () => {
         this.timeout(BUDGET_MS + 30_000);
         await settlesTo('the baseline', words => !words.has(SIGNAL) && words.has(CONTROL));
 
-        await vscode.workspace.fs.writeFile(configUri, Buffer.from(MORPHOLOGY_OFF, 'utf8'));
+        await writeWatched(configUri, MORPHOLOGY_OFF);
 
         const words = await settlesTo(
             'the saved config to take effect',
@@ -135,7 +135,7 @@ suite('config edits', () => {
         this.timeout(BUDGET_MS + 45_000);
         // Put the workspace in a state the defaults do not produce, so that
         // going back to them is observable rather than a coincidence.
-        await vscode.workspace.fs.writeFile(configUri, Buffer.from(MORPHOLOGY_OFF, 'utf8'));
+        await writeWatched(configUri, MORPHOLOGY_OFF);
         await settlesTo('the morphology-off config to take effect', words => words.has(SIGNAL));
 
         await vscode.workspace.fs.delete(configUri, { useTrash: false });

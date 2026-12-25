@@ -17,7 +17,7 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 
-import { eventually, fixture, openInEditor, ourDiagnostics } from './helpers';
+import { eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
 
 const BUDGET_MS = 45_000;
 const SCHEMA = '.langcheck/schemas/toy.yaml';
@@ -64,7 +64,7 @@ suite('SLS schemas', () => {
 
     teardown(async function () {
         this.timeout(BUDGET_MS + 15_000);
-        await vscode.workspace.fs.writeFile(schemaUri, Buffer.from(originalSchema, 'utf8'));
+        await writeWatched(schemaUri, originalSchema);
         await settlesTo(
             'the original schema to be back in force',
             words => words.has(IN_PROSE) && !words.has(IN_SKIPPED),
@@ -132,13 +132,10 @@ suite('SLS schemas', () => {
         // Widened so the previously skipped line counts as prose. The typo on
         // it is in the document already, so its appearance is an unambiguous
         // consequence of this edit.
-        await vscode.workspace.fs.writeFile(
+        await writeWatched(
             schemaUri,
-            Buffer.from(
-                'name: toy\nextensions: [toy]\nprose_patterns:\n'
-                + '  - pattern: "^PROSE (.*)$"\n  - pattern: "^SKIP (.*)$"\n',
-                'utf8',
-            ),
+            'name: toy\nextensions: [toy]\nprose_patterns:\n'
+            + '  - pattern: "^PROSE (.*)$"\n  - pattern: "^SKIP (.*)$"\n',
         );
 
         await settlesTo(

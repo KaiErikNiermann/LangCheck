@@ -12,7 +12,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as vscode from 'vscode';
 
-import { eventually, fixture, openInEditor, ourDiagnostics } from './helpers';
+import { eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
 
 const BUDGET_MS = 45_000;
 
@@ -65,15 +65,15 @@ suite('config precedence', () => {
         // Without this, the tests above would also pass if the rules block
         // in the ignored configs were simply malformed.
         this.timeout(BUDGET_MS + 30_000);
-        const rootConfig = fixture('.languagecheck.yaml').fsPath;
-        const original = fs.readFileSync(rootConfig, 'utf8');
+        const rootConfig = fixture('.languagecheck.yaml');
+        const original = fs.readFileSync(rootConfig.fsPath, 'utf8');
         const document = await reportsTypo('sub/nested.md');
         try {
-            fs.writeFileSync(rootConfig, original + 'rules:\n  harper.Spelling:\n    severity: "off"\n');
+            await writeWatched(rootConfig, original + 'rules:\n  harper.Spelling:\n    severity: "off"\n');
             await eventually('the root rule to silence the typo', () =>
                 spans(document).includes('recieve') ? undefined : true, BUDGET_MS);
         } finally {
-            fs.writeFileSync(rootConfig, original);
+            await writeWatched(rootConfig, original);
         }
         await eventually('the typo to come back once the root config is restored', () =>
             spans(document).includes('recieve') ? true : undefined, BUDGET_MS);
@@ -104,17 +104,17 @@ suite('config precedence', () => {
 
     test('editing a subfolder config changes nothing', async function () {
         this.timeout(BUDGET_MS + 30_000);
-        const nestedConfig = fixture('sub/.languagecheck.yaml').fsPath;
-        const original = fs.readFileSync(nestedConfig, 'utf8');
+        const nestedConfig = fixture('sub/.languagecheck.yaml');
+        const original = fs.readFileSync(nestedConfig.fsPath, 'utf8');
         const document = await reportsTypo('sub/nested.md');
         try {
-            fs.writeFileSync(nestedConfig, 'engines:\n  harper: false\n');
+            await writeWatched(nestedConfig, 'engines:\n  harper: false\n');
             // Long enough for the config watcher, which does fire, to have
             // re-read the root config and found it unchanged.
             await new Promise(resolve => setTimeout(resolve, 4_000));
             assert.deepStrictEqual(spans(document), ['recieve'], 'the nested config was applied');
         } finally {
-            fs.writeFileSync(nestedConfig, original);
+            await writeWatched(nestedConfig, original);
         }
     });
 });

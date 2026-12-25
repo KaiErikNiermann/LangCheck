@@ -13,7 +13,7 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 
-import { eventually, fixture, openInEditor, ourDiagnostics } from './helpers';
+import { eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
 
 const BUDGET_MS = 45_000;
 const WORDLIST = '.languagecheck/project-terms.txt';
@@ -55,7 +55,7 @@ suite('dictionary paths', () => {
     const read = async (uri: vscode.Uri) =>
         Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8');
     const write = async (uri: vscode.Uri, text: string) =>
-        vscode.workspace.fs.writeFile(uri, Buffer.from(text, 'utf8'));
+        writeWatched(uri, text);
 
     suiteSetup(async function () {
         this.timeout(60_000);

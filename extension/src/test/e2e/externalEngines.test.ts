@@ -11,7 +11,7 @@ import * as assert from 'assert';
 import { execFileSync } from 'child_process';
 import * as vscode from 'vscode';
 
-import { eventually, fixture, openInEditor, ourDiagnostics } from './helpers';
+import { eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
 import { recordWarnings } from './promptMemory';
 
 const BUDGET_MS = 45_000;
@@ -53,7 +53,7 @@ suite('optional engines', () => {
     }
 
     const write = async (text: string) =>
-        vscode.workspace.fs.writeFile(configUri, Buffer.from(text, 'utf8'));
+        writeWatched(configUri, text);
 
     suiteSetup(async function () {
         this.timeout(60_000);

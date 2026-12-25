@@ -16,7 +16,7 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 
-import { eventually, fixture, openInEditor, ourDiagnostics } from './helpers';
+import { eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
 
 const BUDGET_MS = 45_000;
 const SILENCED = 'harper.Capitalization';
@@ -46,7 +46,7 @@ suite('deactivating a rule', () => {
 
     teardown(async function () {
         this.timeout(BUDGET_MS);
-        await vscode.workspace.fs.writeFile(configUri, Buffer.from(originalConfig, 'utf8'));
+        await writeWatched(configUri, originalConfig);
         await eventually(
             'the baseline config to be back in force',
             () => (withRule(document.uri, SILENCED).length > 0 ? true : undefined),
@@ -123,13 +123,7 @@ suite('deactivating a rule', () => {
         }, 10);
 
         try {
-            await vscode.workspace.fs.writeFile(
-                configUri,
-                Buffer.from(
-                    `${originalConfig}rules:\n  ${SILENCED}:\n    severity: "off"\n`,
-                    'utf8',
-                ),
-            );
+            await writeWatched(configUri, `${originalConfig}rules:\n  ${SILENCED}:\n    severity: "off"\n`);
             await eventually(
                 'the silenced rule to go',
                 () => (withRule(document.uri, SILENCED).length === 0 ? true : undefined),
@@ -149,13 +143,7 @@ suite('deactivating a rule', () => {
 
     test('turning a rule back on does re-check, because the findings were never kept', async function () {
         this.timeout(BUDGET_MS + 60_000);
-        await vscode.workspace.fs.writeFile(
-            configUri,
-            Buffer.from(
-                `${originalConfig}rules:\n  ${SILENCED}:\n    severity: "off"\n`,
-                'utf8',
-            ),
-        );
+        await writeWatched(configUri, `${originalConfig}rules:\n  ${SILENCED}:\n    severity: "off"\n`);
         await eventually(
             'the rule to be silenced',
             () => (withRule(document.uri, SILENCED).length === 0 ? true : undefined),
@@ -166,7 +154,7 @@ suite('deactivating a rule', () => {
         // there is nothing to un-filter and only a real check can bring them
         // back. This is the half that would break if the cheap path were
         // applied to every config edit.
-        await vscode.workspace.fs.writeFile(configUri, Buffer.from(originalConfig, 'utf8'));
+        await writeWatched(configUri, originalConfig);
         await vscode.window.showTextDocument(document, { preview: false });
         await eventually(
             'the rule to come back',

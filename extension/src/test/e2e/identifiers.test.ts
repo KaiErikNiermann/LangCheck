@@ -13,7 +13,7 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 
-import { eventually, fixture, openInEditor, ourDiagnostics } from './helpers';
+import { eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
 
 const BUDGET_MS = 45_000;
 
@@ -68,7 +68,7 @@ suite('identifiers', () => {
 
     teardown(async function () {
         this.timeout(BUDGET_MS + 15_000);
-        await vscode.workspace.fs.writeFile(configUri, Buffer.from(originalConfigYaml, 'utf8'));
+        await writeWatched(configUri, originalConfigYaml);
         await settlesTo(
             document,
             'the default configuration to be restored',
@@ -89,10 +89,7 @@ suite('identifiers', () => {
 
     test('switching the filter off brings every identifier back', async function () {
         this.timeout(BUDGET_MS + 15_000);
-        await vscode.workspace.fs.writeFile(
-            configUri,
-            Buffer.from('engines:\n  harper: true\nidentifiers:\n  enabled: false\n', 'utf8'),
-        );
+        await writeWatched(configUri, 'engines:\n  harper: true\nidentifiers:\n  enabled: false\n');
         const texts = await settlesTo(
             document,
             'the identifiers to be reported once the filter is off',

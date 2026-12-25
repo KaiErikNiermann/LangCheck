@@ -10,7 +10,7 @@ import * as assert from 'assert';
 import * as vscode from 'vscode';
 
 import { startFakeLanguageTool, type FakeLanguageTool } from '../fakeLanguageTool';
-import { codeActions, eventually, fixture, openInEditor, ourDiagnostics } from './helpers';
+import { codeActions, eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
 
 const BUDGET_MS = 45_000;
 
@@ -56,14 +56,16 @@ suite('German through LanguageTool', () => {
             ],
         });
         originalConfig = await vscode.workspace.fs.readFile(configUri);
-        await vscode.workspace.fs.writeFile(configUri, Buffer.from(
-            `engines:\n  harper: false\n  spell_language: de-DE\n  languagetool:\n    enabled: true\n    url: "${languageTool.url}"\n`, 'utf8'));
+        await writeWatched(
+            configUri,
+            `engines:\n  harper: false\n  spell_language: de-DE\n  languagetool:\n    enabled: true\n    url: "${languageTool.url}"\n`,
+        );
         document = await openInEditor(fixture('doc.md'));
         await settlesTo([MISSPELLED, MISSPELLED, REPEATED]);
     });
 
     suiteTeardown(async () => {
-        await vscode.workspace.fs.writeFile(configUri, originalConfig);
+        await writeWatched(configUri, originalConfig);
         // The core creates this when a word is added.
         await vscode.workspace.fs.delete(fixture('.languagecheck'), { recursive: true, useTrash: false })
             .then(undefined, () => undefined);

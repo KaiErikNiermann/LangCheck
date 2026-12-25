@@ -15,7 +15,7 @@ import { existsSync } from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
-import { eventually, fixture, fixtureRoot, openInEditor, ourDiagnostics } from './helpers';
+import { eventually, fixture, fixtureRoot, openInEditor, ourDiagnostics, writeWatched } from './helpers';
 
 const BUDGET_MS = 45_000;
 /** What the bundled wordiness plugin reports under. */
@@ -49,7 +49,7 @@ suite('engines and severities, changed live', () => {
     }
 
     const write = async (text: string) =>
-        vscode.workspace.fs.writeFile(configUri, Buffer.from(text, 'utf8'));
+        writeWatched(configUri, text);
 
     suiteSetup(async function () {
         this.timeout(60_000);

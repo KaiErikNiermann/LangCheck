@@ -14,7 +14,7 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 
-import { eventually, fixture, openInEditor, ourDiagnostics } from './helpers';
+import { eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
 
 const BUDGET_MS = 45_000;
 
@@ -31,7 +31,7 @@ suite('what the config selects', () => {
 
     /** Write the config. The check follows from the watcher, not from here. */
     async function useConfig(yaml: string): Promise<void> {
-        await vscode.workspace.fs.writeFile(configUri, Buffer.from(yaml, 'utf8'));
+        await writeWatched(configUri, yaml);
     }
 
     /**
@@ -71,7 +71,7 @@ suite('what the config selects', () => {
 
     suiteTeardown(async function () {
         this.timeout(BUDGET_MS);
-        await vscode.workspace.fs.writeFile(configUri, Buffer.from(BASE, 'utf8'));
+        await writeWatched(configUri, BASE);
     });
 
     teardown(async function () {

@@ -19,7 +19,7 @@ import * as assert from 'assert';
 import * as vscode from 'vscode';
 
 import { freePort, startFakeLanguageTool, type FakeLanguageTool } from '../fakeLanguageTool';
-import { eventually, fixture, openInEditor } from './helpers';
+import { eventually, fixture, openInEditor, writeWatched } from './helpers';
 
 const BUDGET_MS = 45_000;
 
@@ -115,7 +115,7 @@ suite('config status, live', () => {
         // ordinary case in teardown after a test that only read.
         if (configDocument.getText() === text && !configDocument.isDirty) return;
         const before = (await snapshot())?.revision ?? 0;
-        await vscode.workspace.fs.writeFile(configUri, Buffer.from(text, 'utf8'));
+        await writeWatched(configUri, text);
         await eventually(
             'the config marks to be recomputed',
             async () => ((await snapshot())?.revision ?? 0) > before ? true : undefined,
@@ -141,7 +141,7 @@ suite('config status, live', () => {
     suiteTeardown(async function () {
         this.timeout(BUDGET_MS);
         await stopServing();
-        await vscode.workspace.fs.writeFile(configUri, Buffer.from(originalConfig, 'utf8'));
+        await writeWatched(configUri, originalConfig);
     });
 
     teardown(async function () {

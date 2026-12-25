@@ -108,8 +108,8 @@ export function withoutGeneration(text: string): string {
 }
 
 /** Whether VS Code has reported a file of the workspace created or changed, from this call on. */
-function watchFor(name: string): { reported: () => boolean; dispose: () => void } {
-    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(fixtureRoot(), name));
+function watchFor(file: vscode.Uri): { reported: () => boolean; dispose: () => void } {
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.joinPath(file, '..'), path.basename(file.fsPath)));
     let reported = false;
     const seen = () => { reported = true; };
     watcher.onDidCreate(seen);
@@ -127,13 +127,15 @@ function watchFor(name: string): { reported: () => boolean; dispose: () => void 
  * again until this function's own watcher hears of it, so what a test then
  * measures is the extension's answer to a change it was told of.
  */
-export async function writeWatched(name: string, content: string): Promise<void> {
-    const watch = watchFor(name);
+export async function writeWatched(file: string | vscode.Uri, content: string | Uint8Array): Promise<void> {
+    const uri = typeof file === 'string' ? fixture(file) : file;
+    const bytes = typeof content === 'string' ? Buffer.from(content, 'utf8') : content;
+    const watch = watchFor(uri);
     try {
         const deadline = Date.now() + 45_000;
         while (!watch.reported()) {
-            assert.ok(Date.now() < deadline, `VS Code never reported a change to ${name}`);
-            await vscode.workspace.fs.writeFile(fixture(name), Buffer.from(content, 'utf8'));
+            assert.ok(Date.now() < deadline, `VS Code never reported a change to ${uri.fsPath}`);
+            await vscode.workspace.fs.writeFile(uri, bytes);
             // Several times the 75 ms or so over which VS Code gathers events.
             const again = Date.now() + 1_000;
             while (!watch.reported() && Date.now() < again) await new Promise(resolve => setTimeout(resolve, 25));
