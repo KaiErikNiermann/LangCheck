@@ -17,7 +17,7 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 
-import { eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
+import { codeActions, eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
 
 const BUDGET_MS = 45_000;
 const SCHEMA = '.langcheck/schemas/toy.yaml';
@@ -142,5 +142,29 @@ suite('SLS schemas', () => {
             'the newly-prose line to be checked',
             words => words.has(IN_SKIPPED) && words.has(IN_PROSE),
         );
+    });
+});
+
+suite('a format VS Code has no language for', () => {
+    test('a Typst file is checked when it is opened and saved, and has its fixes', async function () {
+        this.timeout(2 * BUDGET_MS + 15_000);
+        const typst = await openInEditor(fixture('plain.typ'));
+        assert.strictEqual(typst.languageId, 'plaintext', 'VS Code knows Typst now, so this no longer tests the fallback');
+        await eventually('the open file to be checked', () => (flagged(typst).has('recieve') ? true : undefined), BUDGET_MS);
+
+        const at = typst.positionAt(typst.getText().indexOf('recieve') + 1);
+        const actions = await codeActions(typst.uri, new vscode.Range(at, at));
+        assert.ok(actions.some(action => action.title.includes('receive')), JSON.stringify(actions.map(a => a.title)));
+
+        const editor = await vscode.window.showTextDocument(typst, { preview: false });
+        const end = typst.positionAt(typst.getText().length);
+        try {
+            await editor.edit(edit => edit.insert(end, 'Anothr line.\n'));
+            await typst.save();
+            await eventually('the saved line to be checked', () => (flagged(typst).has('anothr') ? true : undefined), BUDGET_MS);
+        } finally {
+            await editor.edit(edit => edit.delete(new vscode.Range(end, typst.positionAt(typst.getText().length))));
+            await typst.save();
+        }
     });
 });

@@ -504,6 +504,8 @@ interface CodeActionProvider {
 
 interface Selector {
     readonly language?: string;
+    /** A file name glob. Never matched: what a page edits has a language and no file. */
+    readonly pattern?: string;
 }
 
 interface HoverProvider {
@@ -531,7 +533,7 @@ interface Registration<P> {
 }
 
 const matches = (registration: Registration<unknown>, doc: TextDocument): boolean =>
-    registration.selector.some((s) => s.language === undefined || s.language === doc.languageId);
+    registration.selector.some((s) => (s.language === undefined ? s.pattern === undefined : s.language === doc.languageId));
 
 const hoverText = (content: HoverContent): string => (typeof content === 'string' ? content : content.value);
 const labelText = (label: InlayHint['label']): string => (typeof label === 'string' ? label : label.map((p) => p.value).join(''));

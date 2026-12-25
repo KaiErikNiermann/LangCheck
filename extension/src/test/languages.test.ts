@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type * as vscode from 'vscode';
 
-import { checkableFilesGlob, checkedLanguageId } from '../checking/languages';
+import { checkableFilesGlob, checkedLanguageId, isCheckableIn } from '../checking/languages';
 
 const document = (fileName: string, languageId: string) => ({ fileName, languageId }) as vscode.TextDocument;
 
@@ -36,4 +36,21 @@ describe('checkedLanguageId', () => {
 
 it('checkableFilesGlob takes in the extensions schemas add', () => {
     expect(checkableFilesGlob(new Set(['adoc']))).toMatch(/^\*\*\/\*\.\{md,.*,typ,.*,adoc\}$/);
+});
+
+describe('isCheckableIn', () => {
+    it.each([
+        ['/w/a.md', 'markdown', true],
+        // Known by what the file is called alone.
+        ['/w/a.typ', 'plaintext', true],
+        ['/w/a.rst', 'restructuredtext', true],
+        ['/w/a.adoc', 'plaintext', true],
+        ['/w/a.txt', 'plaintext', false],
+        ['/w/a.ts', 'typescript', false],
+        ['Untitled-1', 'plaintext', false],
+        // A REST Client request, not reStructuredText.
+        ['/w/a.rest', 'http', false],
+    ])('%s, %s in VS Code: %s', (fileName, languageId, checkable) => {
+        expect(isCheckableIn(document(fileName, languageId), new Set(['adoc']))).toBe(checkable);
+    });
 });

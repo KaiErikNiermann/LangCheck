@@ -36,8 +36,8 @@ export const __workspace: { folders: { uri: Uri; name: string; index: number }[]
 function describeArg(arg: unknown): string {
     if (typeof arg === 'string') return JSON.stringify(arg);
     if (arg instanceof RelativePattern) return `RelativePattern(${JSON.stringify(arg.pattern)})`;
-    if (Array.isArray(arg) && arg.every(a => typeof a === 'object' && a !== null && 'language' in a)) {
-        return `[${arg.map(a => (a as { language: string }).language).join(',')}]`;
+    if (Array.isArray(arg) && arg.every(a => typeof a === 'object' && a !== null && ('language' in a || 'pattern' in a))) {
+        return `[${(arg as { language?: string; pattern?: string }[]).map(a => a.language ?? a.pattern).join(',')}]`;
     }
     if (arg instanceof Uri) return `Uri(${arg.path})`;
     return typeof arg;

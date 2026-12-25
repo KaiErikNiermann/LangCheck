@@ -44,23 +44,30 @@ export function checkableFilesGlob(schemaExtensions: ReadonlySet<string>): strin
     return `**/*.{${extensions.join(',')}}`;
 }
 
-/** The document selector the providers register for. A fresh array each call, as registration takes one. */
-export function supportedLanguageSelector(): { language: string }[] {
-    return SUPPORTED_LANGUAGES.map(lang => ({ language: lang }));
+/**
+ * The document selector the providers register for: each language, and each
+ * file extension for a file VS Code has under another id. A fresh array each
+ * call, as registration takes one.
+ */
+export function supportedLanguageSelector(): { language?: string; pattern?: string }[] {
+    return [
+        ...SUPPORTED_LANGUAGES.map(language => ({ language })),
+        { pattern: `**/*.{${[...LANGUAGE_OF_EXTENSION.keys(), 'Rnw'].join(',')}}` },
+    ];
 }
 
 /**
  * Whether this extension should check a document.
  *
- * Two ways to qualify. VS Code's language id, for the formats there are
- * grammars for -- and the file's extension, for the ones only an SLS
- * schema handles. A schema language has no language id in VS Code, so
- * checking the id alone made every schema unreachable from the editor
- * however correct it was: the core would have used it, and was never
- * asked.
+ * Two ways to qualify. VS Code's language id, and the file's extension,
+ * for a format VS Code has no id for: a Typst file without an extension
+ * for it is `plaintext`, reStructuredText goes by `restructuredtext`, and
+ * what an SLS schema handles has no id at all.
  */
 export function isCheckableIn(document: vscode.TextDocument, schemaExtensions: ReadonlySet<string>): boolean {
     if (SUPPORTED_LANGUAGES.includes(document.languageId)) return true;
     const extension = extensionOf(document);
-    return extension.length > 0 && schemaExtensions.has(extension);
+    if (schemaExtensions.has(extension)) return true;
+    // `.rest` is also what the REST Client extension keeps its requests in.
+    return LANGUAGE_OF_EXTENSION.has(extension) && document.languageId !== 'http';
 }
