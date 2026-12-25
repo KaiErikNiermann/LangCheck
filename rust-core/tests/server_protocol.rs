@@ -1223,3 +1223,55 @@ fn a_site_dictionary_that_cannot_be_kept_is_used_and_reported() {
     );
     child.kill().ok();
 }
+
+/// Indexes the workspace at `root`, and returns once the server says it is done.
+fn index_workspace(root: &std::path::Path, db: &std::path::Path) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_language-check-server"))
+        .env("RUST_LOG", "info")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the server binary runs");
+    let request = request::Payload::Initialize(InitializeRequest {
+        workspace_root: root.to_string_lossy().into_owned(),
+        db_path: Some(db.to_string_lossy().into_owned()),
+        index_on_open: Some(true),
+        ..Default::default()
+    });
+    ask(&mut child, 1, request);
+    let log = std::io::BufReader::new(child.stderr.take().expect("stderr"));
+    let finished = std::io::BufRead::lines(log)
+        .map_while(Result::ok)
+        .any(|line| line.contains("Finished workspace indexing"));
+    assert!(finished, "the server ended before it had indexed");
+    child.kill().ok();
+    child.wait().ok();
+}
+
+/// What indexing stores is what the engines said: the dictionary filters it on
+/// the way out, so a word taken off the list is reported again.
+#[test]
+fn an_indexed_result_is_filtered_when_shown_not_when_stored() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().expect("a real path");
+    let db = root.join("index.db");
+    let text = "We met Wrodle at the cafe.\n";
+    let file = root.join("doc.md");
+    std::fs::write(&file, text).unwrap();
+    std::fs::create_dir(root.join(".languagecheck")).unwrap();
+    std::fs::write(root.join(".languagecheck/dictionary.txt"), "wrodle\n").unwrap();
+    index_workspace(&root, &db);
+
+    std::fs::write(root.join(".languagecheck/dictionary.txt"), "").unwrap();
+    let mut child = server();
+    initialize(&mut child, &root, &db);
+    let answer = check(&mut child, 10, text, None, file.to_str());
+    assert!(answer.served_from_cache, "the indexed result was stored");
+    assert!(
+        !rules_at(&answer, text, "Wrodle").is_empty(),
+        "{:?}",
+        findings(&answer)
+    );
+    child.kill().ok();
+}

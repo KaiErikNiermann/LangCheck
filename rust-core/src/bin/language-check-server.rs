@@ -118,10 +118,11 @@ async fn process_file_for_indexing(
         warn!(file = %file_path.display(), "Indexing batch failed: {e}");
         Vec::new()
     });
-    let directives = InlineDirectives::parse(&text);
+    // Stored as the engines said it, not as it would be shown: a check
+    // answered from the store filters it then, against the dictionary and
+    // ignores of that moment.
     for (range, mut diagnostics) in ranges.iter().zip(batch) {
         range.adopt_diagnostics(&text, &mut diagnostics);
-        retain_visible(&mut diagnostics, &text, &state.suppression(&directives));
         all_diagnostics.extend(diagnostics);
 
         tokio::task::yield_now().await;
