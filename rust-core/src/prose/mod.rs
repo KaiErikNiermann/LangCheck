@@ -718,8 +718,94 @@ const fn separates_words(c: char) -> bool {
 /// Whether the character ending at byte `pos` (i.e. just before it) separates words.
 fn byte_before_separates(text: &str, pos: usize) -> bool {
     text.get(..pos)
-        .and_then(|s| s.chars().next_back())
-        .is_some_and(separates_words)
+        .is_some_and(|before| before.ends_with(separates_words) || opens_running_text(before))
+}
+
+/// Commands whose braces hold words of the sentence around them.
+///
+/// Any other's may hold a key, a file name or code, and are left alone.
+const TEXT_COMMANDS: &[&str] = &[
+    "emph",
+    "textbf",
+    "textit",
+    "textsl",
+    "textsc",
+    "textsf",
+    "textrm",
+    "textmd",
+    "textup",
+    "textnormal",
+    "underline",
+    "enquote",
+    "text",
+    "mbox",
+    "footnote",
+    "caption",
+    "title",
+    "part",
+    "chapter",
+    "section",
+    "subsection",
+    "subsubsection",
+    "paragraph",
+    "subparagraph",
+];
+
+/// Whether `before` ends in a brace that a word of its own follows: `\emph{`, or a bare `{`.
+///
+/// Not one inside a word (`un{`, `un\emph{`), nor an accent's (`\"{`, `\v{`).
+fn opens_running_text(before: &str) -> bool {
+    let Some(before) = before.strip_suffix('{') else {
+        return false;
+    };
+    let starred = before.strip_suffix('*').unwrap_or(before);
+    let outside = starred.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let name = &starred[outside.len()..];
+    let outside = if name.is_empty() {
+        before
+    } else if let Some(outside) = outside.strip_suffix('\\')
+        && TEXT_COMMANDS.contains(&name)
+    {
+        outside
+    } else {
+        return false;
+    };
+    // A bare brace after a command, `\emx {` or `\index{a}{`, may be its argument.
+    match outside.chars().next_back() {
+        None | Some('(' | '[' | '-' | '~') => true,
+        Some('{') => opens_running_text(outside),
+        Some(c) => c.is_whitespace() && (!name.is_empty() || !ends_in_command(outside.trim_end())),
+    }
+}
+
+/// Whether `text` ends in a command, with or without arguments: `\emx`, `\putfig{a}`.
+fn ends_in_command(text: &str) -> bool {
+    text.ends_with(['}', ']'])
+        || text
+            .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+            .ends_with('\\')
+}
+
+/// Whether the `}` at byte `pos` ends a word: its brace opened running text,
+/// and no more of the word comes after it.
+fn closes_running_text(text: &str, pos: usize) -> bool {
+    let rest = text[pos..].trim_start_matches('}');
+    let accent = rest
+        .strip_prefix('\\')
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_punctuation()));
+    if !text[pos..].starts_with('}') || rest.starts_with(char::is_alphanumeric) || accent {
+        return false;
+    }
+    let mut depth = 0_usize;
+    for (at, c) in text[..pos].char_indices().rev() {
+        match c {
+            '}' => depth += 1,
+            '{' if depth == 0 => return opens_running_text(&text[..=at]),
+            '{' => depth -= 1,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// What is written right after a word without being part of it: a footnote, a
@@ -737,7 +823,9 @@ const MARKS: &[&str] = &[
 /// Whether what starts at byte `pos` separates words.
 fn byte_at_separates(text: &str, pos: usize) -> bool {
     text.get(pos..).is_some_and(|rest| {
-        rest.starts_with(separates_words) || MARKS.iter().any(|mark| rest.starts_with(mark))
+        rest.starts_with(separates_words)
+            || closes_running_text(text, pos)
+            || MARKS.iter().any(|mark| rest.starts_with(mark))
     })
 }
 
@@ -1372,6 +1460,51 @@ mod tests {
         );
         // First and last word of the content block both keep their typos.
         assert!(!range.suppresses_diagnostic(text, 8, 11, "spelling.typo"));
+    }
+
+    #[test]
+    fn a_word_that_fills_its_braces_is_whole_and_a_part_of_one_is_not() {
+        for (text, fragment) in [
+            (r"We \emph{wrd} it.", false),
+            (r"We \textbf{wrd it}.", false),
+            (r"We {wrd} it.", false),
+            (r"We {\emph{wrd}} it.", false),
+            (r"We \emph{wrd}\footnote{x} it.", false),
+            (r"\emph{wrd}ing", true),
+            (r"See \iref{wrd} it", true),
+            (r"See \emx {wrd} it", true),
+            (r"See \fig{a}{wrd} it", true),
+            (r"un\emph{wrd} it", true),
+            (r"un{wrd} it", true),
+            (r#"G\"{wrd} it"#, true),
+            (r#"\"{wrd} it"#, true),
+            (r"\v{wrd} it", true),
+            (r"\emph{wrd}\'e it", true),
+        ] {
+            let at = text.find("wrd").unwrap();
+            let after = text[at..].find(' ').map_or(text.len(), |space| at + space);
+            // The end of `wrd it}` is not its own.
+            let after = if text[at + 3..].starts_with(' ') {
+                None
+            } else {
+                Some((at + 3, after))
+            };
+            let range = ProseRange {
+                start_byte: 0,
+                end_byte: text.len(),
+                exclusions: std::iter::once((text[..at].rfind(' ').map_or(0, |i| i + 1), at))
+                    .chain(after)
+                    .collect(),
+                language: None,
+                language_span: None,
+            };
+            let start = u32::try_from(at).unwrap();
+            assert_eq!(
+                range.suppresses_diagnostic(text, start, start + 3, "spelling.typo"),
+                fragment,
+                "{text}"
+            );
+        }
     }
 
     #[test]

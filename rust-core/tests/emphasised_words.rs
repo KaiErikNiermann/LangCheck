@@ -116,6 +116,25 @@ fn a_misspelling_inside_typst_emphasis_is_reported() {
 }
 
 #[test]
+fn a_misspelling_that_fills_latex_braces_is_reported_and_a_fragment_is_not() {
+    let dir = workspace();
+    assert_eq!(
+        misspellings(
+            dir.path(),
+            "emph.tex",
+            concat!(
+                "\\documentclass{article}\n\\begin{document}\n",
+                "We \\emph{seperate} the {recieve} parts, \\textbf{wich} is a \\emph{deliberatly wrong wierd} word.\n\n",
+                "The G\\\"{o}del and \\emph{un}believable results by {B}ayes, see \\index{BUFFON} here.\n",
+                "\\end{document}\n"
+            ),
+            "latex"
+        ),
+        vec!["seperate", "recieve", "wich", "deliberatly", "wierd"]
+    );
+}
+
+#[test]
 fn a_correctly_spelled_emphasised_word_is_not_reported() {
     let dir = workspace();
     // The delimiters must not reach the speller: `_reception_` sent whole is
