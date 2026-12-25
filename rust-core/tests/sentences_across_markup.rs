@@ -5,8 +5,8 @@
 //! like a sentence that starts or ends wrong (issue 129). The text after the markup starts
 //! with a capital, since text that goes on in lower case is joined by another rule.
 
+use lang_check::prose::ExtractOptions;
 use lang_check::prose::ProseExtractor;
-use lang_check::prose::latex::LatexExtras;
 
 struct Format {
     id: &'static str,
@@ -142,7 +142,7 @@ fn is_one_range(format: &Format, between: &str) -> bool {
     let text = format.document.replacen('%', &paragraph, 1);
     let language = lang_check::languages::resolve_ts_language(format.id);
     let ranges = ProseExtractor::new(language)
-        .and_then(|mut e| e.extract(&text, format.id, &LatexExtras::default()))
+        .and_then(|mut e| e.extract(&text, format.id, &ExtractOptions::default()))
         .expect("it extracts");
     let holds = |needle: &str| {
         let at = text.find(needle).expect("it is in the document");

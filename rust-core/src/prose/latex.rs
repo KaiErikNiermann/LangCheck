@@ -117,7 +117,7 @@ const SKIP_GENERIC_COMMANDS: &[&str] = &[
 ];
 
 /// User-configurable extras for LaTeX prose extraction.
-#[derive(Default)]
+#[derive(Default, Clone, Copy)]
 pub struct LatexExtras<'a> {
     pub skip_envs: &'a [String],
     pub skip_commands: &'a [String],
@@ -454,6 +454,7 @@ const fn is_block_command(name: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::LatexExtras;
+    use crate::prose::ExtractOptions;
     use crate::prose::ProseExtractor;
     use anyhow::Result;
 
@@ -466,7 +467,7 @@ mod tests {
         let mut extractor = ProseExtractor::new(language)?;
         for odd in ['\u{FEFF}', '\u{FFFD}', '\u{E9}', '\u{1F600}'] {
             let text = format!("Some prose here \\{odd}section and teh rest of it.\n");
-            let ranges = extractor.extract(&text, "latex", &LatexExtras::default())?;
+            let ranges = extractor.extract(&text, "latex", &ExtractOptions::default())?;
             for r in &ranges {
                 assert!(
                     text.is_char_boundary(r.start_byte) && text.is_char_boundary(r.end_byte),
@@ -507,7 +508,7 @@ Another paragraph after verbatim.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -559,7 +560,7 @@ Text after display math.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -598,7 +599,7 @@ And \\lstinline!lst_token! plus \\verb*|star_token| and
 \\mintinline{rust}|mint_token| too.
 \\end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
         let prose: String = ranges.iter().map(|r| r.extract_text(text)).collect();
 
         assert!(prose.contains("A paragraph with"), "{prose:?}");
@@ -631,7 +632,7 @@ Hello world.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -661,7 +662,7 @@ Hello world.
         let text = r"\section{Test}
 Some text here.
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -728,7 +729,7 @@ method InsertionSortA(a : array<int>)
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -783,7 +784,7 @@ Text after algorithm.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -815,7 +816,7 @@ Some text, with a comma and more text after it.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -853,7 +854,7 @@ Some text after.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -891,7 +892,7 @@ which proves our claim.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
 
         // The sentence should bridge across the display math
         let bridged = ranges.iter().any(|r| {
@@ -961,7 +962,7 @@ the intuition here being that all elements are in sorted order.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
 
         // Should bridge across \[...\] into one chunk
         let bridged = ranges.iter().find(|r| {
@@ -1020,7 +1021,7 @@ The proof is complete.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -1064,7 +1065,7 @@ Hello world.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -1096,7 +1097,7 @@ Some real prose here.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -1140,7 +1141,7 @@ That concludes the grammar.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -1178,7 +1179,7 @@ The value $x + 1$ is positive and $y - 2$ is negative.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
 
         let range = ranges
             .iter()
@@ -1221,7 +1222,7 @@ We define \(f(x) = x^2\) for all reals.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
 
         let range = ranges
             .iter()
@@ -1256,7 +1257,7 @@ The \textsc{Foo} method solves \textbf{bar} problems.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
 
         let range = ranges
             .iter()
@@ -1308,7 +1309,7 @@ Text after custom env.
 \end{document}
 ";
         // Without extra skip envs, prooftree content is extracted
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -1320,9 +1321,11 @@ Text after custom env.
 
         // With extra skip envs, prooftree content is skipped
         let extra = vec!["prooftree".to_string()];
-        let extras = LatexExtras {
-            skip_envs: &extra,
-            ..LatexExtras::default()
+        let extras = ExtractOptions {
+            latex: LatexExtras {
+                skip_envs: &extra,
+                ..LatexExtras::default()
+            },
         };
         let ranges = extractor.extract(text, "latex", &extras)?;
         let extracted: Vec<&str> = ranges
@@ -1357,7 +1360,7 @@ Use the \texttt{myvar} variable in your code.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
 
         // The raw range bridges across \texttt{myvar}, but extract_text
         // should strip the command and its argument via gap exclusions.
@@ -1395,7 +1398,7 @@ The \codefont{badspeling} function works.
 \end{document}
 ";
         // Without skip_commands, codefont content IS extracted as prose words
-        let ranges = extractor.extract(text, "latex", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "latex", &ExtractOptions::default())?;
         let clean_texts: Vec<_> = ranges.iter().map(|r| r.extract_text(text)).collect();
         assert!(
             clean_texts.iter().any(|t| t.contains("badspeling")),
@@ -1405,9 +1408,11 @@ The \codefont{badspeling} function works.
         // With skip_commands, the word node inside \codefont is not collected,
         // and extract_text strips the gap command — so "badspeling" disappears.
         let skip_cmds = vec!["codefont".to_string()];
-        let extras = LatexExtras {
-            skip_commands: &skip_cmds,
-            ..LatexExtras::default()
+        let extras = ExtractOptions {
+            latex: LatexExtras {
+                skip_commands: &skip_cmds,
+                ..LatexExtras::default()
+            },
         };
         let ranges = extractor.extract(text, "latex", &extras)?;
         let range = ranges

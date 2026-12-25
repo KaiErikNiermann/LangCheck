@@ -5,7 +5,7 @@ use std::env;
 use std::fs;
 
 use anyhow::{Result, anyhow};
-use lang_check::prose::{ProseExtractor, latex::LatexExtras};
+use lang_check::prose::{ExtractOptions, ProseExtractor};
 
 fn dump(node: tree_sitter::Node, src: &str, depth: usize) {
     let text = &src[node.start_byte()..node.end_byte()];
@@ -45,7 +45,7 @@ fn main() -> Result<()> {
 
     println!("\n--- prose ---");
     let mut extractor = ProseExtractor::new(language)?;
-    for range in extractor.extract(&src, lang_id, &LatexExtras::default())? {
+    for range in extractor.extract(&src, lang_id, &ExtractOptions::default())? {
         println!(
             "[{}..{}] exclusions={:?} {:?}",
             range.start_byte,

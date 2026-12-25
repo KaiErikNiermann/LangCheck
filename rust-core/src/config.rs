@@ -177,7 +177,7 @@ pub struct LanguageConfig {
 ///       - prooftree
 ///       - mycustomenv
 /// ```
-#[derive(Debug, Serialize, Deserialize, JsonSchema, Clone, Default)]
+#[derive(Debug, Serialize, Deserialize, JsonSchema, Clone, Default, PartialEq, Eq)]
 pub struct LaTeXConfig {
     /// Extra environment names to skip during prose extraction.
     /// These are checked in addition to the built-in skip list.

@@ -620,7 +620,7 @@ async fn visible_findings(
         lang,
         Some(path),
         Some(schema_registry),
-        &prose::latex::LatexExtras::default(),
+        &prose::ExtractOptions::default(),
     )?;
     let units = prose::range_units(
         &ranges,

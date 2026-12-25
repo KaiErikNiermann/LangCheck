@@ -20,7 +20,7 @@
 //! valid too, not merely parseable.
 
 use anyhow::Result;
-use lang_check::prose::{ProseExtractor, latex::LatexExtras};
+use lang_check::prose::{ExtractOptions, ProseExtractor};
 use rand::SeedableRng;
 use rand::rngs::SmallRng;
 use rand::seq::SliceRandom;
@@ -183,7 +183,7 @@ fn fuzz_language(lang_id: &str, bank: &'static [Fragment], iterations: u64) -> R
             "{lang_id} seed {seed}: composed document does not parse\n{doc}"
         );
 
-        let ranges = extractor.extract(&doc, lang_id, &LatexExtras::default())?;
+        let ranges = extractor.extract(&doc, lang_id, &ExtractOptions::default())?;
         let extracted: String = ranges
             .iter()
             .map(|range| range.extract_text(&doc).into_owned())

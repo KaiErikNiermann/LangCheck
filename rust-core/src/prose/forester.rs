@@ -455,7 +455,7 @@ fn find_math_regions(text: &str) -> Vec<(usize, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use crate::prose::latex::LatexExtras;
+    use crate::prose::ExtractOptions;
     use crate::prose::{ProseExtractor, ProseRange};
     use anyhow::Result;
 
@@ -486,7 +486,7 @@ mod tests {
         let text = r"\title{Hello World}
 \p{This is a paragraph.}
 ";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -511,7 +511,7 @@ mod tests {
         // Display math between paragraphs (separated by blank line) should
         // not appear in prose ranges.
         let text = "\\p{Text before math.}\n\n##{\\int_0^1 f(x) \\, dx}\n\n\\p{Text after math.}\n";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -541,7 +541,7 @@ mod tests {
 \ref{tree-0001}
 \p{Some actual prose.}
 ";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -568,7 +568,7 @@ mod tests {
         let mut extractor = forester_extractor()?;
 
         let text = "\\p{Before code.}\n```\nfn main() {}\n```\n\\p{After code.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -595,7 +595,7 @@ mod tests {
         let mut extractor = forester_extractor()?;
 
         let text = r"\p{This has \em{emphasized} words in it.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -620,7 +620,7 @@ mod tests {
   x^2 + y^2 = z^2
 }
 which proves our claim.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         // Should bridge across display math
         let bridged = ranges.iter().find(|r| {
@@ -662,7 +662,7 @@ which proves our claim.}";
         let mut extractor = forester_extractor()?;
 
         let text = r"\ol{\li{Item one}\li{Item two}\li{Item three}}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         // Each \li should be a separate prose range — never merged into one sentence
         assert!(
@@ -691,7 +691,7 @@ which proves our claim.}";
         let mut extractor = forester_extractor()?;
 
         let text = r"\p{The value #{x + y} is positive.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -724,7 +724,7 @@ which proves our claim.}";
         let mut extractor = forester_extractor()?;
 
         let text = r"\p{Let #{F} be a functor.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let clean: String = ranges.iter().map(|r| r.extract_text(text)).collect();
 
         assert!(
@@ -750,7 +750,7 @@ which proves our claim.}";
         // Lowercase letter — excluded (e.g. index variables); LanguageTool would
         // otherwise grammar-check it as an English word.
         let text = r"\p{The quantity #{v} is fixed here.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let clean: String = ranges.iter().map(|r| r.extract_text(text)).collect();
         assert!(
             !clean.contains('v') && clean.contains("quantity") && clean.contains("fixed"),
@@ -760,7 +760,7 @@ which proves our claim.}";
         // Lowercase `i` — excluded; would trigger I_LOWERCASE + agreement errors.
         // Surrounding prose is chosen to contain no other 'i'.
         let text = r"\p{When #{i} equals zero we stop.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let clean: String = ranges.iter().map(|r| r.extract_text(text)).collect();
         assert!(
             !clean.contains('i') && clean.contains("equals zero"),
@@ -770,7 +770,7 @@ which proves our claim.}";
         // Uppercase pronoun `I` — excluded; reads as the pronoun, not a math
         // object. Surrounding prose contains no other capital 'I'.
         let text = r"\p{Here #{I} denotes the unit.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let clean: String = ranges.iter().map(|r| r.extract_text(text)).collect();
         assert!(
             !clean.contains('I') && clean.contains("denotes the unit"),
@@ -779,7 +779,7 @@ which proves our claim.}";
 
         // Multi-character math is still excluded
         let text = r"\p{The value #{xy} is large.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let clean: String = ranges.iter().map(|r| r.extract_text(text)).collect();
         assert!(
             !clean.contains("xy"),
@@ -788,7 +788,7 @@ which proves our claim.}";
 
         // Digit is not a letter — should be excluded
         let text = r"\p{The number #{3} is odd.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let clean: String = ranges.iter().map(|r| r.extract_text(text)).collect();
         assert!(
             !clean.contains('3'),
@@ -804,7 +804,7 @@ which proves our claim.}";
 
         // Whitespace around the letter inside math
         let text = r"\p{Let #{ G } be a group.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let clean: String = ranges.iter().map(|r| r.extract_text(text)).collect();
 
         assert!(
@@ -823,7 +823,7 @@ which proves our claim.}";
         // which LanguageTool reads as a closer — the closing quotes were then
         // reported as `EN_UNPAIRED_QUOTES`. Every quote must still hug a word.
         let text = r##"\p{This is why "#{R} is Noetherian" and "#{m} is a ring map" agree.}"##;
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let clean = clean_text(&ranges, text);
 
         for (i, _) in clean.match_indices('"') {
@@ -860,7 +860,7 @@ which proves our claim.}";
         // Block math with real newlines inside \p — tree-sitter parses ##{...}
         // as display_math which is in SKIP_KINDS, so it should be excluded.
         let text = "\\p{Consider the equation\n##{  x^2 + y^2 = z^2 }\nwhich is well known.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         // The math content should not appear in extracted prose
         for range in &ranges {
@@ -900,7 +900,7 @@ which proves our claim.}";
         let text = r"\solution{
   \p{Prose inside unknown wrapper.}
 }";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -925,7 +925,7 @@ which proves our claim.}";
         let text = r"\p{Real prose here.}
 \mymacro{macro content}
 \p{More real prose.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -953,7 +953,7 @@ which proves our claim.}";
 \p{First paragraph.}
 \p{Second paragraph.}
 }";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -994,7 +994,7 @@ which proves our claim.}";
   \end{align*}
 }
 which completes the proof.}}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         for range in &ranges {
             let clean = range.extract_text(text);
@@ -1038,7 +1038,7 @@ which completes the proof.}}";
         let mut extractor = forester_extractor()?;
 
         let text = r"\p{This has \em{emphasized} words.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         let range = ranges
             .iter()
@@ -1081,7 +1081,7 @@ which completes the proof.}}";
         // Unknown inline macros like \cf{...} should be excluded from prose
         // (their content is not checked) while surrounding prose bridges.
         let text = r"\li{The carrier \cf{Fin A.n} is important.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         for range in &ranges {
             let clean = range.extract_text(text);
@@ -1120,7 +1120,7 @@ which completes the proof.}}";
   U = \{A, B\} \quad I = \{\texttt{taller} \mapsto \{\langle A, B\rangle\}\}
 }
 \p{Is it a model?}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         for range in &ranges {
             let clean = range.extract_text(text);
@@ -1168,7 +1168,7 @@ which completes the proof.}}";
   \end{align*}
 }
 \p{Evaluate the terms.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         for range in &ranges {
             let clean = range.extract_text(text);
@@ -1213,7 +1213,7 @@ which completes the proof.}}";
     }
     is the structure now a model?
   }";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         for range in &ranges {
             let clean = range.extract_text(text);
@@ -1256,7 +1256,7 @@ which completes the proof.}}";
     \li{Second item.}
   }
 }";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -1286,7 +1286,7 @@ which completes the proof.}}";
 
         // Multiple inline math expressions in a single \li — all should be excluded
         let text = r"\li{#{p(a)} evaluates to #{\top} because #{a = \alpha}.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         for range in &ranges {
             let clean = range.extract_text(text);
@@ -1333,7 +1333,7 @@ which completes the proof.}}";
   U = \{A, B\}
 }
 \p{Done.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         for range in &ranges {
             let clean = range.extract_text(text);
@@ -1394,7 +1394,7 @@ which completes the proof.}}";
         let mut extractor = forester_extractor()?;
 
         let text = r"\p{The family #{\mathcal F = \{W, R\} } is coherent.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         // Math should be excluded
         for range in &ranges {
@@ -1432,7 +1432,7 @@ which completes the proof.}}";
         let text = r"\li{
 \strong{Explanation}: We know this since the \em{necessarily} modality.
 }";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         for range in &ranges {
             let clean = range.extract_text(text);
@@ -1473,7 +1473,7 @@ which completes the proof.}}";
   c &= \{d, e\}
 }
 so the result follows.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         for range in &ranges {
             let clean = range.extract_text(text);
@@ -1511,7 +1511,7 @@ so the result follows.}";
         let mut extractor = forester_extractor()?;
 
         let text = r"\p{See [frame](006j) for details.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         let all_text: String = ranges
             .iter()
@@ -1548,7 +1548,7 @@ so the result follows.}";
         let mut extractor = forester_extractor()?;
 
         let text = r"\p{apply [De Morgan's laws](000g) to push}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         let all_text: String = ranges
             .iter()
@@ -1590,7 +1590,7 @@ so the result follows.}";
     | `(ex{ $x:ident }) => pure $x
 }
 \p{This defines the syntax.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let all_clean: String = ranges
             .iter()
             .map(|r| r.extract_text(text).into_owned())
@@ -1624,7 +1624,7 @@ so the result follows.}";
         // Inline \code{...} holds code/identifiers, not prose: its content must
         // be skipped while the surrounding sentence is still extracted.
         let text = r"\p{Call \code{teh_function} to begin the proccess.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let all_clean: String = ranges
             .iter()
             .map(|r| r.extract_text(text).into_owned())
@@ -1663,7 +1663,7 @@ so the result follows.}";
         // `!{...}` holds verbatim markup for another language (here TeX), so its
         // body must not be spell-checked even though it reads like words.
         let text = r"\p{See \texfig!{\node{teh mispelt lable};} for the proccess.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let all_clean = clean_text(&ranges, text);
 
         assert!(
@@ -1693,7 +1693,7 @@ so the result follows.}";
         // The group must close at its own matching brace, not the first one:
         // everything up to the last `}` of the argument is verbatim.
         let text = r"\p{Before \texfig!{\tikz{aaa}{bbb} and {ccc}} after.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let all_clean = clean_text(&ranges, text);
 
         for leaked in ["aaa", "bbb", "ccc", "tikz"] {
@@ -1716,7 +1716,7 @@ so the result follows.}";
 
         // A `!{...}` group need not follow a command name.
         let text = r"\p{Alpha !{\raw{teh mispelt}} omega.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let all_clean = clean_text(&ranges, text);
 
         assert!(
@@ -1738,7 +1738,7 @@ so the result follows.}";
         // Splitting `!` out of the text token (so the scanner is offered the
         // `!{` opener) must not fragment ordinary prose containing `!`.
         let text = r"\p{What a mispelt sentance! It is stil wrong!}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let all_clean = clean_text(&ranges, text);
 
         for kept in ["mispelt", "sentance!", "stil", "wrong!"] {
@@ -1759,7 +1759,7 @@ so the result follows.}";
         // .!? and the second starts lowercase. They must be checked as one
         // block so "continuation" isn't flagged as an uncapitalized sentence.
         let text = r"\p{Here is something} ##{x = 5} \p{continuation of the idea.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         assert_eq!(
             ranges.len(),
@@ -1785,7 +1785,7 @@ so the result follows.}";
 
         // Both blocks are complete, capitalized sentences — keep them separate.
         let text = r"\p{First complete sentence.} \p{Second complete sentence.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         assert_eq!(
             ranges.len(),
             2,
@@ -1801,7 +1801,7 @@ so the result follows.}";
         // Two complete sentences would normally stay separate; a
         // `lang-check-begin block` region forces them into one checked unit.
         let text = "% lang-check-begin block\n\\p{First complete sentence.}\n\\p{Second complete sentence.}\n% lang-check-end";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         assert_eq!(
             ranges.len(),
             1,
@@ -1819,7 +1819,7 @@ so the result follows.}";
   \title{Local truth}
   \p{Some prose about local truth.}
 }";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let all_clean: String = ranges
             .iter()
             .map(|r| r.extract_text(text).into_owned())
@@ -1847,7 +1847,7 @@ so the result follows.}";
         let mut extractor = forester_extractor()?;
 
         let text = r"\title{Negation Normal Form (NNF)}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let all_text: String = ranges
             .iter()
             .map(|r| r.extract_text(text).into_owned())
@@ -1871,7 +1871,7 @@ so the result follows.}";
         let mut extractor = forester_extractor()?;
 
         let text = r"\p{A formula is in Negation Normal Form (NNF) if negation is only applied to literals.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let all_text: String = ranges
             .iter()
             .map(|r| r.extract_text(text).into_owned())
@@ -1895,7 +1895,7 @@ so the result follows.}";
         let mut extractor = forester_extractor()?;
 
         let text = r"\p{See [\em{some text}](link-to-ignore) for details.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let all_text: String = ranges
             .iter()
             .map(|r| r.extract_text(text).into_owned())
@@ -1923,7 +1923,7 @@ so the result follows.}";
         let mut extractor = forester_extractor()?;
 
         let text = r"\p{See [\strong{\em{nested}}](addr) here.}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
         let all_text: String = ranges
             .iter()
             .map(|r| r.extract_text(text).into_owned())
@@ -1951,7 +1951,7 @@ so the result follows.}";
         let mut extractor = forester_extractor()?;
 
         let text = r"\p{formulas are in [\em{Negation Normal Form}](000e) which in short}";
-        let ranges = extractor.extract(text, "forester", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "forester", &ExtractOptions::default())?;
 
         assert_eq!(
             ranges.len(),

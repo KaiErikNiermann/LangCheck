@@ -3,7 +3,7 @@
 //! An overflow aborts the process, so the editor loses the server with every open
 //! document. The server checks on threads with 2 MiB of stack, and so does this.
 
-use lang_check::prose::{ProseExtractor, latex::LatexExtras};
+use lang_check::prose::{ExtractOptions, ProseExtractor};
 
 /// The number of ranges in `text`, or the error.
 fn extract(id: &'static str, text: String) -> Result<usize, String> {
@@ -12,7 +12,7 @@ fn extract(id: &'static str, text: String) -> Result<usize, String> {
         .spawn(move || {
             let language = lang_check::languages::resolve_ts_language(id);
             ProseExtractor::new(language)
-                .and_then(|mut e| e.extract(&text, id, &LatexExtras::default()))
+                .and_then(|mut e| e.extract(&text, id, &ExtractOptions::default()))
                 .map(|ranges| ranges.len())
                 .map_err(|e| e.to_string())
         })

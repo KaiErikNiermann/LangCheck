@@ -338,7 +338,7 @@ impl Backend {
             canonical,
             None,
             Some(&state.schemas),
-            &state.latex_extras(),
+            &state.extract_options(),
         );
 
         let ranges = match extraction {

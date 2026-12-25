@@ -2,8 +2,8 @@
 
 use lang_check::engines::{Engine, HarperEngine};
 use lang_check::insights::ProseInsights;
+use lang_check::prose::ExtractOptions;
 use lang_check::prose::ProseExtractor;
-use lang_check::prose::latex::LatexExtras;
 use lang_check::rules::RuleNormalizer;
 
 fn main() {
@@ -108,7 +108,7 @@ fn bench_extract(
     bencher
         .with_inputs(|| ProseExtractor::new(language.clone()).unwrap())
         .bench_local_refs(|ext| {
-            ext.extract(text, language_id, &LatexExtras::default())
+            ext.extract(text, language_id, &ExtractOptions::default())
                 .unwrap()
         });
 }

@@ -26,10 +26,34 @@ use tracing::warn;
 use tree_sitter::{Language, Parser};
 
 use crate::checker::Diagnostic;
+use crate::config::{Config, LaTeXConfig};
 use crate::ignore_rules::{DirectiveRegion, IgnoreParser};
 use crate::scoping::{ScopeParser, ScopedRegion};
 
 use crate::sls::SchemaRegistry;
+
+/// What the workspace config changes about how a document is read.
+#[derive(Default, Clone, Copy)]
+pub struct ExtractOptions<'a> {
+    pub latex: latex::LatexExtras<'a>,
+}
+
+impl<'a> ExtractOptions<'a> {
+    #[must_use]
+    pub fn from_config(config: &'a Config) -> Self {
+        Self::new(&config.languages.latex)
+    }
+
+    #[must_use]
+    pub fn new(latex: &'a LaTeXConfig) -> Self {
+        Self {
+            latex: latex::LatexExtras {
+                skip_envs: &latex.skip_environments,
+                skip_commands: &latex.skip_commands,
+            },
+        }
+    }
+}
 
 pub struct ProseExtractor {
     parser: Parser,
@@ -60,7 +84,7 @@ impl ProseExtractor {
         &mut self,
         text: &str,
         lang_id: &str,
-        latex_extras: &latex::LatexExtras,
+        options: &ExtractOptions,
     ) -> Result<Vec<ProseRange>> {
         // What the parser reads, which only differs from `text` where a
         // grammar would abort or go quadratic on it, or for Sweave's R code;
@@ -87,8 +111,8 @@ impl ProseExtractor {
         let root = tree.root_node();
 
         let ranges = match lang_id {
-            "latex" => latex::extract(text, root, latex_extras),
-            "sweave" => latex::extract(&parsed, root, latex_extras),
+            "latex" => latex::extract(text, root, &options.latex),
+            "sweave" => latex::extract(&parsed, root, &options.latex),
             "forester" => forester::extract(text, root),
             "tinylang" => tinylang::extract(text, root),
             "rst" => rst::extract(text, root),
@@ -125,9 +149,9 @@ pub fn extract_with_fallback(
     lang_id: &str,
     path: Option<&Path>,
     schema_registry: Option<&SchemaRegistry>,
-    latex_extras: &latex::LatexExtras,
+    options: &ExtractOptions,
 ) -> Result<Vec<ProseRange>> {
-    extract_reporting_syntax(text, lang_id, path, schema_registry, latex_extras)
+    extract_reporting_syntax(text, lang_id, path, schema_registry, options)
         .map(|extraction| extraction.ranges)
 }
 
@@ -148,14 +172,14 @@ pub fn extract_reporting_syntax(
     lang_id: &str,
     path: Option<&Path>,
     schema_registry: Option<&SchemaRegistry>,
-    latex_extras: &latex::LatexExtras,
+    options: &ExtractOptions,
 ) -> Result<Extraction> {
     extract_with_range_limit(
         text,
         lang_id,
         path,
         schema_registry,
-        latex_extras,
+        options,
         crate::config::PerformanceConfig::default().max_range_bytes,
     )
 }
@@ -166,7 +190,7 @@ pub fn extract_with_range_limit(
     lang_id: &str,
     path: Option<&Path>,
     schema_registry: Option<&SchemaRegistry>,
-    latex_extras: &latex::LatexExtras,
+    options: &ExtractOptions,
     max_range_bytes: usize,
 ) -> Result<Extraction> {
     if let Some(ext) = path
@@ -184,7 +208,7 @@ pub fn extract_with_range_limit(
     let canonical_lang = crate::languages::resolve_language_id(lang_id);
     let language = crate::languages::resolve_ts_language(canonical_lang);
     let mut extractor = ProseExtractor::new(language)?;
-    let mut ranges = extractor.extract(text, canonical_lang, latex_extras)?;
+    let mut ranges = extractor.extract(text, canonical_lang, options)?;
 
     let directives = IgnoreParser::parse_directives(text);
     let resolved = IgnoreParser::resolve_all(text, &directives);
@@ -194,7 +218,7 @@ pub fn extract_with_range_limit(
         .filter(|r| r.options.doc_type.is_some())
         .collect();
     if !type_regions.is_empty() {
-        ranges = apply_type_overrides(text, ranges, &type_regions, latex_extras)?;
+        ranges = apply_type_overrides(text, ranges, &type_regions, options)?;
     }
 
     apply_language_overrides(
@@ -332,7 +356,7 @@ fn apply_type_overrides(
     text: &str,
     base_ranges: Vec<ProseRange>,
     type_regions: &[&DirectiveRegion],
-    latex_extras: &latex::LatexExtras,
+    options: &ExtractOptions,
 ) -> Result<Vec<ProseRange>> {
     let override_spans: Vec<&Range<usize>> = type_regions.iter().map(|r| &r.byte_range).collect();
 
@@ -361,7 +385,7 @@ fn apply_type_overrides(
         let slice = &text[region.byte_range.clone()];
         let ts_lang = crate::languages::resolve_ts_language(canonical);
         let mut ext = ProseExtractor::new(ts_lang)?;
-        let sub_ranges = ext.extract(slice, canonical, latex_extras)?;
+        let sub_ranges = ext.extract(slice, canonical, options)?;
 
         let offset = region.byte_range.start;
         for mut r in sub_ranges {
@@ -953,7 +977,7 @@ fn reseat_quotes_across_blanks(bytes: &mut [u8], blanked: &[(usize, usize)]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use latex::LatexExtras;
+    use ExtractOptions;
 
     /// Markdown nested past what tree-sitter-md's scanner survives, which
     /// aborted the process: a test run dies here, rather than failing, if the
@@ -967,8 +991,9 @@ mod tests {
     fn typst_nested_past_the_scanner_limit_is_extracted_not_aborted() {
         for opener in ["[", "#[", "#emph["] {
             let text = format!("{} Deep prose.", opener.repeat(1000));
-            let ranges = extract_with_fallback(&text, "typst", None, None, &LatexExtras::default())
-                .unwrap_or_else(|e| panic!("{opener}: {e}"));
+            let ranges =
+                extract_with_fallback(&text, "typst", None, None, &ExtractOptions::default())
+                    .unwrap_or_else(|e| panic!("{opener}: {e}"));
             for range in &ranges {
                 assert!(range.start_byte <= range.end_byte && range.end_byte <= text.len());
             }
@@ -989,7 +1014,7 @@ mod tests {
             ("markdown", &mixed),
             ("no-such-language", &quotes),
         ] {
-            let ranges = extract_with_fallback(text, lang, None, None, &LatexExtras::default())
+            let ranges = extract_with_fallback(text, lang, None, None, &ExtractOptions::default())
                 .unwrap_or_else(|e| panic!("{lang}: {e}"));
             for range in &ranges {
                 assert!(range.start_byte <= range.end_byte && range.end_byte <= text.len());
@@ -1255,7 +1280,7 @@ mod tests {
 
         let text =
             "# Header\n\nThis is a paragraph.\n\n```rust\nfn main() {}\n```\n\nAnother paragraph.";
-        let ranges = extractor.extract(text, "markdown", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "markdown", &ExtractOptions::default())?;
 
         assert!(ranges.len() >= 3);
 
@@ -1556,7 +1581,8 @@ Some intro text.
 
 Final paragraph.";
 
-        let ranges = extract_with_fallback(text, "markdown", None, None, &LatexExtras::default())?;
+        let ranges =
+            extract_with_fallback(text, "markdown", None, None, &ExtractOptions::default())?;
 
         let texts: Vec<&str> = ranges
             .iter()
@@ -1589,7 +1615,8 @@ Some content here.
 
 Trailing text.";
 
-        let ranges = extract_with_fallback(text, "markdown", None, None, &LatexExtras::default())?;
+        let ranges =
+            extract_with_fallback(text, "markdown", None, None, &ExtractOptions::default())?;
 
         let texts: Vec<&str> = ranges
             .iter()
@@ -1622,7 +1649,8 @@ Some LaTeX prose.
 
 Last paragraph after.";
 
-        let ranges = extract_with_fallback(text, "markdown", None, None, &LatexExtras::default())?;
+        let ranges =
+            extract_with_fallback(text, "markdown", None, None, &ExtractOptions::default())?;
 
         let texts: Vec<&str> = ranges
             .iter()
@@ -1695,9 +1723,8 @@ Last paragraph after.";
     /// extraction path so the language sources are exercised in the order they
     /// actually resolve.
     fn languages_of(text: &str, lang_id: &str, default_language: &str) -> Vec<(String, String)> {
-        let ranges =
-            extract_with_fallback(text, lang_id, None, None, &latex::LatexExtras::default())
-                .expect("extraction");
+        let ranges = extract_with_fallback(text, lang_id, None, None, &ExtractOptions::default())
+            .expect("extraction");
         range_units(&ranges, text, default_language)
             .into_iter()
             .map(|unit| (unit.passage.text.trim().to_string(), unit.language))

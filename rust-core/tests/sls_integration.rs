@@ -1,7 +1,7 @@
 #![allow(clippy::pedantic)]
 
 use lang_check::prose;
-use lang_check::prose::latex::LatexExtras;
+use lang_check::prose::ExtractOptions;
 use lang_check::sls::SchemaRegistry;
 use std::fs;
 use std::path::Path;
@@ -99,7 +99,7 @@ skip_blocks: []
         "rst",
         Some(&path),
         Some(&registry),
-        &LatexExtras::default(),
+        &ExtractOptions::default(),
     )
     .expect("built-in rst extractor should be used");
 

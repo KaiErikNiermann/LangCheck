@@ -103,8 +103,8 @@ fn is_chunk_end(line: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::prose::ExtractOptions;
     use crate::prose::ProseExtractor;
-    use crate::prose::latex::LatexExtras;
     use anyhow::Result;
 
     #[test]
@@ -200,7 +200,7 @@ Another paragraph after the R chunk.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "sweave", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "sweave", &ExtractOptions::default())?;
         let extracted: Vec<&str> = ranges
             .iter()
             .map(|r| &text[r.start_byte..r.end_byte])
@@ -240,7 +240,7 @@ Some prose after code.
 
 \end{document}
 ";
-        let ranges = extractor.extract(text, "sweave", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "sweave", &ExtractOptions::default())?;
         let all_prose: String = ranges.iter().map(|r| r.extract_text(text)).collect();
 
         assert!(

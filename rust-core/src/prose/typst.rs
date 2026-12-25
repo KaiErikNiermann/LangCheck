@@ -389,8 +389,8 @@ fn tagged_string<'a>(group: Node, text: &'a str, name: &str) -> Option<(&'a str,
 
 #[cfg(test)]
 mod tests {
+    use crate::prose::ExtractOptions;
     use crate::prose::ProseExtractor;
-    use crate::prose::latex::LatexExtras;
     use anyhow::Result;
 
     fn typst_extractor() -> Result<ProseExtractor> {
@@ -400,7 +400,7 @@ mod tests {
 
     fn extract_all_prose(text: &str) -> Result<String> {
         let mut extractor = typst_extractor()?;
-        let ranges = extractor.extract(text, "typst", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "typst", &ExtractOptions::default())?;
         Ok(ranges.iter().map(|r| r.extract_text(text)).collect())
     }
 
@@ -549,7 +549,7 @@ mod tests {
     fn paragraph_break_splits_ranges() -> Result<()> {
         let mut extractor = typst_extractor()?;
         let text = "First paragraph.\n\nSecond paragraph.\n";
-        let ranges = extractor.extract(text, "typst", &LatexExtras::default())?;
+        let ranges = extractor.extract(text, "typst", &ExtractOptions::default())?;
         assert!(
             ranges.len() >= 2,
             "Paragraph break should create separate ranges, got {} ranges",
@@ -730,7 +730,7 @@ mod tests {
     #[test]
     fn empty_document() -> Result<()> {
         let mut extractor = typst_extractor()?;
-        let ranges = extractor.extract("", "typst", &LatexExtras::default())?;
+        let ranges = extractor.extract("", "typst", &ExtractOptions::default())?;
         assert!(ranges.is_empty(), "Empty doc should produce no ranges");
         Ok(())
     }
@@ -766,7 +766,7 @@ mod tests {
     fn extract_with_languages(text: &str) -> Result<Vec<(String, Option<String>)>> {
         let mut extractor = typst_extractor()?;
         Ok(extractor
-            .extract(text, "typst", &LatexExtras::default())?
+            .extract(text, "typst", &ExtractOptions::default())?
             .iter()
             .map(|r| (r.extract_text(text).into_owned(), r.language.clone()))
             .collect())
@@ -794,7 +794,7 @@ mod tests {
     fn text_before_tag_ends(text: &str) -> Result<Vec<String>> {
         let mut extractor = typst_extractor()?;
         Ok(extractor
-            .extract(text, "typst", &LatexExtras::default())?
+            .extract(text, "typst", &ExtractOptions::default())?
             .iter()
             .filter_map(|r| r.language_span?.tag_end)
             .map(|end| text[..end].to_string())
@@ -886,7 +886,7 @@ mod tests {
     fn a_comment_on_its_own_line_leaves_no_empty_line() {
         let text = "Said before\n// a comment\nKarl said.";
         let ranges = typst_extractor()
-            .and_then(|mut e| e.extract(text, "typst", &LatexExtras::default()))
+            .and_then(|mut e| e.extract(text, "typst", &ExtractOptions::default()))
             .expect("it extracts");
         assert!(!ranges[0].extract_text(text).contains('\n'));
     }

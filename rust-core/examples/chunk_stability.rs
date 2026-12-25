@@ -4,11 +4,11 @@
 //! If a split point is chosen by distance from the range start, inserting text
 //! moves every later boundary and nothing hits.
 
-use lang_check::prose::{self, latex::LatexExtras};
+use lang_check::prose::{self, ExtractOptions};
 use std::collections::HashSet;
 
 fn chunks(text: &str, lang: &str) -> Vec<String> {
-    let ranges = prose::extract_with_fallback(text, lang, None, None, &LatexExtras::default())
+    let ranges = prose::extract_with_fallback(text, lang, None, None, &ExtractOptions::default())
         .expect("extraction");
     prose::range_texts(&ranges, text)
 }

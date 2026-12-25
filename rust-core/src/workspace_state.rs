@@ -25,7 +25,7 @@ use crate::dictionary::Dictionary;
 use crate::hashing::IgnoreStore;
 use crate::morphology::AffixAnalyzer;
 use crate::names::NameFilter;
-use crate::prose::latex::LatexExtras;
+use crate::prose::ExtractOptions;
 use crate::sls::SchemaRegistry;
 use crate::suppression::{InlineDirectives, SuppressionContext};
 
@@ -60,13 +60,10 @@ impl WorkspaceState {
         )
     }
 
-    /// The LaTeX environments and commands the config skips.
+    /// What the config changes about how a document is read.
     #[must_use]
-    pub fn latex_extras(&self) -> LatexExtras<'_> {
-        LatexExtras {
-            skip_envs: &self.config.languages.latex.skip_environments,
-            skip_commands: &self.config.languages.latex.skip_commands,
-        }
+    pub fn extract_options(&self) -> ExtractOptions<'_> {
+        ExtractOptions::from_config(&self.config)
     }
 
     /// The filters a check's diagnostics pass through, for a document whose

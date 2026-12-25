@@ -16,7 +16,7 @@
 use std::path::{Path, PathBuf};
 
 use lang_check::config::Config;
-use lang_check::prose::{self, latex::LatexExtras};
+use lang_check::prose::{self, ExtractOptions};
 
 /// A corpus file and the language id the editor would give it.
 struct Example {
@@ -54,12 +54,9 @@ fn render(example: &Example) -> String {
     let text = std::fs::read_to_string(&example.path)
         .unwrap_or_else(|e| panic!("read {}: {e}", example.path.display()));
     let config = Config::default();
-    let latex_extras = LatexExtras {
-        skip_envs: &config.languages.latex.skip_environments,
-        skip_commands: &config.languages.latex.skip_commands,
-    };
+    let options = ExtractOptions::from_config(&config);
     let extraction =
-        prose::extract_reporting_syntax(&text, example.language_id, None, None, &latex_extras)
+        prose::extract_reporting_syntax(&text, example.language_id, None, None, &options)
             .expect("extraction");
     let units = prose::range_units(&extraction.ranges, &text, "en-GB");
 

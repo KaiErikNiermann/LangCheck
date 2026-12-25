@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use super::Extraction;
+use crate::config::LaTeXConfig;
 
 /// Everything besides the text that shapes an extraction.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,8 +19,7 @@ pub struct ExtractionInputs {
     pub language: String,
     pub path: Option<PathBuf>,
     pub max_range_bytes: usize,
-    pub skip_environments: Vec<String>,
-    pub skip_commands: Vec<String>,
+    pub latex: LaTeXConfig,
     pub schemas: u64,
 }
 
@@ -65,21 +65,26 @@ impl LastExtraction {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::prose::{ProseRange, latex::LatexExtras};
+    use crate::prose::{ExtractOptions, ProseRange};
 
     fn inputs(language: &str) -> ExtractionInputs {
         ExtractionInputs {
             language: language.to_owned(),
             path: None,
             max_range_bytes: 2048,
-            skip_environments: Vec::new(),
-            skip_commands: Vec::new(),
+            latex: LaTeXConfig::default(),
             schemas: 0,
         }
     }
 
     fn extract(text: &str, language: &str) -> Result<Extraction> {
-        crate::prose::extract_reporting_syntax(text, language, None, None, &LatexExtras::default())
+        crate::prose::extract_reporting_syntax(
+            text,
+            language,
+            None,
+            None,
+            &ExtractOptions::default(),
+        )
     }
 
     fn starts(extraction: &Extraction) -> Vec<usize> {

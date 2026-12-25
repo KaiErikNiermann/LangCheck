@@ -45,7 +45,7 @@ async fn main() -> anyhow::Result<()> {
             "typst",
             None,
             None,
-            &prose::latex::LatexExtras::default(),
+            &prose::ExtractOptions::default(),
         )?;
         let spell_language = orchestrator.get_config().engines.spell_language.clone();
         let _ = orchestrator
@@ -64,7 +64,7 @@ async fn main() -> anyhow::Result<()> {
                 "typst",
                 None,
                 None,
-                &prose::latex::LatexExtras::default(),
+                &prose::ExtractOptions::default(),
             )?;
             let batch = orchestrator
                 .check_units(&prose::range_units(&ranges, &text, &spell_language))

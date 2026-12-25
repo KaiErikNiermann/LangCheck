@@ -99,7 +99,7 @@ async fn process_file_for_indexing(
         &lang_id,
         Some(file_path.as_path()),
         Some(&state.schemas),
-        &state.latex_extras(),
+        &state.extract_options(),
     )?;
     let mut all_diagnostics = Vec::new();
 
@@ -600,8 +600,7 @@ async fn main() -> Result<()> {
                         language: canonical_lang.to_owned(),
                         path: file_path.map(Path::to_path_buf),
                         max_range_bytes,
-                        skip_environments: state.config.languages.latex.skip_environments.clone(),
-                        skip_commands: state.config.languages.latex.skip_commands.clone(),
+                        latex: state.config.languages.latex.clone(),
                         schemas: state.schemas.fingerprint(),
                     };
                     let extraction =
@@ -614,7 +613,7 @@ async fn main() -> Result<()> {
                                     canonical_lang,
                                     file_path,
                                     Some(&state.schemas),
-                                    &state.latex_extras(),
+                                    &state.extract_options(),
                                     max_range_bytes,
                                 )
                             });

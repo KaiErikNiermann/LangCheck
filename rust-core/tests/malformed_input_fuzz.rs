@@ -32,7 +32,7 @@ use std::path::PathBuf;
 
 use cpu_time::ThreadTime;
 use lang_check::engines::{Engine, HarperEngine};
-use lang_check::prose::{ProseRange, extract_with_range_limit, latex::LatexExtras};
+use lang_check::prose::{ExtractOptions, ProseRange, extract_with_range_limit};
 use rand::rngs::SmallRng;
 use rand::{Rng, SeedableRng};
 
@@ -376,7 +376,7 @@ fn slow_ms() -> u128 {
 }
 
 fn fuzz_extraction(lang: &str) {
-    let extras = LatexExtras::default();
+    let extras = ExtractOptions::default();
     for seed in seeds(lang) {
         // This thread's CPU time, not wall time: the other tests in this
         // binary run in parallel, and on a busy CI runner the wall time of a
@@ -443,7 +443,7 @@ extraction_fuzz! {
 /// into the checked text, and a wrong one lands a squiggle mid-character.
 #[tokio::test]
 async fn harper_diagnostics_stay_in_bounds_on_malformed_prose() {
-    let extras = LatexExtras::default();
+    let extras = ExtractOptions::default();
     let mut engine = HarperEngine::new(&lang_check::config::HarperConfig::default());
     for lang in ["markdown", "latex", "html", "typst"] {
         // A tenth of the extraction cases: a check costs far more than a parse.

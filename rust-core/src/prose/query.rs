@@ -150,7 +150,7 @@ fn collect_inline_markup(node: Node, base: usize, out: &mut Vec<(usize, usize)>)
 
 #[cfg(test)]
 mod tests {
-    use crate::prose::{ProseExtractor, latex::LatexExtras};
+    use crate::prose::{ExtractOptions, ProseExtractor};
 
     /// What the engines are handed for a Markdown document: the prose with
     /// every excluded span blanked, which is what `extract_text` produces.
@@ -158,7 +158,7 @@ mod tests {
         let language: tree_sitter::Language = tree_sitter_md::LANGUAGE.into();
         let mut extractor = ProseExtractor::new(language).expect("extractor");
         extractor
-            .extract(markdown, "markdown", &LatexExtras::default())
+            .extract(markdown, "markdown", &ExtractOptions::default())
             .expect("extraction")
             .iter()
             .map(|r| r.extract_text(markdown).trim_end().to_string())

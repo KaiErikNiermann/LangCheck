@@ -3,8 +3,8 @@
 //! the unit tests in each language module.
 
 use anyhow::Result;
+use lang_check::prose::ExtractOptions;
 use lang_check::prose::ProseExtractor;
-use lang_check::prose::latex::LatexExtras;
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
@@ -13,7 +13,7 @@ fn extract_texts<'a>(
     text: &'a str,
     lang: &str,
 ) -> Result<Vec<String>> {
-    let ranges = extractor.extract(text, lang, &LatexExtras::default())?;
+    let ranges = extractor.extract(text, lang, &ExtractOptions::default())?;
     Ok(ranges
         .iter()
         .map(|r| r.extract_text(text).into_owned())

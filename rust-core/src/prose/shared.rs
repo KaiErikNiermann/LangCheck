@@ -542,7 +542,7 @@ pub fn is_deeper_than(tree: &tree_sitter::Tree, limit: usize) -> bool {
 pub fn checked(lang_id: &str, text: &str) -> Vec<String> {
     let language = crate::languages::resolve_ts_language(lang_id);
     super::ProseExtractor::new(language)
-        .and_then(|mut e| e.extract(text, lang_id, &super::latex::LatexExtras::default()))
+        .and_then(|mut e| e.extract(text, lang_id, &super::ExtractOptions::default()))
         .expect("it extracts")
         .iter()
         .map(|range| {

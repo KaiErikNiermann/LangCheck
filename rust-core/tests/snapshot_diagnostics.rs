@@ -2,8 +2,8 @@
 
 use lang_check::engines::{Engine, HarperEngine};
 use lang_check::insights::ProseInsights;
+use lang_check::prose::ExtractOptions;
 use lang_check::prose::ProseExtractor;
-use lang_check::prose::latex::LatexExtras;
 use lang_check::rules::RuleNormalizer;
 use serde::Serialize;
 
@@ -43,7 +43,7 @@ fn prose_extraction_basic_markdown() {
     let mut ext = ProseExtractor::new(lang).unwrap();
     let text = "# Title\n\nA paragraph.\n\n```rust\nfn main(){}\n```\n\nAnother paragraph.";
     let ranges = ext
-        .extract(text, "markdown", &LatexExtras::default())
+        .extract(text, "markdown", &ExtractOptions::default())
         .unwrap();
     let extracted: Vec<&str> = ranges
         .iter()
@@ -75,7 +75,7 @@ print('ignore this')
 Final paragraph with [a link](https://example.com).
 ";
     let ranges = ext
-        .extract(text, "markdown", &LatexExtras::default())
+        .extract(text, "markdown", &ExtractOptions::default())
         .unwrap();
     let extracted: Vec<&str> = ranges
         .iter()
@@ -89,7 +89,9 @@ fn prose_extraction_html() {
     let lang = tree_sitter_html::LANGUAGE.into();
     let mut ext = ProseExtractor::new(lang).unwrap();
     let text = "<html><body><p>Hello world.</p><script>var x = 1;</script><p>Second para.</p></body></html>";
-    let ranges = ext.extract(text, "html", &LatexExtras::default()).unwrap();
+    let ranges = ext
+        .extract(text, "html", &ExtractOptions::default())
+        .unwrap();
     let extracted: Vec<&str> = ranges
         .iter()
         .map(|r| &text[r.start_byte..r.end_byte])
@@ -102,7 +104,7 @@ fn prose_extraction_empty_markdown() {
     let lang = tree_sitter_md::LANGUAGE.into();
     let mut ext = ProseExtractor::new(lang).unwrap();
     let ranges = ext
-        .extract("", "markdown", &LatexExtras::default())
+        .extract("", "markdown", &ExtractOptions::default())
         .unwrap();
     let extracted: Vec<&str> = ranges
         .iter()
@@ -117,7 +119,7 @@ fn prose_extraction_code_only_markdown() {
     let mut ext = ProseExtractor::new(lang).unwrap();
     let text = "```rust\nfn main() {}\n```";
     let ranges = ext
-        .extract(text, "markdown", &LatexExtras::default())
+        .extract(text, "markdown", &ExtractOptions::default())
         .unwrap();
     let extracted: Vec<&str> = ranges
         .iter()
@@ -168,7 +170,9 @@ Final paragraph here.
 
 \end{document}
 ";
-    let ranges = ext.extract(text, "latex", &LatexExtras::default()).unwrap();
+    let ranges = ext
+        .extract(text, "latex", &ExtractOptions::default())
+        .unwrap();
     let extracted: Vec<&str> = ranges
         .iter()
         .map(|r| &text[r.start_byte..r.end_byte])
@@ -183,7 +187,9 @@ fn prose_extraction_latex_no_document() {
     let text = r"\section{Test Section}
 Some text without a document environment.
 ";
-    let ranges = ext.extract(text, "latex", &LatexExtras::default()).unwrap();
+    let ranges = ext
+        .extract(text, "latex", &ExtractOptions::default())
+        .unwrap();
     let extracted: Vec<&str> = ranges
         .iter()
         .map(|r| &text[r.start_byte..r.end_byte])
@@ -391,7 +397,9 @@ This is a simple paragraph with some text.
 
 Another paragraph here.
 ";
-    let ranges = ext.extract(text, "typst", &LatexExtras::default()).unwrap();
+    let ranges = ext
+        .extract(text, "typst", &ExtractOptions::default())
+        .unwrap();
     let extracted: Vec<&str> = ranges
         .iter()
         .map(|r| &text[r.start_byte..r.end_byte])
@@ -414,7 +422,9 @@ Prose after code block.
 
 Use the `println` macro here.
 ";
-    let ranges = ext.extract(text, "typst", &LatexExtras::default()).unwrap();
+    let ranges = ext
+        .extract(text, "typst", &ExtractOptions::default())
+        .unwrap();
     let extracted: Vec<&str> = ranges
         .iter()
         .map(|r| &text[r.start_byte..r.end_byte])
@@ -433,7 +443,9 @@ $ integral_0^1 f(x) dif x $
 
 After display math.
 ";
-    let ranges = ext.extract(text, "typst", &LatexExtras::default()).unwrap();
+    let ranges = ext
+        .extract(text, "typst", &ExtractOptions::default())
+        .unwrap();
     let extracted: Vec<&str> = ranges
         .iter()
         .map(|r| &text[r.start_byte..r.end_byte])
@@ -471,7 +483,9 @@ Final paragraph with a label. <conclusion>
 
 See @conclusion for details.
 ";
-    let ranges = ext.extract(text, "typst", &LatexExtras::default()).unwrap();
+    let ranges = ext
+        .extract(text, "typst", &ExtractOptions::default())
+        .unwrap();
     let extracted: Vec<&str> = ranges
         .iter()
         .map(|r| &text[r.start_byte..r.end_byte])
@@ -483,7 +497,9 @@ See @conclusion for details.
 fn prose_extraction_typst_empty() {
     let lang: tree_sitter::Language = lang_check::grammars::TYPST.into();
     let mut ext = ProseExtractor::new(lang).unwrap();
-    let ranges = ext.extract("", "typst", &LatexExtras::default()).unwrap();
+    let ranges = ext
+        .extract("", "typst", &ExtractOptions::default())
+        .unwrap();
     let extracted: Vec<&str> = ranges
         .iter()
         .map(|r| &""[r.start_byte..r.end_byte])
@@ -496,7 +512,9 @@ fn prose_extraction_typst_code_only() {
     let lang: tree_sitter::Language = lang_check::grammars::TYPST.into();
     let mut ext = ProseExtractor::new(lang).unwrap();
     let text = "#set text(size: 12pt)\n#show heading: set text(blue)\n#let x = 1\n";
-    let ranges = ext.extract(text, "typst", &LatexExtras::default()).unwrap();
+    let ranges = ext
+        .extract(text, "typst", &ExtractOptions::default())
+        .unwrap();
     let extracted: Vec<&str> = ranges
         .iter()
         .map(|r| &text[r.start_byte..r.end_byte])
