@@ -21,22 +21,38 @@ export interface VSCodeWindow {
     readonly workspace: string;
 }
 
+export interface LaunchOptions {
+    /** Further files to open, in tabs before the first. */
+    readonly alsoOpen?: readonly string[];
+    /** Further command line arguments. */
+    readonly args?: readonly string[];
+    /** The throwaway profile's user settings and keybindings. */
+    readonly settings?: Readonly<Record<string, unknown>>;
+    readonly keybindings?: readonly unknown[];
+}
+
 /**
- * Open a fresh copy of a fixture in a new VS Code window, with this extension
- * loaded from source and every other extension off, and `open` in an editor.
+ * Open a fresh copy of a fixture (a name under src/test/fixtures, or an
+ * absolute path) in a new VS Code window, with this extension loaded from
+ * source and every other extension off, and `open` in an editor.
  */
-export async function launchVSCode(fixture: string, open: string): Promise<VSCodeWindow> {
+export async function launchVSCode(fixture: string, open: string, options: LaunchOptions = {}): Promise<VSCodeWindow> {
     // The same build the e2e suite downloaded; this only fetches if missing.
     const executablePath = await downloadAndUnzipVSCode({ cachePath: path.join(EXTENSION_ROOT, '.vscode-test') });
     const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-ui-workspace-'));
-    fs.cpSync(path.join(EXTENSION_ROOT, 'src/test/fixtures', fixture), workspace, { recursive: true });
+    fs.cpSync(path.resolve(EXTENSION_ROOT, 'src/test/fixtures', fixture), workspace, { recursive: true });
     const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-ui-user-'));
+    for (const [name, content] of [['settings.json', options.settings], ['keybindings.json', options.keybindings]] as const) {
+        if (content === undefined) continue;
+        fs.mkdirSync(path.join(userData, 'User'), { recursive: true });
+        fs.writeFileSync(path.join(userData, 'User', name), JSON.stringify(content));
+    }
 
     const app = await electron.launch({
         executablePath,
         args: [
             workspace,
-            path.join(workspace, open),
+            ...[...(options.alsoOpen ?? []), open].map(file => path.join(workspace, file)),
             `--extensionDevelopmentPath=${EXTENSION_ROOT}`,
             '--disable-extensions',
             `--user-data-dir=${userData}`,
@@ -44,6 +60,7 @@ export async function launchVSCode(fixture: string, open: string): Promise<VSCod
             '--skip-release-notes',
             '--disable-workspace-trust',
             '--new-window',
+            ...(options.args ?? []),
         ],
         timeout: 60_000,
     });
