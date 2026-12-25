@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  catsearch@0.2.0:
+    hash: 10c424d614ad355fd27c4431a3a7b92fc0b26ae1250aab58471cfc87b8bd188b
+    path: patches/catsearch@0.2.0.patch
+
 importers:
 
   .:
@@ -22,7 +27,7 @@ importers:
         version: 10.4.27(postcss@8.5.35)
       catsearch:
         specifier: 0.2.0
-        version: 0.2.0(svelte@5.63.0)
+        version: 0.2.0(patch_hash=10c424d614ad355fd27c4431a3a7b92fc0b26ae1250aab58471cfc87b8bd188b)(svelte@5.63.0)
       postcss:
         specifier: ^8.5.35
         version: 8.5.35
@@ -1228,7 +1233,7 @@ snapshots:
 
   caniuse-lite@1.0.30001774: {}
 
-  catsearch@0.2.0(svelte@5.63.0):
+  catsearch@0.2.0(patch_hash=10c424d614ad355fd27c4431a3a7b92fc0b26ae1250aab58471cfc87b8bd188b)(svelte@5.63.0):
     optionalDependencies:
       svelte: 5.63.0
 

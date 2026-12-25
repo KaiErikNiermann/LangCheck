@@ -1,0 +1,2 @@
+patchedDependencies:
+  catsearch@0.2.0: patches/catsearch@0.2.0.patch

@@ -1,0 +1,49 @@
+diff --git a/dist/ui/search-bar.js b/dist/ui/search-bar.js
+index 63753734a0cc5dae89986ca81b457df59ec0f820..074a9348fe77c742edb123b749987256a7b174c9 100644
+--- a/dist/ui/search-bar.js
++++ b/dist/ui/search-bar.js
+@@ -116,6 +116,8 @@ export class SearchBar {
+     #ghost = "";
+     /** The text and caret the open suggestions were made for. */
+     #suggestedFor = "";
++    /** Closed by the person: new data does not open the suggestions again. */
++    #dismissed = false;
+     #announced = null;
+     host;
+     /** The text field: a one-line `contenteditable` with the combobox role. */
+@@ -435,6 +437,7 @@ export class SearchBar {
+         return document.activeElement === this.editor;
+     }
+     #suggest() {
++        this.#dismissed = false;
+         this.#suggestedFor = this.#where();
+         const wanted = this.#focused() && (this.#mode !== "none" || this.#ghostOn);
+         const options = wanted
+@@ -446,6 +449,7 @@ export class SearchBar {
+         this.#render(options, 0);
+     }
+     #close() {
++        this.#dismissed = true;
+         this.#render([], 0);
+     }
+     #highlight(index) {
+@@ -674,7 +678,8 @@ export class SearchBar {
+     set vocabulary(vocab) {
+         this.#vocabulary = vocab;
+         this.#walk = null;
+-        this.#suggest();
++        if (!this.#dismissed)
++            this.#suggest();
+     }
+     /** The rows "did you mean" counts its offer against; `null` when it does not. */
+     get rows() {
+@@ -683,7 +688,8 @@ export class SearchBar {
+     /** Swap the rows "did you mean" counts against (`null` to stop counting) and offer again. */
+     set rows(rows) {
+         this.#rows = rows;
+-        this.#suggest();
++        if (!this.#dismissed)
++            this.#suggest();
+     }
+     /** Replace the whole text, as a tab or a link would, and put the caret at `caret`. */
+     set(text, caret = text.length) {

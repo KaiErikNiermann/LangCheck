@@ -192,6 +192,26 @@ test('it adds every ticked word, the hidden ones too, and leaves the slip alone'
     await expect(window.page.locator('.editor-group-container .squiggly-warning')).toHaveCount(1);
 });
 
+test('suggestions closed with Escape stay closed when the words change', async () => {
+    const panel = await openWords();
+    await filter(panel).click();
+    await expect(panel.getByRole('option').first()).toBeVisible();
+    await window.page.keyboard.press('Escape');
+    await expect(panel.getByRole('option')).toHaveCount(0);
+
+    // As a check that ends just then would send them.
+    await panel.locator('body').evaluate(() => {
+        const word = { key: 'zibble', word: 'zibble', count: 1, files: ['a.md'], languages: ['en'], suggestion: '', typo: false };
+        globalThis.postMessage({ type: 'setWords', payload: { words: [word] } }, '*');
+    });
+    await expect(panel.locator('.word')).toHaveText(['zibble']);
+    await expect(panel.getByRole('option')).toHaveCount(0);
+
+    // Typing opens them again.
+    await window.page.keyboard.type('f');
+    await expect(panel.getByRole('option').first()).toBeVisible();
+});
+
 test('a word that could not be added is named and stays ticked', async () => {
     const panel = await openWords();
     // A folder where the dictionary goes: no word can be written there.
