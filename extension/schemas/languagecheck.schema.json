@@ -779,6 +779,32 @@
         }
       ]
     },
+    "TypstConfig": {
+      "additionalProperties": false,
+      "description": "How Typst functions of your own, or from packages, are read.\n\nWithout an entry a function is judged by where its call stands: with text on its\nline it is part of the sentence, alone on its lines it is not.\n\n```yaml\ntypst:\n  inline_functions: [mybold, gls]\n  aside_functions: [todo, sidenote]\n```",
+      "markdownDescription": "How Typst functions of your own, or from packages, are read.\n\nWithout an entry a function is judged by where its call stands: with text on its\nline it is part of the sentence, alone on its lines it is not.\n\n```yaml\ntypst:\n  inline_functions: [mybold, gls]\n  aside_functions: [todo, sidenote]\n```",
+      "properties": {
+        "aside_functions": {
+          "default": [],
+          "description": "Functions whose content stands beside the sentence, as a footnote's does: it\nis checked by itself and the sentence goes on after the call.",
+          "items": {
+            "type": "string"
+          },
+          "markdownDescription": "Functions whose content stands beside the sentence, as a footnote's does: it\nis checked by itself and the sentence goes on after the call.",
+          "type": "array"
+        },
+        "inline_functions": {
+          "default": [],
+          "description": "Functions whose result stands in the sentence, wherever the call is written.\nNamed as the call writes it, without `#`: `gls`, `theme.term`.",
+          "items": {
+            "type": "string"
+          },
+          "markdownDescription": "Functions whose result stands in the sentence, wherever the call is written.\nNamed as the call writes it, without `#`: `gls`, `theme.term`.",
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "ValeConfig": {
       "additionalProperties": false,
       "description": "Vale engine configuration.",
@@ -1058,6 +1084,17 @@
       },
       "default": {},
       "type": "object"
+    },
+    "typst": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/TypstConfig"
+        }
+      ],
+      "default": {
+        "aside_functions": [],
+        "inline_functions": []
+      }
     },
     "workspace": {
       "allOf": [

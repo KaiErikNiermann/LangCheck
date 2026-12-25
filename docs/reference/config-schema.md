@@ -29,6 +29,7 @@ Other editors running `yaml-language-server` can load the schema with a modeline
 | `exclude`     | `string[]`                  | See below             | Glob patterns to skip         |
 | `auto_fix`    | [`AutoFixRule[]`](#auto-fix)| `[]`                  | Custom find/replace rules     |
 | `performance` | [`PerformanceConfig`](#performance)| See below     | Performance tuning            |
+| `typst`       | [`TypstConfig`](#typst)     | See below             | How functions of your own are read in Typst |
 | `dictionaries`| [`DictionaryConfig`](#dictionaries)| See below     | Bundled and custom wordlists   |
 | `morphology`  | [`MorphologyConfig`](#morphology)  | See below     | Affixed forms of known words   |
 | `identifiers` | [`IdentifierConfig`](#identifiers) | See below     | Skip `snake_case`/`camelCase`  |
@@ -232,6 +233,36 @@ languages:
       - prooftree
       - mycustomenv
 ```
+
+(typst)=
+## Typst
+
+| Field              | Type       | Default | Description                                     |
+|--------------------|------------|---------|-------------------------------------------------|
+| `inline_functions` | `string[]` | `[]`    | Functions whose result stands in the sentence, wherever the call is written |
+| `aside_functions`  | `string[]` | `[]`    | Functions whose content is checked by itself, as a footnote's is, while the sentence goes on after the call |
+
+```yaml
+typst:
+  inline_functions: [mybold, gls]
+  aside_functions: [todo, sidenote]
+```
+
+A function that is not Typst's own, and is in neither list, is judged by where its call stands:
+
+| Call | Read as |
+|------|---------|
+| `We use #gls("OS"), mostly.` | part of the sentence |
+| `#gls("x") alone` on the last line of a wrapped paragraph | part of the sentence |
+| `#info-box[A note.]` alone on its lines | a block, apart from the text around it |
+| `We test #todo[Fix this later.] daily.` | the content is a sentence of its own, so it is checked by itself and `We test daily.` is one sentence |
+| `We test #sidenote[see chapter 2] daily.` | `We test see chapter 2 daily.`; list `sidenote` in `aside_functions` to check it apart |
+
+- Text on a line is prose, inline math, inline code, a reference or a link. Another call of your own, a list or heading marker and a comment are not text.
+- Content is a sentence of its own when it does not start in lower case, has more than one word and ends in `.`, `!` or `?` (or ends in `。`, `！` or `？`).
+- A call with several content blocks, such as `#theorem[Title][Body]`, is kept apart unless it is listed.
+- Typst's own functions are known by name. Those that place a block (`figure`, `table`, `grid`, `v` and the like) keep separating; a name in either list overrides that.
+- Write a name as the call does, without `#`: `gls`, `theme.term`. A name in both lists is read as an aside, and is reported with any name that can match no call.
 
 ## Dictionaries
 

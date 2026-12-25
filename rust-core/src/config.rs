@@ -56,6 +56,8 @@ pub struct Config {
     #[serde(default)]
     pub languages: LanguageConfig,
     #[serde(default)]
+    pub typst: TypstConfig,
+    #[serde(default)]
     pub workspace: WorkspaceConfig,
     #[serde(default)]
     pub names: NameConfig,
@@ -192,6 +194,88 @@ pub struct LaTeXConfig {
     /// the editor stops showing its hint to skip them.
     #[serde(default)]
     pub prose_environments: Vec<String>,
+}
+
+/// How Typst functions of your own, or from packages, are read.
+///
+/// Without an entry a function is judged by where its call stands: with text on its
+/// line it is part of the sentence, alone on its lines it is not.
+///
+/// ```yaml
+/// typst:
+///   inline_functions: [mybold, gls]
+///   aside_functions: [todo, sidenote]
+/// ```
+#[derive(Debug, Serialize, Deserialize, JsonSchema, Clone, Default, PartialEq, Eq)]
+pub struct TypstConfig {
+    /// Functions whose result stands in the sentence, wherever the call is written.
+    /// Named as the call writes it, without `#`: `gls`, `theme.term`.
+    #[serde(default)]
+    pub inline_functions: Vec<String>,
+    /// Functions whose content stands beside the sentence, as a footnote's does: it
+    /// is checked by itself and the sentence goes on after the call.
+    #[serde(default)]
+    pub aside_functions: Vec<String>,
+}
+
+impl TypstConfig {
+    /// The entries that cannot be meant, as the key they are under and why.
+    #[must_use]
+    pub fn issues(&self) -> Vec<(&'static str, String)> {
+        let lists = [
+            ("typst.inline_functions", &self.inline_functions),
+            ("typst.aside_functions", &self.aside_functions),
+        ];
+        let mut out = Vec::new();
+        for (key, names) in lists {
+            out.extend(
+                names
+                    .iter()
+                    .filter_map(|name| Some((key, not_a_function_name(name)?))),
+            );
+        }
+        out.extend(
+            self.aside_functions
+                .iter()
+                .filter(|name| self.inline_functions.contains(name))
+                .map(|name| {
+                    (
+                        "typst.aside_functions",
+                        format!(
+                            "\"{name}\" is also in typst.inline_functions; it is read as an \
+                             aside. Remove it from one of the two."
+                        ),
+                    )
+                }),
+        );
+        out
+    }
+}
+
+/// Why no call could be of a function called `name`, if none could.
+fn not_a_function_name(name: &str) -> Option<String> {
+    if name.is_empty() {
+        return Some("An empty name matches no function; remove it.".to_string());
+    }
+    let is_identifier = |part: &str| {
+        part.starts_with(|c: char| c.is_alphabetic() || c == '_')
+            && part
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
+    };
+    if name.split('.').all(is_identifier) {
+        return None;
+    }
+    let meant = name.trim().trim_start_matches('#');
+    let meant = meant.split(['(', '[']).next().unwrap_or(meant);
+    let hint = if meant != name && meant.split('.').all(is_identifier) {
+        format!(" Write \"{meant}\".")
+    } else {
+        String::new()
+    };
+    Some(format!(
+        "\"{name}\" is not a function name, so it matches no call.{hint}"
+    ))
 }
 
 /// Workspace-level settings.
@@ -1178,6 +1262,13 @@ impl Config {
                     .map(|k| format!("engines.{k}")),
             );
         }
+        if let Some(typst) = value.get("typst") {
+            out.extend(
+                unknown_keys(typst, KNOWN_TYPST_KEYS)
+                    .into_iter()
+                    .map(|k| format!("typst.{k}")),
+            );
+        }
         out
     }
 
@@ -1297,6 +1388,9 @@ impl Config {
         };
         // YAML 1.2 is a superset of JSON, so one key scanner covers both formats.
         warn_unknown_keys(&serde_yaml::from_str(&content)?);
+        for (key, message) in config.typst.issues() {
+            warn!("{key}: {message}");
+        }
         config.merge_default_excludes();
         config.resolve_paths(workspace_root);
         Ok(config)
@@ -1383,6 +1477,7 @@ const KNOWN_TOP_LEVEL_KEYS: &[&str] = &[
     "performance",
     "dictionaries",
     "languages",
+    "typst",
     "workspace",
     "names",
     "morphology",
@@ -1402,6 +1497,9 @@ const KNOWN_ENGINE_KEYS: &[&str] = &[
     "languagetool_url",
     "vale_config",
 ];
+
+/// Keys [`TypstConfig`] understands.
+const KNOWN_TYPST_KEYS: &[&str] = &["inline_functions", "aside_functions"];
 
 /// Collect the keys of `value`'s `section` mapping that are not in `known`.
 fn unknown_keys(value: &serde_yaml::Value, known: &[&str]) -> Vec<String> {
@@ -1432,6 +1530,12 @@ fn warn_unknown_keys(value: &serde_yaml::Value) {
             warn!(keys = ?unknown, "Unknown keys under `engines:`; they have no effect.");
         }
     }
+    if let Some(typst) = value.get("typst") {
+        let unknown = unknown_keys(typst, KNOWN_TYPST_KEYS);
+        if !unknown.is_empty() {
+            warn!(keys = ?unknown, "Unknown keys under `typst:`; they have no effect.");
+        }
+    }
 }
 
 /// Log a warning if a raw YAML config contains duplicate rule keys.
@@ -1460,6 +1564,7 @@ impl Default for Config {
             performance: PerformanceConfig::default(),
             dictionaries: DictionaryConfig::default(),
             languages: LanguageConfig::default(),
+            typst: TypstConfig::default(),
             workspace: WorkspaceConfig::default(),
             names: NameConfig::default(),
             morphology: MorphologyConfig::default(),
@@ -2337,6 +2442,66 @@ languages:
     fn default_config_has_empty_latex_skip_environments() {
         let config = Config::default();
         assert!(config.languages.latex.skip_environments.is_empty());
+    }
+
+    #[test]
+    fn typst_function_lists_from_yaml() {
+        let yaml = "typst:\n  inline_functions: [mybold, gls]\n  aside_functions: [todo]\n";
+        let config: Config = serde_yaml::from_str(yaml).unwrap();
+        assert_eq!(config.typst.inline_functions, ["mybold", "gls"]);
+        assert_eq!(config.typst.aside_functions, ["todo"]);
+    }
+
+    fn typst_issues(inline: &[&str], aside: &[&str]) -> Vec<(&'static str, String)> {
+        TypstConfig {
+            inline_functions: inline.iter().map(ToString::to_string).collect(),
+            aside_functions: aside.iter().map(ToString::to_string).collect(),
+        }
+        .issues()
+    }
+
+    #[test]
+    fn sensible_typst_function_names_raise_nothing() {
+        let issues = typst_issues(
+            &["gls", "theme.term", "my-bold", "_x", "Größe"],
+            &["footnote"],
+        );
+        assert_eq!(issues, []);
+    }
+
+    #[test]
+    fn a_typst_name_that_matches_no_call_is_reported() {
+        for (name, says) in [
+            ("", "An empty name"),
+            ("#gls", "Write \"gls\"."),
+            ("gls()", "Write \"gls\"."),
+            (" gls", "Write \"gls\"."),
+            ("two words", "not a function name"),
+            ("1st", "not a function name"),
+        ] {
+            let issues = typst_issues(&[name], &[]);
+            assert_eq!(issues.len(), 1, "{name:?}");
+            assert_eq!(issues[0].0, "typst.inline_functions", "{name:?}");
+            assert!(issues[0].1.contains(says), "{name:?}: {}", issues[0].1);
+        }
+    }
+
+    #[test]
+    fn a_typst_name_in_both_lists_is_reported() {
+        let issues = typst_issues(&["todo", "gls"], &["todo"]);
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].0, "typst.aside_functions");
+        assert!(issues[0].1.contains("also in typst.inline_functions"));
+    }
+
+    #[test]
+    fn an_unknown_typst_key_is_named() {
+        let text = "typst:\n  inline_function: [gls]\n";
+        assert_eq!(Config::unknown_key_paths(text), ["typst.inline_function"]);
+        assert_eq!(
+            Config::unknown_key_paths("typst:\n  aside_functions: [todo]\n"),
+            Vec::<String>::new()
+        );
     }
 
     #[test]

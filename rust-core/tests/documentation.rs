@@ -28,6 +28,7 @@ const SECTIONS: &[(&str, &str)] = &[
     ("PerformanceConfig", "Performance"),
     ("LanguageConfig", "Languages"),
     ("LaTeXConfig", "`languages.latex`"),
+    ("TypstConfig", "Typst"),
     ("DictionaryConfig", "Dictionaries"),
     ("MorphologyConfig", "Morphology"),
     ("IdentifierConfig", "Identifiers"),

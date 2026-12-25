@@ -1,9 +1,8 @@
-use std::ops::Range;
-
 use tree_sitter::Node;
 
 use super::sentence::{Delimiters, Sentences};
 use super::shared::child_of_kind;
+use super::typst_calls::{Calls, Placement, TypstExtras, is_inline_math};
 use super::{LanguageSpan, ProseRange};
 
 /// Node types whose own text is never prose.
@@ -51,7 +50,7 @@ const OPAQUE_NODES: &[&str] = &[
 /// Skipped nodes that stand inside a sentence, which goes on after them.
 ///
 /// Inline math is one too, but the `math` node is also display math; see
-/// [`is_inline_math`]. For calls, see [`FLOW_CALLS`].
+/// [`is_inline_math`]. For calls, see [`super::typst_calls`].
 const INLINE_NODES: &[&str] = &[
     "raw_span",
     "comment",
@@ -62,45 +61,19 @@ const INLINE_NODES: &[&str] = &[
     "linebreak",
 ];
 
-/// Functions of Typst's own whose result stands in the sentence they are called in.
-///
-/// Any other function may place a block, so text after it is joined only when it
-/// goes on in lower case (see [`super::shared::merge_continuations`]).
-const FLOW_CALLS: &[&str] = &[
-    "box",
-    "emph",
-    "h",
-    "highlight",
-    "linebreak",
-    "link",
-    "lower",
-    "overline",
-    "raw",
-    "ref",
-    "smallcaps",
-    "strike",
-    "strong",
-    "sub",
-    "super",
-    "text",
-    "underline",
-    "upper",
-];
-
-/// Functions whose place in the sentence is a mark, and whose content is not part of it.
-const ASIDE_CALLS: &[&str] = &["cite", "footnote"];
-
 /// Extract prose ranges from a Typst AST.
 ///
 /// Collects text from paragraphs, headings, and list items while
 /// skipping code blocks, math, set/show rules, imports, and other
 /// non-prose elements. Inline markup (emphasis, strong) is bridged, and so is
-/// what stands inside a sentence: a reference, a comment, inline math.
+/// what stands inside a sentence: a reference, a comment, inline math, and a call
+/// that is judged to be part of it (see [`super::typst_calls`]).
 ///
 /// The text of a footnote is a range of its own, inside the range of the
 /// sentence that carries it, which has it as an exclusion.
-pub fn extract(text: &str, root: Node) -> Vec<ProseRange> {
-    let mut walk = Walk::new(text);
+pub fn extract(text: &str, root: Node, extras: TypstExtras) -> Vec<ProseRange> {
+    let calls = Calls::new(text, root, extras);
+    let mut walk = Walk::new(&calls);
     walk.collect_prose(root, None);
     walk.out.finish()
 }
@@ -121,16 +94,19 @@ const DELIMITERS: Delimiters = Delimiters {
 };
 
 /// The walk over one document, or over one footnote in it.
-struct Walk<'t> {
-    text: &'t str,
+struct Walk<'c, 't> {
+    calls: &'c Calls<'t>,
+    /// The content blocks the sentence being read runs through; see [`Calls::placement`].
+    scopes: Vec<usize>,
     out: Sentences<'t>,
 }
 
-impl<'t> Walk<'t> {
-    const fn new(text: &'t str) -> Self {
+impl<'c, 't> Walk<'c, 't> {
+    fn new(calls: &'c Calls<'t>) -> Self {
         Self {
-            text,
-            out: Sentences::new(text, DELIMITERS),
+            calls,
+            scopes: vec![0],
+            out: Sentences::new(calls.text, DELIMITERS),
         }
     }
 
@@ -144,7 +120,7 @@ impl<'t> Walk<'t> {
         let kind = node.kind();
 
         if SKIP_NODES.contains(&kind) {
-            if INLINE_NODES.contains(&kind) || is_inline_math(node, self.text) {
+            if INLINE_NODES.contains(&kind) || is_inline_math(node, self.calls.text) {
                 self.out.skip(node.start_byte(), node.end_byte());
             } else if !OPAQUE_NODES.contains(&kind) {
                 self.collect_code(node, lang);
@@ -174,9 +150,7 @@ impl<'t> Walk<'t> {
             self.out.end_block();
             let mut cursor = node.walk();
             for child in node.children(&mut cursor) {
-                if matches!(child.kind(), "text" | "emph" | "strong") {
-                    self.collect_prose(child, lang);
-                }
+                self.collect_prose(child, lang);
             }
             self.out.end_block();
             return;
@@ -187,7 +161,7 @@ impl<'t> Walk<'t> {
         let mut declared: Option<Declared> = None;
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
-            if let Some(found) = set_rule_language(child, self.text) {
+            if let Some(found) = set_rule_language(child, self.calls.text) {
                 declared = Some(found);
             }
             self.collect_prose(child, declared.as_ref().or(lang));
@@ -197,20 +171,20 @@ impl<'t> Walk<'t> {
     /// Collect the prose in a `code` node, noting where its call stands in a sentence.
     fn collect_code(&mut self, node: Node, lang: Option<&Declared>) {
         let (start, end) = (node.start_byte(), node.end_byte());
-        match placement(node, self.text) {
+        match self.calls.placement(node, &self.scopes) {
             Placement::Aside => {
-                let mut aside = Walk::new(self.text);
-                aside.collect_nested_content(node, lang);
+                let mut aside = Walk::new(self.calls);
+                aside.collect_nested_content(node, lang, false);
                 self.out.aside(start, end, aside.out);
             }
             // `#highlight[` and `]` around the content, which is part of the sentence.
             Placement::Around(content) => {
                 self.out.skip(start, content.start);
-                self.collect_nested_content(node, lang);
+                self.collect_nested_content(node, lang, true);
                 self.out.skip(content.end, end);
             }
             Placement::Inline => self.out.skip(start, end),
-            Placement::Unknown => self.collect_nested_content(node, lang),
+            Placement::Apart => self.collect_nested_content(node, lang, false),
         }
     }
 
@@ -221,76 +195,30 @@ impl<'t> Walk<'t> {
     /// reachable by descending past the skipped `code` node. Everything that is
     /// not a content block — idents, numbers, strings, argument names — stays
     /// skipped, and [`OPAQUE_NODES`] subtrees are not descended into at all.
-    fn collect_nested_content(&mut self, node: Node, lang: Option<&Declared>) {
+    ///
+    /// `in_sentence` says that the content goes on the sentence around the call.
+    fn collect_nested_content(&mut self, node: Node, lang: Option<&Declared>, in_sentence: bool) {
         // `#text(lang: "en")[…]` parses as a `call` whose head is the `text` call
         // and whose body is the sibling `content`, so the language is read off the
         // node whose children are being walked.
-        let declared = call_language(node, self.text);
+        let declared = call_language(node, self.calls.text);
         let scope = declared.as_ref().or(lang);
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
             let kind = child.kind();
             if kind == "content" {
+                let outer = self.scopes.clone();
+                if !in_sentence {
+                    self.scopes.clear();
+                }
+                self.scopes.push(child.start_byte());
                 self.collect_prose(child, scope);
+                self.scopes = outer;
             } else if !OPAQUE_NODES.contains(&kind) {
-                self.collect_nested_content(child, scope);
+                self.collect_nested_content(child, scope, in_sentence);
             }
         }
     }
-}
-
-/// Whether `node` is math set in the line: display math has a space inside both `$`.
-fn is_inline_math(node: Node, text: &str) -> bool {
-    node.kind() == "math"
-        && text[node.byte_range()]
-            .strip_prefix('$')
-            .is_some_and(|inner| !inner.starts_with(char::is_whitespace))
-}
-
-/// Where the result of a `code` node stands.
-enum Placement {
-    /// In the sentence, without text of its own.
-    Inline,
-    /// In the sentence, and so is the content between these offsets.
-    Around(Range<usize>),
-    /// A mark in the sentence, for content that stands elsewhere.
-    Aside,
-    /// Not known: a user's function, a figure, a variable.
-    Unknown,
-}
-
-/// Where the call in the `code` node stands, by the name of its function.
-fn placement(code: Node, text: &str) -> Placement {
-    let Some(call) = child_of_kind(code, "call") else {
-        return Placement::Unknown;
-    };
-    // `#link("…")[…]` is a call of the call `link("…")` with the content.
-    let content = child_of_kind(call, "content");
-    let head = child_of_kind(call, "call").unwrap_or(call);
-    let Some(name) = child_of_kind(head, "ident").map(|ident| &text[ident.byte_range()]) else {
-        return Placement::Unknown;
-    };
-    if ASIDE_CALLS.contains(&name) {
-        return Placement::Aside;
-    }
-    // `#raw(block: true, …)`, and `#strong([…])`, whose content is an argument.
-    let in_line = child_of_kind(head, "group").is_none_or(|arguments| {
-        let arguments = &text[arguments.byte_range()];
-        !arguments.contains("block") && !arguments.contains('[')
-    });
-    if !FLOW_CALLS.contains(&name) || !in_line {
-        return Placement::Unknown;
-    }
-    let Some(content) = content else {
-        return Placement::Inline;
-    };
-    // Read off the brackets: the closing one is missing while it is being typed.
-    if let (Some(open), Some(close)) = (child_of_kind(content, "["), child_of_kind(content, "]"))
-        && open.end_byte() <= close.start_byte()
-    {
-        return Placement::Around(open.end_byte()..close.start_byte());
-    }
-    Placement::Unknown
 }
 
 /// A language Typst declared, and where it said so.
@@ -911,8 +839,8 @@ mod tests {
             checked(text),
             ["Said before Karl said.", "A short note .", "Next one."]
         );
-        // The sentence goes on in lower case after a call that is not known, which
-        // must join it to the sentence and not to the footnote.
+        // The sentence goes on after a call that is not Typst's own, which must join
+        // it to the sentence and not to the footnote.
         let text = "Said before#footnote[A note] Karl #todo() says so.";
         assert_eq!(checked(text), ["Said before Karl says so.", "A note"]);
         // A footnote before any text, and one with a citation in it.
@@ -936,8 +864,6 @@ mod tests {
             "$ x + y $",
             "#figure(caption: \"c\")[]",
             "#align(center)[]",
-            "#todo()",
-            "#name",
             "#raw(block: true, \"x\")",
             "```\ncode\n```",
             "@key\n\n",
@@ -971,5 +897,170 @@ mod tests {
         ] {
             let _ = checked(text);
         }
+    }
+
+    #[test]
+    fn a_sentence_goes_on_past_a_call_that_has_text_on_its_line() {
+        for (text, read) in [
+            ("We use #gls(\"OS\"), hardware.", "We use , hardware."),
+            ("We use #gls(\"x\") Karl said.", "We use Karl said."),
+            ("We provide #gls(\"CI\")\nand more.", "We provide and more."),
+            ("We provide\n#gls(\"CI\") and more.", "We provide and more."),
+            ("We use #gls(\"a\") #gls(\"b\") Daily.", "We use Daily."),
+            ("Printed #date.display() By us.", "Printed By us."),
+            ("Printed #meta.title By us.", "Printed By us."),
+            ("We use #gls(\n  \"x\",\n) Daily.", "We use Daily."),
+            (
+                "We use #mybold[very] Good tools.",
+                "We use very Good tools.",
+            ),
+        ] {
+            assert_eq!(checked(text), [read], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_call_in_a_list_item_or_a_heading_is_judged_the_same_way() {
+        assert_eq!(
+            checked("- #gls(\"x\") Karl said.\n- Then #todo() Anna."),
+            ["Karl said.", "Then Anna."]
+        );
+        assert_eq!(checked("== The #gls(\"OS\") Kernel"), ["The Kernel"]);
+    }
+
+    #[test]
+    fn a_call_alone_on_its_lines_separates_the_prose_around_it() {
+        for text in [
+            "Said before\n#todo()\nKarl said.",
+            "Said before\n#gls(\"a\") #gls(\"b\")\nKarl said.",
+            "Said before\n#info(\n  1,\n)\nKarl said.",
+            "Said before\n\n#gls(\"a\") Karl said.",
+        ] {
+            let read = checked(text);
+            assert_eq!(
+                read.first().map(String::as_str),
+                Some("Said before"),
+                "{text}"
+            );
+        }
+        assert_eq!(
+            checked("Said before\n#info[Boxed text]\nKarl said."),
+            ["Said before", "Boxed text", "Karl said."]
+        );
+    }
+
+    #[test]
+    fn content_that_is_a_sentence_of_its_own_is_checked_apart() {
+        assert_eq!(
+            checked("We test #todo[Fix this later.] Every day."),
+            ["We test Every day.", "Fix this later."]
+        );
+        assert_eq!(
+            checked("We test it. #todo[Fix this later.]"),
+            ["We test it.", "Fix this later."]
+        );
+    }
+
+    #[test]
+    fn typst_functions_that_place_blocks_still_separate() {
+        for block in [
+            "#figure[]",
+            "#table(columns: 2)",
+            "#grid.cell[]",
+            "#image(\"a.png\")",
+            "#v(1em)",
+            "#pagebreak()",
+            "#std.align(center)[]",
+        ] {
+            let text = format!("Said before {block} Karl said.");
+            assert_eq!(checked(&text), ["Said before", "Karl said."], "{text}");
+        }
+    }
+
+    #[test]
+    fn content_that_is_not_a_sentence_is_part_of_the_one_around_it() {
+        for (call, read) in [
+            ("#sidenote[see chapter 2]", "see chapter 2"),
+            ("#eg[e.g.]", "e.g."),
+            ("#mybold[Very]", "Very"),
+            ("#mybold[Berlin.]", "Berlin."),
+        ] {
+            let text = format!("We go {call} there.");
+            assert_eq!(checked(&text), [format!("We go {read} there.")], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_call_in_the_content_of_a_call_is_judged_by_that_content() {
+        assert_eq!(checked("We #mybold[#gls(\"x\")] Do it."), ["We Do it."]);
+        assert_eq!(
+            checked("#info[We use #gls(\"x\") Daily.]"),
+            ["We use Daily."]
+        );
+        // Two calls alone on a line do not make text for each other.
+        assert_eq!(
+            checked("Said before\n#tag[One] #tag[Two]\nKarl said."),
+            ["Said before", "One", "Two", "Karl said."]
+        );
+    }
+
+    fn checked_with(text: &str, inline: &[&str], aside: &[&str]) -> Vec<String> {
+        let config = crate::config::TypstConfig {
+            inline_functions: inline.iter().map(ToString::to_string).collect(),
+            aside_functions: aside.iter().map(ToString::to_string).collect(),
+        };
+        let latex = crate::config::LaTeXConfig::default();
+        typst_extractor()
+            .and_then(|mut e| e.extract(text, "typst", &ExtractOptions::new(&latex, &config)))
+            .expect("it extracts")
+            .iter()
+            .map(|r| {
+                r.extract_text(text)
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_listed_inline_function_is_in_the_sentence_wherever_it_stands() {
+        let text = "Said before\n#gls(\"x\")\nKarl said.";
+        assert_eq!(
+            checked_with(text, &["gls"], &[]),
+            ["Said before Karl said."]
+        );
+        let text = "We use\n#theme.term[Fine tools.]\ndaily.";
+        assert_eq!(
+            checked_with(text, &["theme.term"], &[]),
+            ["We use Fine tools. daily."]
+        );
+        // One of Typst's own.
+        assert_eq!(
+            checked_with("Said before #figure() Karl said.", &["figure"], &[]),
+            ["Said before Karl said."]
+        );
+    }
+
+    #[test]
+    fn a_listed_aside_function_is_checked_apart() {
+        assert_eq!(
+            checked_with("We go #sidenote[see chapter 2] there.", &[], &["sidenote"]),
+            ["We go there.", "see chapter 2"]
+        );
+        assert_eq!(
+            checked_with("We go there #sidenote[see chapter 2]", &[], &["sidenote"]),
+            ["We go there", "see chapter 2"]
+        );
+        // Both lists: the aside wins.
+        assert_eq!(
+            checked_with("We go #x[there] now.", &["x"], &["x"]),
+            ["We go now.", "there"]
+        );
+        // One of Typst's own.
+        assert_eq!(
+            checked_with("We go #emph[there] now.", &[], &["emph"]),
+            ["We go now.", "there"]
+        );
     }
 }

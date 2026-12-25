@@ -15,6 +15,7 @@ mod shared;
 mod sweave;
 mod tinylang;
 mod typst;
+pub mod typst_calls;
 pub mod window;
 
 use anyhow::{Result, anyhow};
@@ -26,7 +27,7 @@ use tracing::warn;
 use tree_sitter::{Language, Parser};
 
 use crate::checker::Diagnostic;
-use crate::config::{Config, LaTeXConfig};
+use crate::config::{Config, LaTeXConfig, TypstConfig};
 use crate::ignore_rules::{DirectiveRegion, IgnoreParser};
 use crate::scoping::{ScopeParser, ScopedRegion};
 
@@ -36,20 +37,25 @@ use crate::sls::SchemaRegistry;
 #[derive(Default, Clone, Copy)]
 pub struct ExtractOptions<'a> {
     pub latex: latex::LatexExtras<'a>,
+    pub typst: typst_calls::TypstExtras<'a>,
 }
 
 impl<'a> ExtractOptions<'a> {
     #[must_use]
     pub fn from_config(config: &'a Config) -> Self {
-        Self::new(&config.languages.latex)
+        Self::new(&config.languages.latex, &config.typst)
     }
 
     #[must_use]
-    pub fn new(latex: &'a LaTeXConfig) -> Self {
+    pub fn new(latex: &'a LaTeXConfig, typst: &'a TypstConfig) -> Self {
         Self {
             latex: latex::LatexExtras {
                 skip_envs: &latex.skip_environments,
                 skip_commands: &latex.skip_commands,
+            },
+            typst: typst_calls::TypstExtras {
+                inline_functions: &typst.inline_functions,
+                aside_functions: &typst.aside_functions,
             },
         }
     }
@@ -118,7 +124,7 @@ impl ProseExtractor {
             "rst" => rst::extract(text, root),
             "bibtex" => bibtex::extract(text, root),
             "org" => org::extract(text, root),
-            "typst" => typst::extract(text, root),
+            "typst" => typst::extract(text, root, options.typst),
             "html" => html::extract(text, root),
             lang => query::extract(text, root, &self.language, lang)?,
         };

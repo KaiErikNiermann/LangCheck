@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use super::Extraction;
-use crate::config::LaTeXConfig;
+use crate::config::{LaTeXConfig, TypstConfig};
 
 /// Everything besides the text that shapes an extraction.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,6 +20,7 @@ pub struct ExtractionInputs {
     pub path: Option<PathBuf>,
     pub max_range_bytes: usize,
     pub latex: LaTeXConfig,
+    pub typst: TypstConfig,
     pub schemas: u64,
 }
 
@@ -73,6 +74,7 @@ mod tests {
             path: None,
             max_range_bytes: 2048,
             latex: LaTeXConfig::default(),
+            typst: TypstConfig::default(),
             schemas: 0,
         }
     }
@@ -138,7 +140,14 @@ mod tests {
             extract("Some prose!", "markdown")
         })
         .unwrap();
-        assert_eq!(runs, 4);
+        let mut listed = inputs("markdown");
+        listed.typst.inline_functions.push("gls".to_string());
+        memo.get_or_extract("Some prose!", listed, || {
+            runs += 1;
+            extract("Some prose!", "markdown")
+        })
+        .unwrap();
+        assert_eq!(runs, 5);
     }
 
     #[test]

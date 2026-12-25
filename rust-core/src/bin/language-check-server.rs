@@ -601,6 +601,7 @@ async fn main() -> Result<()> {
                         path: file_path.map(Path::to_path_buf),
                         max_range_bytes,
                         latex: state.config.languages.latex.clone(),
+                        typst: state.config.typst.clone(),
                         schemas: state.schemas.fingerprint(),
                     };
                     let extraction =
@@ -911,7 +912,7 @@ async fn main() -> Result<()> {
                             // it does not recognise without a word, so a typo'd
                             // key looked exactly like a setting that had no
                             // effect.
-                            let issues = Config::unknown_key_paths(&req.text)
+                            let mut issues = Config::unknown_key_paths(&req.text)
                                 .into_iter()
                                 .map(|key| ConfigIssue {
                                     message: format!(
@@ -923,6 +924,13 @@ async fn main() -> Result<()> {
                                     severity: checker::Severity::Warning as i32,
                                 })
                                 .collect::<Vec<_>>();
+                            issues.extend(config.typst.issues().into_iter().map(
+                                |(key, message)| ConfigIssue {
+                                    message,
+                                    key: key.to_string(),
+                                    severity: checker::Severity::Warning as i32,
+                                },
+                            ));
                             debug!(
                                 id = request_id,
                                 probes = probes.len(),

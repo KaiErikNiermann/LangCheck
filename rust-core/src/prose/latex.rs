@@ -1326,6 +1326,7 @@ Text after custom env.
                 skip_envs: &extra,
                 ..LatexExtras::default()
             },
+            ..ExtractOptions::default()
         };
         let ranges = extractor.extract(text, "latex", &extras)?;
         let extracted: Vec<&str> = ranges
@@ -1413,6 +1414,7 @@ The \codefont{badspeling} function works.
                 skip_commands: &skip_cmds,
                 ..LatexExtras::default()
             },
+            ..ExtractOptions::default()
         };
         let ranges = extractor.extract(text, "latex", &extras)?;
         let range = ranges
