@@ -9,6 +9,10 @@ on:
       - ".github/workflows/test-rust.yml"
       - "extension/schemas/**"
       - ".gitattributes"
+      # A test holds these to the CLI.
+      - "docs/reference/cli.md"
+      - "README.md"
+      - "extension/README.md"
   pull_request:
     branches: [main]
     paths:
@@ -17,6 +21,10 @@ on:
       - ".github/workflows/test-rust.yml"
       - "extension/schemas/**"
       - ".gitattributes"
+      # A test holds these to the CLI.
+      - "docs/reference/cli.md"
+      - "README.md"
+      - "extension/README.md"
 
 concurrency:
   group: test-rust-${{ github.ref }}

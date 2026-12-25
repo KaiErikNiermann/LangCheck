@@ -81,7 +81,7 @@ cargo build --release
 ./target/release/language-check check README.md
 
 # Auto-fix high-confidence issues
-./target/release/language-check fix docs/
+./target/release/language-check fix README.md
 
 # List available rules
 ./target/release/language-check list-rules

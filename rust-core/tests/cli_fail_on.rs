@@ -134,3 +134,32 @@ fn a_directory_run_gates_on_the_worst_file() {
         "one bad file did not fail the run"
     );
 }
+
+#[test]
+fn a_path_that_does_not_exist_is_an_error_and_not_a_clean_document() {
+    let workspace = temp_workspace("lang_check_failon_missing");
+
+    for args in [
+        &["check", "nothere.md"][..],
+        &["check", "nothere.md", "--fail-on", "hint"],
+        &["check", "nothere.md", "--format", "json"],
+        &["fix", "nothere.md"],
+        &["dictionary", "unknown", "nothere.md"],
+    ] {
+        let output = run(workspace.path(), args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("nothere.md does not exist"), "{stderr}");
+    }
+}
+
+#[test]
+fn fix_says_that_it_takes_no_folder() {
+    let workspace = temp_workspace("lang_check_fix_folder");
+    write(workspace.path(), "doc.md", "A recieve typo.\n");
+
+    let output = run(workspace.path(), &["fix", "."]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("is not a file"), "{stderr}");
+}

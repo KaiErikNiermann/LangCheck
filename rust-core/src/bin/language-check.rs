@@ -26,6 +26,7 @@ use orchestrator::Orchestrator;
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 #[derive(Parser)]
 #[command(name = "language-check", version)]
@@ -140,7 +141,7 @@ enum PackAction {
 enum ConfigAction {
     /// Show the current effective configuration
     Show,
-    /// Generate a default .languagecheck.json in the current directory
+    /// Generate a default .languagecheck.yaml in the current directory
     Init,
     /// Print the JSON Schema for .languagecheck.yaml, for editor completion
     Schema,
@@ -273,9 +274,22 @@ impl JsonDiagnostic {
     }
 }
 
+/// Exits 2 when the run could not happen, as clap does for a bad argument.
+///
+/// 1 is taken by `--fail-on`: a gate that cannot tell "found problems" from
+/// "could not look" is not a gate.
 #[tokio::main]
-async fn main() -> Result<()> {
-    let cli = Cli::parse();
+async fn main() -> ExitCode {
+    match run(Cli::parse()).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Error: {error:?}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+async fn run(cli: Cli) -> Result<()> {
     let current_dir = std::env::current_dir()?;
     // Config loading reports deprecated and unrecognised keys through `warn!`, which needs a
     // subscriber to go anywhere. It writes to stderr, so `--format json` on stdout stays clean.
@@ -312,9 +326,6 @@ async fn main() -> Result<()> {
                 &suppression,
             )
             .await?;
-            // Exit 1 rather than 2: 2 already means the run could not happen
-            // at all, and a gate that cannot tell "found problems" from
-            // "could not look" is not a gate.
             if reported.iter().any(|severity| fail_on.reached_by(severity)) {
                 std::process::exit(1);
             }
@@ -341,27 +352,34 @@ async fn main() -> Result<()> {
         Commands::Packs { action } => {
             handle_packs(action, &config).await?;
         }
-        Commands::Dictionary { action } => match action {
-            DictionaryAction::Unknown {
-                path,
-                lang,
-                min_count,
-                format,
-                bare,
-            } => {
-                let schema_registry = SchemaRegistry::from_workspace(&current_dir)?;
-                let suppression = CliSuppression::load(&current_dir, &config);
-                let words =
-                    unknown_words(&path, lang, config, &schema_registry, &suppression).await?;
-                print_unknown_words(words, min_count, &format, bare)?;
-            }
-            DictionaryAction::Add { words } => {
-                add_words(&words_to_add(words)?, &current_dir, &config)?;
-            }
-        },
+        Commands::Dictionary { action } => {
+            handle_dictionary(action, &current_dir, config).await?;
+        }
     }
 
     Ok(())
+}
+
+async fn handle_dictionary(
+    action: DictionaryAction,
+    current_dir: &Path,
+    config: Config,
+) -> Result<()> {
+    match action {
+        DictionaryAction::Unknown {
+            path,
+            lang,
+            min_count,
+            format,
+            bare,
+        } => {
+            let schema_registry = SchemaRegistry::from_workspace(current_dir)?;
+            let suppression = CliSuppression::load(current_dir, &config);
+            let words = unknown_words(&path, lang, config, &schema_registry, &suppression).await?;
+            print_unknown_words(words, min_count, &format, bare)
+        }
+        DictionaryAction::Add { words } => add_words(&words_to_add(words)?, current_dir, &config),
+    }
 }
 
 /// Suppression sources shared by every file the CLI visits.
@@ -511,6 +529,12 @@ fn progress_bar(files: &[PathBuf], shown: bool) -> ProgressBar {
     bar
 }
 
+/// A mistyped path must not pass for a clean one.
+fn ensure_exists(path: &Path) -> Result<()> {
+    anyhow::ensure!(path.exists(), "{} does not exist", path.display());
+    Ok(())
+}
+
 async fn check_path(
     path: PathBuf,
     // The language `--lang` pinned, or None to take each file's own.
@@ -520,6 +544,7 @@ async fn check_path(
     schema_registry: &SchemaRegistry,
     suppression: &CliSuppression,
 ) -> Result<Vec<String>> {
+    ensure_exists(&path)?;
     let mut orchestrator = Orchestrator::new(config.clone());
     let mut report = Report::default();
     let pretty = matches!(format, OutputFormat::Pretty);
@@ -663,7 +688,7 @@ async fn unknown_words(
     schema_registry: &SchemaRegistry,
     suppression: &CliSuppression,
 ) -> Result<Vec<UnknownWord>> {
-    anyhow::ensure!(path.exists(), "{} does not exist", path.display());
+    ensure_exists(path)?;
     let pinned = lang.map(|l| lang_check::languages::resolve_language_id(&l).to_string());
     let files = files_to_check(path, pinned.as_deref(), &config)?;
     if files.is_empty() {
@@ -806,20 +831,21 @@ async fn fix_path(
     schema_registry: &SchemaRegistry,
     suppression: &CliSuppression,
 ) -> Result<()> {
+    ensure_exists(&path)?;
+    anyhow::ensure!(
+        path.is_file(),
+        "{} is not a file: `fix` takes one file at a time",
+        path.display()
+    );
     let mut orchestrator = Orchestrator::new(config);
-
-    if path.is_file() {
-        fix_file(
-            &path,
-            &mut orchestrator,
-            &lang,
-            schema_registry,
-            suppression,
-        )
-        .await?;
-    }
-
-    Ok(())
+    fix_file(
+        &path,
+        &mut orchestrator,
+        &lang,
+        schema_registry,
+        suppression,
+    )
+    .await
 }
 
 /// The span a fix may replace, or `None` when it has to be left alone.
@@ -1209,4 +1235,154 @@ fn get_line_col(text: &str, byte_offset: usize) -> (usize, usize) {
         }
     }
     (line, col)
+}
+
+/// The documentation against the CLI it describes.
+#[cfg(test)]
+mod documentation {
+    use super::Cli;
+    use clap::{Arg, Command, CommandFactory, Parser};
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::path::Path;
+
+    const REFERENCE: &str = "docs/reference/cli.md";
+
+    fn read(path: &str) -> String {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        std::fs::read_to_string(root.join(path)).expect("the page is in the repository")
+    }
+
+    /// Every command that does something, by its full name (`dictionary add`).
+    fn commands() -> BTreeMap<String, Command> {
+        fn walk(command: &Command, prefix: &str, found: &mut BTreeMap<String, Command>) {
+            for sub in command.get_subcommands().filter(|c| c.get_name() != "help") {
+                let name = format!("{prefix}{}", sub.get_name());
+                if sub.has_subcommands() {
+                    walk(sub, &format!("{name} "), found);
+                } else {
+                    found.insert(name, sub.clone());
+                }
+            }
+        }
+        let mut cli = Cli::command();
+        cli.build();
+        let mut found = BTreeMap::new();
+        walk(&cli, "", &mut found);
+        found
+    }
+
+    /// The page's sections about a command: those headed by a name in backticks.
+    fn sections(page: &str) -> BTreeMap<String, String> {
+        page.split("\n## ")
+            .flat_map(|part| part.split("\n### ").skip(1))
+            .filter_map(|section| {
+                let (heading, body) = section.split_once('\n')?;
+                let name = heading.strip_prefix('`')?.strip_suffix('`')?;
+                Some((name.to_string(), body.to_string()))
+            })
+            .collect()
+    }
+
+    /// The table rows of `section` about an option, by the option's long name.
+    fn option_rows(section: &str) -> BTreeMap<String, String> {
+        section
+            .lines()
+            .filter_map(|line| {
+                let cell = line.strip_prefix("| ")?.split(" | ").next()?;
+                let name = cell.split("--").nth(1)?;
+                let end = name.find([' ', '`']).unwrap_or(name.len());
+                Some((name[..end].to_string(), line.to_string()))
+            })
+            .collect()
+    }
+
+    /// What the CLI's help says about `arg` and `row` does not.
+    fn missing_from(row: &str, arg: &Arg) -> Vec<String> {
+        let mut missing = Vec::new();
+        if let Some(short) = arg.get_short() {
+            missing.push(format!("`-{short}`"));
+        }
+        if arg.get_action().takes_values() {
+            let choices = arg.get_possible_values();
+            missing.extend(choices.iter().map(|v| format!("`{}`", v.get_name())));
+        }
+        missing.retain(|fact| !row.contains(fact));
+
+        let default_cell = row.trim_end_matches('|').trim_end();
+        if let (true, [default]) = (arg.get_action().takes_values(), arg.get_default_values()) {
+            let default = format!("| `{}`", default.to_string_lossy());
+            if !default_cell.ends_with(&default) {
+                missing.push(format!("the default, {default}"));
+            }
+        }
+        missing
+    }
+
+    #[test]
+    fn the_reference_has_a_section_for_each_command_and_no_other() {
+        let documented: BTreeSet<_> = sections(&read(REFERENCE)).into_keys().collect();
+        let real: BTreeSet<_> = commands().into_keys().collect();
+        assert_eq!(
+            documented, real,
+            "the commands of {REFERENCE}, and the CLI's"
+        );
+    }
+
+    #[test]
+    fn each_section_has_the_commands_usage_and_options() {
+        let sections = sections(&read(REFERENCE));
+        for (name, mut command) in commands() {
+            let section = &sections[&name];
+            let usage = command.render_usage().to_string();
+            let usage = usage.trim_start_matches("Usage: ");
+            assert!(
+                section.lines().any(|line| line == usage),
+                "`{name}` has to show its usage: {usage}"
+            );
+
+            let rows = option_rows(section);
+            let options: BTreeMap<_, _> = command
+                .get_arguments()
+                .filter_map(|arg| Some((arg.get_long()?.to_string(), arg)))
+                .filter(|(long, _)| long != "help")
+                .collect();
+            assert_eq!(
+                rows.keys().collect::<Vec<_>>(),
+                options.keys().collect::<Vec<_>>(),
+                "the options of `{name}` in {REFERENCE}, and the CLI's"
+            );
+            for (long, arg) in options {
+                let missing = missing_from(&rows[&long], arg);
+                assert!(missing.is_empty(), "`{name} --{long}` lacks {missing:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_example_is_a_command_line_the_cli_takes() {
+        let usages: BTreeSet<_> = commands()
+            .into_values()
+            .chain([Cli::command()])
+            .map(|mut c| c.render_usage().to_string())
+            .collect();
+        for page in [REFERENCE, "README.md", "extension/README.md"] {
+            let text = read(page);
+            let examples: Vec<_> = text
+                .lines()
+                .map(|line| line.trim_start_matches("./target/release/"))
+                .filter(|line| line.starts_with("language-check "))
+                .filter(|line| !usages.contains(&format!("Usage: {line}")))
+                .collect();
+            assert!(!examples.is_empty(), "{page} has no examples");
+            for example in examples {
+                // Up to what the shell takes for itself.
+                let words = example
+                    .split_whitespace()
+                    .take_while(|word| !["<", ">", "|", "#", "&&"].contains(word));
+                if let Err(error) = Cli::try_parse_from(words) {
+                    panic!("{page}: {example}\n{error}");
+                }
+            }
+        }
+    }
 }
