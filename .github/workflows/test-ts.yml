@@ -5,11 +5,15 @@ on:
     branches: [main]
     paths:
       - "extension/**"
+      # A unit test holds the extension's language table to this one.
+      - "rust-core/src/languages.rs"
       - ".github/workflows/test-ts.yml"
   pull_request:
     branches: [main]
     paths:
       - "extension/**"
+      # A unit test holds the extension's language table to this one.
+      - "rust-core/src/languages.rs"
       - ".github/workflows/test-ts.yml"
 
 concurrency:
