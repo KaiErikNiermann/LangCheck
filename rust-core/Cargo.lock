@@ -3648,6 +3648,7 @@ dependencies = [
  "dashmap 6.2.1",
  "dirs 7.0.0",
  "divan",
+ "encoding_rs",
  "extism",
  "fs4",
  "fst",

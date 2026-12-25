@@ -76,14 +76,7 @@ impl HunspellEngine {
 
     fn load(&mut self, language: &str) -> Result<LoadedPack, PackError> {
         let pack = self.registry.resolve(language)?;
-        let aff = std::fs::read_to_string(&pack.aff).map_err(|e| PackError::Unreadable {
-            path: pack.aff.clone(),
-            detail: e.to_string(),
-        })?;
-        let dic = std::fs::read_to_string(&pack.dic).map_err(|e| PackError::Unreadable {
-            path: pack.dic.clone(),
-            detail: e.to_string(),
-        })?;
+        let (aff, dic) = crate::packs::read(&pack)?;
 
         match spellbook::Dictionary::new(&aff, &dic) {
             Ok(dictionary) => Ok(LoadedPack { dictionary, pack }),

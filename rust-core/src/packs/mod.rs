@@ -540,8 +540,7 @@ const SELFTEST_SAMPLE: usize = 64;
 pub fn validate(pack: &ResolvedPack) -> Result<PackReport, PackError> {
     let mut warnings = Vec::new();
 
-    let aff = read_pack_file(&pack.aff)?;
-    let dic = read_pack_file(&pack.dic)?;
+    let (aff, dic) = read(pack)?;
 
     // The .dic opens with its entry count. A file that does not is either not
     // a dictionary or has lost its head.
@@ -629,12 +628,65 @@ pub fn validate(pack: &ResolvedPack) -> Result<PackReport, PackError> {
     })
 }
 
+/// Both halves of a pack as text, `.aff` first.
+///
+/// The `.aff` names the encoding of the two, and many a pack still has one from
+/// before UTF-8: the German one is ISO 8859-1.
+///
+/// # Errors
+///
+/// Returns [`PackError::Unreadable`] when a file cannot be read or is not in the
+/// encoding it should be.
+pub fn read(pack: &ResolvedPack) -> Result<(String, String), PackError> {
+    let aff = read_pack_file(&pack.aff)?;
+    let dic = read_pack_file(&pack.dic)?;
+    let encoding = declared_encoding(&aff).map_err(|name| PackError::Unreadable {
+        path: pack.aff.clone(),
+        detail: format!("written in {name}, an encoding this build cannot read"),
+    })?;
+    Ok((
+        decode(&pack.aff, &aff, encoding)?,
+        decode(&pack.dic, &dic, encoding)?,
+    ))
+}
+
+/// The encoding the `SET` line of an `.aff` names, UTF-8 without one, or the name when
+/// it is of none we know.
+fn declared_encoding(aff: &[u8]) -> Result<&'static encoding_rs::Encoding, String> {
+    let named = aff
+        .split(|&byte| byte == b'\n')
+        .find_map(|line| line.trim_ascii().strip_prefix(b"SET "));
+    let Some(name) = named.map(|name| String::from_utf8_lossy(name.trim_ascii())) else {
+        return Ok(encoding_rs::UTF_8);
+    };
+    // Hunspell writes `microsoft-cp1251` for what the web calls `cp1251`.
+    let label = name.strip_prefix("microsoft-").unwrap_or(&name);
+    encoding_rs::Encoding::for_label(label.as_bytes()).ok_or_else(|| name.to_string())
+}
+
+fn decode(
+    path: &Path,
+    bytes: &[u8],
+    encoding: &'static encoding_rs::Encoding,
+) -> Result<String, PackError> {
+    encoding
+        .decode_without_bom_handling_and_without_replacement(bytes)
+        .map(std::borrow::Cow::into_owned)
+        .ok_or_else(|| PackError::Unreadable {
+            path: path.to_path_buf(),
+            detail: format!(
+                "not valid {}, the encoding it should be in",
+                encoding.name()
+            ),
+        })
+}
+
 /// Read one half of a pack, saying which path failed and how.
 ///
 /// Checked rather than assumed: a resolved path can still be a directory, a
 /// symlink to nothing, unreadable, or empty, and each of those produces a
 /// different unhelpful error further down if it is not caught here.
-fn read_pack_file(path: &Path) -> Result<String, PackError> {
+fn read_pack_file(path: &Path) -> Result<Vec<u8>, PackError> {
     let metadata = std::fs::metadata(path).map_err(|e| PackError::Unreadable {
         path: path.to_path_buf(),
         detail: e.to_string(),
@@ -651,13 +703,9 @@ fn read_pack_file(path: &Path) -> Result<String, PackError> {
             detail: "the file is empty".to_string(),
         });
     }
-    std::fs::read_to_string(path).map_err(|e| PackError::Unreadable {
+    std::fs::read(path).map_err(|e| PackError::Unreadable {
         path: path.to_path_buf(),
-        detail: if e.kind() == std::io::ErrorKind::InvalidData {
-            "not valid UTF-8; the pack may use a legacy encoding this build cannot read".to_string()
-        } else {
-            e.to_string()
-        },
+        detail: e.to_string(),
     })
 }
 
@@ -1027,13 +1075,38 @@ mod tests {
     }
 
     #[test]
+    fn a_pack_is_read_in_the_encoding_it_declares() {
+        for (set, word, bytes) in [
+            ("ISO8859-1", "T\u{fc}r", &b"T\xfcr"[..]),
+            ("ISO8859-2", "\u{17c}aba", &b"\xbfaba"[..]),
+            ("microsoft-cp1251", "\u{434}\u{430}", &b"\xe4\xe0"[..]),
+            ("UTF-8", "T\u{fc}r", "T\u{fc}r".as_bytes()),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let pack = ResolvedPack {
+                language: "xx".to_string(),
+                stem: "xx".to_string(),
+                aff: dir.path().join("xx.aff"),
+                dic: dir.path().join("xx.dic"),
+                source: PackSource::Configured,
+            };
+            // Windows line ends too, which some packs have.
+            std::fs::write(&pack.aff, format!("# a pack\r\nSET {set}\r\n")).unwrap();
+            std::fs::write(&pack.dic, [b"1\n", bytes, b"\n"].concat()).unwrap();
+            let (_, dic) = read(&pack).unwrap();
+            assert_eq!(dic.lines().nth(1), Some(word), "{set}");
+            assert_eq!(validate(&pack).unwrap().entries, 1, "{set}");
+
+            std::fs::write(&pack.aff, "SET KLINGON-1\n").unwrap();
+            let refused = read(&pack).unwrap_err().to_string();
+            assert!(refused.contains("KLINGON-1"), "{refused}");
+        }
+    }
+
+    #[test]
     fn a_non_utf8_file_says_so_rather_than_failing_obscurely() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join("xx.aff"),
-            [0x53, 0x45, 0x54, 0x20, 0xff, 0xfe],
-        )
-        .unwrap();
+        std::fs::write(dir.path().join("xx.aff"), b"SET UTF-8\n# \xff\xfe\n").unwrap();
         std::fs::write(dir.path().join("xx.dic"), GOOD_DIC).unwrap();
         let pack = ResolvedPack {
             language: "xx".to_string(),
