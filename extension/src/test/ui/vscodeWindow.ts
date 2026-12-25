@@ -64,6 +64,9 @@ export async function waitForSquiggles(page: Page): Promise<void> {
 /** Run a command by its palette title, as a user would. */
 export async function runCommand(page: Page, title: string): Promise<void> {
     await page.keyboard.press('F1');
+    // From a webview the key takes a detour through the extension host's frame,
+    // and what is typed before the palette has focus goes to the webview.
+    await page.locator('.quick-input-widget input:focus').waitFor();
     await page.keyboard.type(title);
     await page.keyboard.press('Enter');
 }

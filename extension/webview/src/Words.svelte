@@ -1,0 +1,172 @@
+<script lang="ts">
+  import { Schema, enumField, flagField, numberField, parse, textField } from 'catsearch';
+  import { SearchBar } from 'catsearch/svelte';
+  import { SvelteMap } from 'svelte/reactivity';
+  import type { ExtensionToWordsMessage, WordRow, WordsLabels, WordsToExtensionMessage } from '../../src/ui/webviews/wordsProtocol';
+  import WordGroup from './WordGroup.svelte';
+  import { fill } from './fill';
+  import { Ticks } from './ticks';
+
+  // @ts-expect-error -- VS Code puts it on the page.
+  const vscode: { postMessage(message: WordsToExtensionMessage): void } = acquireVsCodeApi();
+
+  const schema = new Schema<WordRow>(
+    [
+      // A word offered as its own completion says nothing the list does not.
+      textField({ name: 'word', get: (w) => w.word, complete: false }),
+      numberField({ name: 'count', get: (w) => w.count }),
+      textField({ name: 'file', get: (w) => w.files }),
+      enumField({ name: 'lang', get: (w) => w.languages }),
+      flagField({ name: 'is', flags: { typo: (w) => w.typo } }),
+    ],
+    { bare: 'word' },
+  );
+
+  let labels: WordsLabels | undefined = $state.raw();
+  let words: WordRow[] = $state.raw([]);
+  let checking = $state(false);
+  let query = $state('');
+  /** Kept when a word leaves the list: a re-check takes it out and puts it back. */
+  const ticks = new Ticks();
+  /** The use of each word a click goes to next. */
+  const nextUses = new SvelteMap<string, number>();
+
+  const vocabulary = $derived(schema.vocabulary(words));
+  const shown = $derived(parse(query, schema).filter(words));
+  const real = $derived(shown.filter((w) => !w.typo));
+  const typos = $derived(shown.filter((w) => w.typo));
+
+  /** The keys in the order they are listed, across both groups. */
+  const listed = $derived([...real, ...typos].map((w) => w.key));
+
+  /** Ctrl+A in the list ticks all that is shown, and unticks it when it is all ticked. */
+  function selectAll(event: KeyboardEvent) {
+    if (event.key.toLowerCase() !== 'a' || !(event.ctrlKey || event.metaKey)) return;
+    event.preventDefault();
+    ticks.setAll(listed, !listed.every((key) => ticks.has(key)));
+  }
+
+  // A word fixed in one place since has fewer uses than when it was last clicked.
+  const nextUse = (row: WordRow) => (nextUses.get(row.key) ?? 0) % row.count;
+
+  function goTo(row: WordRow) {
+    const use = nextUse(row);
+    nextUses.set(row.key, use + 1);
+    vscode.postMessage({ type: 'goToUse', payload: { key: row.key, use } });
+  }
+
+  function receive({ data }: MessageEvent<ExtensionToWordsMessage>) {
+    if (data.type === 'setLabels') labels = data.payload;
+    else if (data.type === 'setWords') words = data.payload.words;
+    else checking = data.payload;
+  }
+
+  $effect(() => vscode.postMessage({ type: 'ready' }));
+</script>
+
+<svelte:window onmessage={receive} />
+
+{#if labels}
+  <main>
+    <header>
+      <SearchBar {schema} {vocabulary} bind:value={query} label={labels.search} placeholder={labels.placeholder} />
+      <div class="actions">
+        <button
+          class="check"
+          aria-busy={checking}
+          aria-disabled={checking}
+          onclick={() => { if (!checking) vscode.postMessage({ type: 'checkWorkspace' }); }}
+        >
+          <span>{checking ? labels.checking : labels.checkWorkspace}</span>
+        </button>
+        <span class="shown" role="status">{fill(labels.shown, shown.length, words.length)}</span>
+      </div>
+    </header>
+
+    {#if shown.length === 0}
+      <p class="empty">{words.length === 0 ? labels.none : labels.noMatch}</p>
+    {:else}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="groups" onkeydown={selectAll}>
+        <WordGroup title={labels.real} rows={real} {labels} {ticks} {listed} {nextUse} {goTo} />
+        <WordGroup title={labels.typos} hint={labels.typosHint} rows={typos} {labels} {ticks} {listed} {nextUse} {goTo} />
+      </div>
+    {/if}
+  </main>
+{/if}
+
+<style>
+  main {
+    display: flex;
+    flex-direction: column;
+    block-size: 100dvh;
+    container-type: inline-size;
+  }
+
+  header {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-3) var(--space-2);
+    border-block-end: var(--hairline) solid var(--line);
+
+    /* Over the list, for the search bar's dropdown. */
+    position: relative;
+    z-index: var(--z-bar);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .shown {
+    color: var(--ink-secondary);
+    font-size: var(--text-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  button {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--row);
+    padding-inline: var(--space-3);
+    border: var(--hairline) solid var(--button-line);
+    border-radius: var(--radius);
+    background: var(--button);
+    color: var(--button-ink);
+    font: inherit;
+    font-weight: var(--weight-button);
+    cursor: pointer;
+  }
+
+  button:hover {
+    background: var(--button-hover);
+  }
+
+  button[aria-disabled='true'] {
+    color: var(--ink-secondary);
+    background: transparent;
+    border-color: var(--line);
+    cursor: progress;
+  }
+
+  button span {
+    text-box: trim-both cap alphabetic;
+  }
+
+  .groups {
+    flex: 1;
+    min-block-size: 0;
+    overflow-y: auto;
+    padding-block-end: var(--space-4);
+  }
+
+  .empty {
+    margin: 0;
+    padding: var(--space-4) var(--space-3);
+    color: var(--ink-secondary);
+  }
+</style>

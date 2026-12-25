@@ -55,5 +55,6 @@
   "walkthrough.configure.title": "Regeln konfigurieren",
   "walkthrough.configure.description": "Erstellen Sie eine `.languagecheck.yaml` im Arbeitsbereich-Stammverzeichnis, um Regeln zu deaktivieren, automatische Korrekturen hinzuzufügen oder Engines zu konfigurieren. Weitere Details in der [Dokumentation](https://github.com).",
   "command.installPack": "Ein Hunspell-Wörterbuchpaket installieren",
-  "command.ignoreSelection": "Language Check: Alle Probleme in der Auswahl ignorieren"
+  "command.ignoreSelection": "Language Check: Alle Probleme in der Auswahl ignorieren",
+  "command.reviewUnknownWords": "Language Check: Unbekannte Wörter durchgehen"
 }

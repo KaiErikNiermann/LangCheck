@@ -1,0 +1,112 @@
+/*
+ * The unknown-words panel: its tokens and page defaults.
+ *
+ * Every colour is one of VS Code's own, so light, dark and high contrast
+ * follow the editor. Without Tailwind, whose reset is in no layer and would
+ * win over the search bar's stylesheet. Its build still reads this file, and
+ * takes `@layer base` for its own, hence `page`.
+ */
+@layer catsearch, tokens, page;
+
+@import 'catsearch/ui/style.css';
+
+@layer tokens {
+  :root {
+    /* For what the browser draws itself: tick boxes and scrollbars. */
+    color-scheme: dark;
+
+    --surface: var(--vscode-editor-background);
+    --ink: var(--vscode-editor-foreground);
+    --ink-secondary: var(--vscode-descriptionForeground);
+    --line: var(--vscode-contrastBorder, var(--vscode-panel-border, var(--vscode-widget-border, transparent)));
+    --field: var(--vscode-input-background);
+    --field-line: var(--vscode-contrastBorder, var(--vscode-input-border, var(--line)));
+    --hover: var(--vscode-list-hoverBackground);
+    --hover-line: var(--vscode-contrastActiveBorder, transparent);
+    --focus: var(--vscode-focusBorder);
+    --button: var(--vscode-button-secondaryBackground);
+    --button-hover: var(--vscode-button-secondaryHoverBackground);
+    --button-ink: var(--vscode-button-secondaryForeground);
+    --button-line: var(--vscode-contrastBorder, var(--vscode-button-border, transparent));
+
+    --text: 0.8125rem;
+    --text-small: 0.75rem;
+    --text-label: 0.6875rem;
+    --leading: 1.25rem;
+    --tracking-label: 0.06em;
+    --weight-label: 600;
+    --weight-button: 500;
+    --row: 1.75rem;
+    --control: 2rem;
+    --box: 1rem;
+    --icon: 1rem;
+    --space-1: 0.25rem;
+    --space-2: 0.5rem;
+    --space-3: 0.75rem;
+    --space-4: 1rem;
+    --radius: 0.25rem;
+    --hairline: 1px;
+    --ring: 2px;
+    --count-width: 2rem;
+    --z-bar: 1;
+
+    /* The search bar's own inputs. */
+    --cs-font-mono: var(--vscode-editor-font-family, monospace);
+    --cs-text: var(--text);
+    --cs-field-height: var(--control);
+    --cs-radius: var(--radius);
+    --cs-z-menu: calc(var(--z-bar) + 1);
+    --cs-surface: var(--field);
+    --cs-surface-raised: var(--vscode-editorSuggestWidget-background, var(--field));
+    --cs-ink: var(--vscode-input-foreground);
+    --cs-ink-secondary: var(--vscode-input-placeholderForeground, var(--ink-secondary));
+    --cs-line: var(--field-line);
+    --cs-focus: var(--focus);
+    --cs-chip: var(--vscode-textCodeBlock-background, var(--field));
+    --cs-chip-ink: var(--vscode-symbolIcon-propertyForeground, var(--ink));
+    --cs-term-line: var(--field-line);
+    --cs-connective: var(--vscode-symbolIcon-keywordForeground, var(--ink));
+    --cs-group: var(--ink-secondary);
+    --cs-excluded: var(--cs-chip);
+    --cs-excluded-line: var(--vscode-errorForeground);
+    --cs-excluded-ink: var(--vscode-errorForeground);
+    --cs-mark: var(--vscode-editorWarning-foreground, var(--ink));
+    --cs-hover: var(--hover);
+    --cs-selected: var(--vscode-editorSuggestWidget-selectedBackground, var(--hover));
+    --cs-notice: var(--vscode-editorWarning-foreground, var(--ink));
+    --cs-correction: var(--vscode-textLink-foreground);
+    --cs-correction-change: var(--vscode-editor-findMatchHighlightBackground, var(--hover));
+    --cs-shadow: 0 0.25rem 0.75rem var(--vscode-widget-shadow, transparent);
+  }
+
+  :root:has(> .vscode-light, > .vscode-high-contrast-light) {
+    color-scheme: light;
+  }
+}
+
+@layer page {
+  *,
+  ::before,
+  ::after {
+    box-sizing: border-box;
+  }
+
+  /* The search bar sets `display` on parts it hides this way (catsearch 0.2.0). */
+  [hidden] {
+    display: none;
+  }
+
+  /* VS Code's own webview stylesheet pads the body. */
+  body {
+    margin: 0;
+    padding: 0;
+    background: var(--surface);
+    color: var(--ink);
+    font: var(--text) / var(--leading) var(--vscode-font-family, sans-serif);
+  }
+
+  :focus-visible {
+    outline: var(--ring) solid var(--focus);
+    outline-offset: calc(-1 * var(--hairline));
+  }
+}

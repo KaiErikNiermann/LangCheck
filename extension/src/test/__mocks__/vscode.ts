@@ -139,6 +139,12 @@ export class Position {
         readonly line: number,
         readonly character: number,
     ) {}
+    compareTo(other: Position): number {
+        return this.line - other.line || this.character - other.character;
+    }
+    isAfter(other: Position): boolean {
+        return this.compareTo(other) > 0;
+    }
 }
 
 export class Range {

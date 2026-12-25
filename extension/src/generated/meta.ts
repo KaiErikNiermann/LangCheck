@@ -34,6 +34,7 @@ export type CommandKey =
   | "language-check.managePlugins"
   | "language-check.installPack"
   | "language-check.ignoreSelection"
+  | "language-check.reviewUnknownWords"
 
 /**
  * Commands map registered by `KaiErikNiermann.language-check`
@@ -144,6 +145,11 @@ export const commands = {
    * @value `language-check.ignoreSelection`
    */
   ignoreSelection: "language-check.ignoreSelection",
+  /**
+   * %command.reviewUnknownWords%
+   * @value `language-check.reviewUnknownWords`
+   */
+  reviewUnknownWords: "language-check.reviewUnknownWords",
 } satisfies Record<string, CommandKey>
 
 /**

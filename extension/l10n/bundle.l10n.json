@@ -106,5 +106,21 @@
   "Open a file to exclude it from checking.": "Open a file to exclude it from checking.",
   "\"{0}\" is outside the workspace folder.": "\"{0}\" is outside the workspace folder.",
   "\"{0}\" is already excluded.": "\"{0}\" is already excluded.",
-  "Excluded \"{0}\". Reloading...": "Excluded \"{0}\". Reloading..."
+  "Excluded \"{0}\". Reloading...": "Excluded \"{0}\". Reloading...",
+  "Unknown words": "Unknown words",
+  "Filter the words": "Filter the words",
+  "Filter, e.g. {0}": "Filter, e.g. {0}",
+  "Check whole workspace": "Check whole workspace",
+  "Words: {0} of {1}": "Words: {0} of {1}",
+  "Probably real words": "Probably real words",
+  "Possible typos": "Possible typos",
+  "Rare, and close to a known word": "Rare, and close to a known word",
+  "Tick all shown: {0}": "Tick all shown: {0}",
+  "Tick \"{0}\"": "Tick \"{0}\"",
+  "Shift+click ticks everything from the last one to here": "Shift+click ticks everything from the last one to here",
+  "Go to use {0} of {1}": "Go to use {0} of {1}",
+  "Suggestion: {0}": "Suggestion: {0}",
+  "and {0} more": "and {0} more",
+  "No unknown words in the documents checked so far.": "No unknown words in the documents checked so far.",
+  "No word matches the filter.": "No word matches the filter."
 }

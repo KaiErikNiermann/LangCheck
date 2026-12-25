@@ -7,6 +7,7 @@ import { DiagnosticStore } from '../diagnostics/store';
 import { InspectorLog } from '../ui/inspectorLog';
 import { InspectorPanel } from '../ui/webviews/inspector';
 import { SpeedFixPanel } from '../ui/webviews/speedFix';
+import { WordsPanel } from '../ui/webviews/words';
 
 /** An event as VS Code's: a listener's disposable goes into `disposables` when given. */
 function event<T>() {
@@ -73,6 +74,13 @@ describe('webview panels', () => {
             check: () => Promise.resolve(0), listConfigFiles: () => Promise.resolve(null),
             environment: { hasDockerCompose: () => false, detectEngineInfo: () => Promise.resolve([]) },
         });
+        expect(cycle(() => { panel.open(); }, 3)).toBe(3);
+        expect(ctx.subscriptions).toHaveLength(0);
+    });
+
+    it('the unknown-words panel leaves nothing in the extension\'s subscriptions once closed', () => {
+        const ctx = context();
+        const panel = new WordsPanel({ context: ctx, store: new DiagnosticStore() });
         expect(cycle(() => { panel.open(); }, 3)).toBe(3);
         expect(ctx.subscriptions).toHaveLength(0);
     });

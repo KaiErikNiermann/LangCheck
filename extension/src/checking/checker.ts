@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 
 import { COMMANDS, executeCommand } from '../commands/ids';
 import type { CoreHandle, CoreTransport } from '../core/transport';
-import { isSpelling, ruleIdOf, type ExtendedDiagnostic } from '../diagnostics/diagnostic';
+import { ruleIdOf, type ExtendedDiagnostic } from '../diagnostics/diagnostic';
 import type { DiagnosticStore, Suppression } from '../diagnostics/store';
 import type { Logger } from '../shared/logger';
 import type { InspectorLog } from '../ui/inspectorLog';
@@ -14,7 +14,8 @@ import { getSetting } from '../config/settings';
 import type { languagecheck } from '../proto/checker';
 import { foreignKey, foreignToWire, type ForeignFinding } from './foreign';
 import { byteToCharConverter } from './offsets';
-import { positionsIn, toDiagnostic, toInspectorRanges, toNameSpans } from './response';
+import { checkedLanguageId } from './languages';
+import { nameMisspelledWords, positionsIn, toDiagnostic, toInspectorRanges, toNameSpans } from './response';
 import type { CheckResults } from './results';
 import { CheckSlots } from './scheduler';
 import { WindowedFindings, windowsFor, type ByteWindow } from './windows';
@@ -258,7 +259,7 @@ export class Checker {
             const response = await client.sendRequest({
                 checkProse: {
                     text: textContent,
-                    languageId: document.languageId,
+                    languageId: checkedLanguageId(document),
                     settings: {},
                     filePath: document.uri.fsPath,
                     ...(window !== undefined && { window: { startByte: window.start, endByte: window.end } }),
@@ -283,6 +284,9 @@ export class Checker {
                 const positions = positionsIn(textContent);
                 const extendedDiagnostics: ExtendedDiagnostic[] = response.checkProse.diagnostics!.map(
                     d => toDiagnostic(d, positions, byteToChar));
+                const inspectorRanges = toInspectorRanges(
+                    response.checkProse.extraction?.proseRanges ?? [], textContent, byteToChar);
+                nameMisspelledWords(extendedDiagnostics, inspectorRanges, textContent, byteToChar);
                 timings.push({ name: 'Map diagnostics', durationMs: performance.now() - t2 });
 
                 // Filter out diagnostics for suppressed words / deactivated rules
@@ -290,11 +294,7 @@ export class Checker {
                     const filtered = extendedDiagnostics.filter(d => {
                         const ruleId = ruleIdOf(d, '');
                         if (suppression.rules.size > 0 && ruleId && suppression.rules.has(ruleId)) return false;
-                        if (suppression.words.size > 0 && isSpelling(d)) {
-                            const word = textContent.substring(
-                                byteToChar(d.coreStartByte!), byteToChar(d.coreEndByte!)).toLowerCase();
-                            if (suppression.words.has(word)) return false;
-                        }
+                        if (d.word !== undefined && suppression.words.has(d.word.toLowerCase())) return false;
                         return true;
                     });
                     extendedDiagnostics.length = 0;
@@ -312,9 +312,6 @@ export class Checker {
                 // Cached before the store notifies, because the notification
                 // is what refreshes the inlay hints, and the language hints
                 // are read from these ranges.
-                const inspectorRanges = toInspectorRanges(
-                    response.checkProse.extraction?.proseRanges ?? [], textContent, byteToChar);
-
                 results.extraction.set(uriKey(document.uri), {
                     prose: inspectorRanges,
                     languageId: document.languageId,

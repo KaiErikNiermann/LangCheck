@@ -55,5 +55,6 @@
   "walkthrough.configure.title": "Configure Rules",
   "walkthrough.configure.description": "Create a `.languagecheck.yaml` in your workspace root to disable rules, add auto-fix patterns, or configure engines. See the [documentation](https://github.com) for details.",
   "command.installPack": "Install a Hunspell dictionary pack",
-  "command.ignoreSelection": "Language Check: Ignore All Issues in Selection"
+  "command.ignoreSelection": "Language Check: Ignore All Issues in Selection",
+  "command.reviewUnknownWords": "Language Check: Review Unknown Words"
 }

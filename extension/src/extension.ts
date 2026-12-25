@@ -37,6 +37,7 @@ import { TraceLogger } from './shared/trace';
 import { registerOnboarding, warnAboutOtherCopies } from './ui/onboarding';
 import { InspectorPanel } from './ui/webviews/inspector';
 import { SpeedFixPanel, speedFixActions } from './ui/webviews/speedFix';
+import { WordsPanel } from './ui/webviews/words';
 
 /** What deactivate() has to stop: set once activation has built it. */
 const deactivateHooks: { current?: { core: CoreService; triggers: CheckTriggers } } = {};
@@ -57,7 +58,9 @@ export async function activate(context: vscode.ExtensionContext) {
     });
     // What every diagnostics change refreshes, in this order.
     store.onChange(() => inlayHintEmitter.fire());
+    const words = new WordsPanel({ context, store });
     store.onChange(() => speedFix.update());
+    store.onChange(() => words.update());
     const inspector = new InspectorPanel({
         context, store, results, fixTarget, inspectorLog,
         check: document => checker.check(document),
@@ -163,7 +166,7 @@ export async function activate(context: vscode.ExtensionContext) {
     registerInlineCompletions(context.subscriptions, { store });
     registerCodeActions(context.subscriptions, { store });
     registerCommands(context.subscriptions, {
-        ...services, context, log, isDev, core, checker, actions, speedFix, inspector, packs, reloader,
+        ...services, context, log, isDev, core, checker, actions, speedFix, inspector, words, packs, reloader,
     });
 
     // Update inspector when active editor changes

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type * as vscode from 'vscode';
 
 import { byteToCharConverter } from '../checking/offsets';
-import { exclusionKind, positionsIn, toDiagnostic, toInspectorRanges, toNameSpans } from '../checking/response';
+import { exclusionKind, nameMisspelledWords, positionsIn, toDiagnostic, toInspectorRanges, toNameSpans } from '../checking/response';
 import { languagecheck } from '../proto/checker';
 import { DiagnosticSeverity, Position } from './__mocks__/vscode';
 
@@ -114,5 +114,24 @@ describe('positionsIn', () => {
         expect(at('ab\ncd', -4)).toEqual([0, 0]);
         expect(at('ab\ncd', 99)).toEqual([1, 2]);
         expect(at('', 3)).toEqual([0, 0]);
+    });
+});
+
+describe('nameMisspelledWords', () => {
+    it('gives a spelling finding its text and the language around it, past letters of several bytes', () => {
+        const text = 'Größe teh Wört';
+        const toChar = byteToCharConverter(text);
+        const positions = positionsIn(text);
+        const at = (word: string) => new TextEncoder().encode(text.slice(0, text.indexOf(word))).length;
+        const finding = (word: string, ruleId: string) => toDiagnostic({
+            startByte: at(word), endByte: at(word) + new TextEncoder().encode(word).length, ruleId, message: '',
+        }, positions, toChar);
+        const found = [finding('Wört', 'harper.Spelling'), finding('teh', 'harper.Style')];
+        const ranges = toInspectorRanges([
+            { startByte: 0, endByte: at('Wört'), exclusions: [], language: 'en-US' },
+            { startByte: at('Wört'), endByte: at('Wört') + 5, exclusions: [], language: 'de-DE' },
+        ], text, toChar);
+        nameMisspelledWords(found, ranges, text, toChar);
+        expect(found.map(d => [d.word, d.checkedAs])).toEqual([['Wört', 'de-DE'], [undefined, undefined]]);
     });
 });

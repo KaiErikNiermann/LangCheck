@@ -9,6 +9,7 @@ import { coreCommands } from './core';
 import { diagnosticsCommands } from './diagnostics';
 import { COMMANDS, registerCommand, type AllCommandHandlers, type CommandId } from './ids';
 import { settingsCommands } from './settings';
+import { workspaceCommands } from './workspace';
 
 /**
  * The order the commands are registered in: the order they were written in
@@ -48,6 +49,7 @@ const REGISTRATION_ORDER = [
     COMMANDS.openSpeedFix,
     COMMANDS.openInspector,
     COMMANDS.editConfig,
+    COMMANDS.reviewUnknownWords,
 ] as const satisfies readonly CommandId[];
 
 type Registered = Exclude<CommandId, typeof COMMANDS.configStatus>;
@@ -65,6 +67,7 @@ export function registerCommands(subscriptions: vscode.Disposable[], app: App): 
         ...diagnosticsCommands(app),
         ...settingsCommands(app),
         ...checkCommands(app),
+        ...workspaceCommands(app),
     };
     // Generic per id, so each handler is checked against its own arguments.
     const register = <C extends Registered>(id: C) => registerCommand(id, handlers[id]);

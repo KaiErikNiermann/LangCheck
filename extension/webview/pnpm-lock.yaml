@@ -20,6 +20,9 @@ importers:
       autoprefixer:
         specifier: ^10.4.0
         version: 10.4.27(postcss@8.5.35)
+      catsearch:
+        specifier: 0.2.0
+        version: 0.2.0(svelte@5.63.0)
       postcss:
         specifier: ^8.5.35
         version: 8.5.35
@@ -456,6 +459,18 @@ packages:
 
   caniuse-lite@1.0.30001774:
     resolution: {integrity: sha512-DDdwPGz99nmIEv216hKSgLD+D4ikHQHjBC/seF98N9CPqRX4M5mSxT9eTV6oyisnJcuzxtZy4n17yKKQYmYQOA==}
+
+  catsearch@0.2.0:
+    resolution: {integrity: sha512-h9UfHfOTlaRe+0Bb3eHFK3yH9VdNgcOI1v2zuIhYkObsvsdlCjpV1iVxybRFMk1oavMb/l4442YnTnore5Xuxw==}
+    engines: {node: '>=22.18'}
+    peerDependencies:
+      react: '>=18'
+      svelte: ^5
+    peerDependenciesMeta:
+      react:
+        optional: true
+      svelte:
+        optional: true
 
   chokidar@3.6.0:
     resolution: {integrity: sha512-7VT13fmjotKpGipCW9JEQAusEPE+Ei8nl6/g4FBAmIm0GOOLMua9NDDo/DWp0ZAxCr3cPq5ZpBqmPAQgDda2Pw==}
@@ -1212,6 +1227,10 @@ snapshots:
   camelcase-css@2.0.1: {}
 
   caniuse-lite@1.0.30001774: {}
+
+  catsearch@0.2.0(svelte@5.63.0):
+    optionalDependencies:
+      svelte: 5.63.0
 
   chokidar@3.6.0:
     dependencies:

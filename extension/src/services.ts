@@ -23,6 +23,7 @@ import type { Logger } from './shared/logger';
 import { StatusBars } from './ui/statusBars';
 import type { InspectorPanel } from './ui/webviews/inspector';
 import type { SpeedFixPanel } from './ui/webviews/speedFix';
+import type { WordsPanel } from './ui/webviews/words';
 import { InlayHintSwitch } from './providers/inlayHints';
 
 export interface Services {
@@ -52,6 +53,7 @@ export interface App extends Services {
     readonly actions: DiagnosticActions;
     readonly speedFix: SpeedFixPanel;
     readonly inspector: InspectorPanel;
+    readonly words: WordsPanel;
     readonly packs: Packs;
     readonly reloader: Reloader;
 }

@@ -13,6 +13,7 @@ export default defineConfig({
       input: {
         index: resolve(__dirname, 'index.html'),
         inspector: resolve(__dirname, 'inspector.html'),
+        words: resolve(__dirname, 'words.html'),
       },
       output: {
         entryFileNames: `assets/[name].js`,

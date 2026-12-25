@@ -2,7 +2,10 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 
 /** The page each webview loads: a Vite entry under `webview/dist/assets`, and its title. */
-export type WebviewEntry = { script: 'index'; title: 'SpeedFix' } | { script: 'inspector'; title: 'Inspector' };
+export type WebviewEntry =
+    | { script: 'index'; title: 'SpeedFix' }
+    | { script: 'inspector'; title: 'Inspector' }
+    | { script: 'words'; title: string };
 
 /**
  * A webview panel beside the editor that keeps its state while hidden,
@@ -26,6 +29,9 @@ export function createBesidePanel(
     );
 }
 
+/** A translated title may hold anything. */
+const escapeHtml = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+
 /** The HTML shell for a webview: one stylesheet, one module script, one mount point. */
 export function webviewHtml(webview: vscode.Webview, extensionPath: string, entry: WebviewEntry): string {
     const asset = (file: string) =>
@@ -39,7 +45,7 @@ export function webviewHtml(webview: vscode.Webview, extensionPath: string, entr
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link rel="stylesheet" href="${cssUri}">
-    <title>${entry.title}</title>
+    <title>${escapeHtml(entry.title)}</title>
 </head>
 <body>
     <div id="app"></div>

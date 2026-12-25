@@ -1,0 +1,4 @@
+engines:
+  harper: true
+exclude:
+  - "excluded/**"

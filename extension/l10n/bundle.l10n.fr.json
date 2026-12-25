@@ -106,5 +106,21 @@
   "Open a file to exclude it from checking.": "Ouvrez un fichier pour l'exclure de la vérification.",
   "\"{0}\" is outside the workspace folder.": "\"{0}\" est en dehors du dossier de l'espace de travail.",
   "\"{0}\" is already excluded.": "\"{0}\" est déjà exclu.",
-  "Excluded \"{0}\". Reloading...": "\"{0}\" exclu. Rechargement..."
+  "Excluded \"{0}\". Reloading...": "\"{0}\" exclu. Rechargement...",
+  "Unknown words": "Mots inconnus",
+  "Filter the words": "Filtrer les mots",
+  "Filter, e.g. {0}": "Filtrer, p. ex. {0}",
+  "Check whole workspace": "Vérifier tout l'espace de travail",
+  "Words: {0} of {1}": "Mots : {0} sur {1}",
+  "Probably real words": "Mots probablement réels",
+  "Possible typos": "Fautes de frappe possibles",
+  "Rare, and close to a known word": "Rares et proches d'un mot connu",
+  "Tick all shown: {0}": "Cocher tous les mots affichés : {0}",
+  "Tick \"{0}\"": "Cocher \"{0}\"",
+  "Shift+click ticks everything from the last one to here": "Maj+clic coche tout du dernier jusqu'ici",
+  "Go to use {0} of {1}": "Aller à l'occurrence {0} sur {1}",
+  "Suggestion: {0}": "Suggestion : {0}",
+  "and {0} more": "et {0} de plus",
+  "No unknown words in the documents checked so far.": "Aucun mot inconnu dans les documents vérifiés jusqu'ici.",
+  "No word matches the filter.": "Aucun mot ne correspond au filtre."
 }

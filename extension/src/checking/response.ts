@@ -8,7 +8,7 @@
 import * as vscode from 'vscode';
 
 import { languagecheck } from '../proto/checker';
-import type { ExtendedDiagnostic } from '../diagnostics/diagnostic';
+import { isSpelling, type ExtendedDiagnostic } from '../diagnostics/diagnostic';
 import type { InspectorExclusion, InspectorNameSpan, InspectorProseRange } from '../ui/webviews/protocol';
 import { coreByte, type ByteOffset, type CharOffset } from './offsets';
 
@@ -88,6 +88,22 @@ export function toDiagnostic(
         diagnostic.unifiedId = d.unifiedId;
     }
     return diagnostic;
+}
+
+/** Put on each spelling finding the word it is about, and the language of the prose it is in. */
+export function nameMisspelledWords(
+    diagnostics: readonly ExtendedDiagnostic[],
+    ranges: readonly InspectorProseRange[],
+    textContent: string,
+    byteToChar: ByteToChar,
+): void {
+    for (const d of diagnostics) {
+        const { coreStartByte: start, coreEndByte: end } = d;
+        if (start === undefined || end === undefined || !isSpelling(d)) continue;
+        d.word = textContent.substring(byteToChar(start), byteToChar(end));
+        const language = ranges.find(r => r.startByte <= start && start < r.endByte)?.language;
+        if (language) d.checkedAs = language;
+    }
 }
 
 /**

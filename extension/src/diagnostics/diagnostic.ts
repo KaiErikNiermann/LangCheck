@@ -31,6 +31,14 @@ export interface ExtendedDiagnostic extends vscode.Diagnostic {
      * the same filter the core would.
      */
     unifiedId?: string;
+    /**
+     * The text a spelling finding is about, and the language it was checked in.
+     *
+     * Kept with the finding because the review of unknown words also covers
+     * files a workspace check has read and VS Code has closed again.
+     */
+    word?: string;
+    checkedAs?: string;
 }
 
 /**
