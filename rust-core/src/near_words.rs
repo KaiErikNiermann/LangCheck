@@ -21,6 +21,15 @@ use tracing::warn;
 /// suggestions stay in reach.
 const MAX_OWN_SUGGESTIONS: usize = 3;
 
+/// The longest word indexed or searched for, in letters.
+///
+/// An automaton is built for each word searched, and both the text and the
+/// site's words can come from a web page.
+const MAX_WORD_CHARS: usize = 64;
+
+/// The most edits [`max_distance`] ever allows.
+const MAX_DISTANCE: usize = 2;
+
 /// One automaton builder per distance [`max_distance`] allows, with a swap of
 /// neighbours counted as one edit.
 static BUILDERS: LazyLock<[LevenshteinAutomatonBuilder; 2]> = LazyLock::new(|| {
@@ -48,6 +57,8 @@ pub struct NearWords {
     /// Lower-cased word to its place in `typed`.
     index: fst::Map<Vec<u8>>,
     typed: Vec<String>,
+    /// The longest word indexed, in letters.
+    longest: usize,
 }
 
 impl NearWords {
@@ -56,8 +67,12 @@ impl NearWords {
     pub fn new<'a>(words: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
         let mut sorted = BTreeMap::new();
         for (lower, typed) in words {
+            if is_longer_than(lower, MAX_WORD_CHARS) {
+                continue;
+            }
             sorted.entry(lower).or_insert(typed);
         }
+        let longest = sorted.keys().map(|w| w.chars().count()).max();
         let entries = sorted.keys().zip(0u64..);
         let index = fst::Map::from_iter(entries).unwrap_or_else(|error| {
             warn!(%error, "Could not index the dictionary; no suggestions from it");
@@ -66,6 +81,7 @@ impl NearWords {
         Self {
             index,
             typed: sorted.values().map(ToString::to_string).collect(),
+            longest: longest.unwrap_or(0),
         }
     }
 
@@ -74,6 +90,11 @@ impl NearWords {
     /// A possessive is matched by its owner and keeps its ending.
     #[must_use]
     pub fn closest(&self, word: &str) -> Vec<String> {
+        // Two more for a possessive ending; `search` holds the word itself to
+        // the limit.
+        if is_longer_than(word, self.reach() + 2) {
+            return Vec::new();
+        }
         let lower = word.to_lowercase();
         let found = self.search(&lower);
         if !found.is_empty() {
@@ -88,7 +109,15 @@ impl NearWords {
         Vec::new()
     }
 
+    /// The longest word that can be near an indexed one, within the cap.
+    fn reach(&self) -> usize {
+        MAX_WORD_CHARS.min(self.longest + MAX_DISTANCE)
+    }
+
     fn search(&self, lower: &str) -> Vec<String> {
+        if is_longer_than(lower, self.reach()) {
+            return Vec::new();
+        }
         let length = lower.chars().count();
         // A longer candidate does not raise the limit: the shorter word sets it.
         let radius = max_distance(length);
@@ -114,6 +143,11 @@ impl NearWords {
             .filter_map(|(_, place)| self.typed.get(usize::try_from(place).ok()?).cloned())
             .collect()
     }
+}
+
+/// Whether `word` has more than `chars` letters, reading no further than that.
+fn is_longer_than(word: &str, chars: usize) -> bool {
+    word.chars().nth(chars).is_some()
 }
 
 /// Puts `own` in front of the engines' `suggestions`, dropping theirs that say
@@ -174,6 +208,21 @@ mod tests {
     #[test]
     fn letters_outside_ascii_count_as_one() {
         assert_eq!(near(&["Grünwald"]).closest("Grunwald"), ["Grünwald"]);
+    }
+
+    #[test]
+    fn over_long_words_are_neither_indexed_nor_searched_for() {
+        let longest = "zorbix".repeat(11);
+        let long: String = longest.chars().take(64).collect();
+        let too_long = format!("{long}q");
+        let slip_of = |word: &str| format!("{}y", &word[..word.len() - 1]);
+        assert_eq!(near(&[&long]).closest(&slip_of(&long)), [long.clone()]);
+        assert_eq!(
+            near(&[&too_long]).closest(&slip_of(&too_long)),
+            [] as [&str; 0]
+        );
+        // Nor is a word over the cap searched for, however near an entry is.
+        assert_eq!(near(&[&long]).closest(&too_long), [] as [&str; 0]);
     }
 
     #[test]
