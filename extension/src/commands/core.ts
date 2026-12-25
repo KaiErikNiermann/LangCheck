@@ -39,8 +39,6 @@ export function coreCommands(app: App) {
         [COMMANDS.switchCore]: async () => {
             const channels: { label: string; description: string; channel: SettingValue<'core.channel'> }[] = [
                 { label: vscode.l10n.t('Stable'), description: vscode.l10n.t('Production release'), channel: 'stable' },
-                { label: vscode.l10n.t('Canary'), description: vscode.l10n.t('Pre-release with latest features'), channel: 'canary' },
-                { label: vscode.l10n.t('Dev'), description: vscode.l10n.t('Development build (debug symbols)'), channel: 'dev' },
             ];
             // Only offered on a development host, where rust-core/target/debug exists.
             if (isDev) {

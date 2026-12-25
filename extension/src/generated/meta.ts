@@ -174,7 +174,7 @@ export type ConfigKey =
   | "languageCheck.plugins"
 
 export interface ConfigKeyTypeMap {
-  "languageCheck.core.channel": ("stable" | "canary" | "dev" | "debug"),
+  "languageCheck.core.channel": ("stable" | "debug"),
   "languageCheck.core.binaryPath": string,
   "languageCheck.trace.enable": boolean,
   "languageCheck.check.trigger": ("onChange" | "onSave"),
@@ -212,7 +212,7 @@ export interface ConfigShorthandMap {
 }
 
 export interface ConfigShorthandTypeMap {
-  languageCheckCoreChannel: ("stable" | "canary" | "dev" | "debug"),
+  languageCheckCoreChannel: ("stable" | "debug"),
   languageCheckCoreBinaryPath: string,
   languageCheckTraceEnable: boolean,
   languageCheckCheckTrigger: ("onChange" | "onSave"),
@@ -414,7 +414,7 @@ export const scopedConfigs = {
 export interface NestedConfigs {
   "languageCheck": {
     "core": {
-      "channel": ("stable" | "canary" | "dev" | "debug"),
+      "channel": ("stable" | "debug"),
       "binaryPath": string,
     },
     "trace": {

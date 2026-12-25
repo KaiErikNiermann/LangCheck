@@ -59,14 +59,6 @@ Open the Inspector debug panel for advanced diagnostics:
 1. Run `Language Check: Open Inspector`
 2. View the AST structure, extracted prose ranges, and pipeline latency
 
-### Core Channel Switching
-
-Switch between different core binary builds:
-
-1. Run `Language Check: Switch Core Binary`
-2. Choose **Stable**, **Canary**, or **Dev**
-3. Dev builds include debug symbols and verbose logging
-
 ## Reporting Issues
 
 ```{tip}

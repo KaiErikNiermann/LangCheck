@@ -52,14 +52,7 @@ export function resolveBinaryPath(context: vscode.ExtensionContext, channel?: st
         return candidates.find(candidate => fs.existsSync(candidate)) ?? candidates[0]!;
     }
 
-    switch (selectedChannel) {
-        case 'canary':
-            return path.join(context.extensionPath, 'bin', 'language-check-server-canary');
-        case 'dev':
-            return path.join(context.extensionPath, 'bin', 'language-check-server-dev');
-        default:
-            return path.join(context.extensionPath, 'bin', 'language-check-server');
-    }
+    return path.join(context.extensionPath, 'bin', 'language-check-server');
 }
 
 /** Download the release core into `bin/`, with a progress notification. */
