@@ -61,9 +61,20 @@
   /** The keys in the order they are listed, across both groups. */
   const listed = $derived([...real, ...typos].map((w) => w.key));
 
+  const isSelectAll = (event: KeyboardEvent) => event.key.toLowerCase() === 'a' && (event.ctrlKey || event.metaKey);
+
+  /**
+   * Keep Ctrl+A in the panel. The browser selects at once; VS Code, told of the
+   * key by a listener on the window, answers with a select-all of its own, which
+   * lands late and selects the letter typed since.
+   */
+  function keepSelectAll(event: KeyboardEvent) {
+    if (isSelectAll(event)) event.stopPropagation();
+  }
+
   /** Ctrl+A in the list ticks all that is shown, and unticks it when it is all ticked. */
   function selectAll(event: KeyboardEvent) {
-    if (event.key.toLowerCase() !== 'a' || !(event.ctrlKey || event.metaKey)) return;
+    if (!isSelectAll(event)) return;
     event.preventDefault();
     ticks.setAll(listed, !listed.every((key) => ticks.has(key)));
   }
@@ -94,7 +105,8 @@
 <svelte:window onmessage={receive} />
 
 {#if labels}
-  <main>
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <main onkeydown={keepSelectAll}>
     <header>
       <SearchBar {schema} {vocabulary} bind:value={query} label={labels.search} placeholder={labels.placeholder} />
       <div class="actions">

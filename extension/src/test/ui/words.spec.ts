@@ -108,6 +108,22 @@ test('the keyboard reaches everything: down from tick to tick, and Enter on a wo
     await expectSelection('(9 selected)');
 });
 
+test('Ctrl+A stays in the panel, where VS Code would answer it with a second one', async () => {
+    const panel = await openWords();
+    // Where VS Code listens for the keys it is to act on.
+    const seen = await panel.locator('main').evaluateHandle(main => {
+        const keys: string[] = [];
+        main.ownerDocument.defaultView!.addEventListener('keydown', (event: { key: string }) => keys.push(event.key));
+        return keys;
+    });
+    await filter(panel).click();
+    await window.page.keyboard.press('Control+a');
+    await tick(panel, 'blorpword').focus();
+    await window.page.keyboard.press('Control+a');
+    await expect(panel.locator('.groups li input:checked')).toHaveCount(2);
+    expect((await seen.jsonValue()).filter(key => key === 'a')).toEqual([]);
+});
+
 test('Shift extends a range, over both groups, and separate ranges add up', async () => {
     const panel = await openWords();
     await checkWorkspace(panel);
