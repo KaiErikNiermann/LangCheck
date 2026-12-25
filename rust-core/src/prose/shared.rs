@@ -232,7 +232,7 @@ pub fn install_skip_exclusions(ranges: &mut [ProseRange], skips: &[(usize, usize
 
 /// Extend `from` leftward over a whitespace run iff that run contains a line
 /// break; returns the (possibly unchanged) new start.
-fn absorb_linebreak_left(text: &[u8], lower_bound: usize, from: usize) -> usize {
+pub fn absorb_linebreak_left(text: &[u8], lower_bound: usize, from: usize) -> usize {
     let mut s = from;
     while s > lower_bound && text[s - 1].is_ascii_whitespace() {
         s -= 1;
@@ -246,7 +246,7 @@ fn absorb_linebreak_left(text: &[u8], lower_bound: usize, from: usize) -> usize 
 
 /// Extend `from` rightward over a whitespace run iff that run contains a line
 /// break; returns the (possibly unchanged) new end.
-fn absorb_linebreak_right(text: &[u8], upper_bound: usize, from: usize) -> usize {
+pub fn absorb_linebreak_right(text: &[u8], upper_bound: usize, from: usize) -> usize {
     let mut e = from;
     while e < upper_bound && text[e].is_ascii_whitespace() {
         e += 1;
@@ -423,6 +423,9 @@ fn split_point(text: &str, from: usize, limit: usize, exclusions: &[(usize, usiz
 ///    punctuation (`.`, `!`, `?`), B begins with a lowercase letter, and no
 ///    blank line separates them.
 ///
+/// A footnote's range lies inside the range of its sentence. It is passed over:
+/// what follows the sentence is compared with the sentence.
+///
 /// Merging emits one `ProseRange` spanning both, with the inter-block markup
 /// (and each block's own exclusions) recorded as exclusions so it is blanked to
 /// spaces — never concatenating the prose across removed regions.
@@ -438,8 +441,17 @@ pub fn merge_continuations(
     ranges.sort_by_key(|r| r.start_byte);
 
     let mut out: Vec<ProseRange> = Vec::with_capacity(ranges.len());
+    // The last range in `out` that is not inside another.
+    let mut open = 0;
     for next in ranges {
-        let merge = out.last().is_some_and(|prev| {
+        if out
+            .get(open)
+            .is_some_and(|prev| next.start_byte < prev.end_byte)
+        {
+            out.push(next);
+            continue;
+        }
+        let merge = out.get(open).is_some_and(|prev| {
             // Two languages never merge: a French sentence and the English
             // clause quoted inside it are one paragraph to the typesetter and
             // two different checks here.
@@ -450,13 +462,14 @@ pub fn merge_continuations(
                 || is_natural_continuation(prev, &next, text)
         });
         if merge {
-            let prev = out.last_mut().expect("merge implies a previous range");
+            let prev = &mut out[open];
             if prev.end_byte < next.start_byte {
                 prev.exclusions.push((prev.end_byte, next.start_byte));
             }
             prev.exclusions.extend(next.exclusions.iter().copied());
             prev.end_byte = next.end_byte;
         } else {
+            open = out.len();
             out.push(next);
         }
     }

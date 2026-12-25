@@ -1,6 +1,10 @@
+use std::ops::Range;
+
 use tree_sitter::Node;
 
-use super::shared::child_of_kind;
+use super::shared::{
+    absorb_linebreak_left, absorb_linebreak_right, child_of_kind, dedup_exclusions,
+};
 use super::{LanguageSpan, ProseRange};
 
 /// Node types whose own text is never prose.
@@ -8,7 +12,7 @@ use super::{LanguageSpan, ProseRange};
 /// Skipping one does not skip the content blocks (`[...]`) nested inside it:
 /// `#columns(2)[...]`, `#align(center)[...]` and every other call that wraps
 /// markup parses as a `code` node, and the markup in those brackets is prose.
-/// See [`collect_nested_content`]; the kinds that are opaque all the way down
+/// See [`Walk::collect_nested_content`]; the kinds that are opaque all the way down
 /// are listed in [`OPAQUE_NODES`].
 const SKIP_NODES: &[&str] = &[
     "raw_blck",  // ```code blocks```
@@ -45,113 +49,283 @@ const OPAQUE_NODES: &[&str] = &[
     "linebreak",
 ];
 
+/// Skipped nodes that stand inside a sentence, which goes on after them.
+///
+/// Inline math is one too, but the `math` node is also display math; see
+/// [`is_inline_math`]. For calls, see [`FLOW_CALLS`].
+const INLINE_NODES: &[&str] = &[
+    "raw_span",
+    "comment",
+    "label",
+    "ref",
+    "url",
+    "escape",
+    "linebreak",
+];
+
+/// Functions of Typst's own whose result stands in the sentence they are called in.
+///
+/// Any other function may place a block, so text after it is joined only when it
+/// goes on in lower case (see [`super::shared::merge_continuations`]).
+const FLOW_CALLS: &[&str] = &[
+    "box",
+    "emph",
+    "h",
+    "highlight",
+    "linebreak",
+    "link",
+    "lower",
+    "overline",
+    "raw",
+    "ref",
+    "smallcaps",
+    "strike",
+    "strong",
+    "sub",
+    "super",
+    "text",
+    "underline",
+    "upper",
+];
+
+/// Functions whose place in the sentence is a mark, and whose content is not part of it.
+const ASIDE_CALLS: &[&str] = &["cite", "footnote"];
+
 /// Extract prose ranges from a Typst AST.
 ///
 /// Collects text from paragraphs, headings, and list items while
 /// skipping code blocks, math, set/show rules, imports, and other
-/// non-prose elements. Inline markup (emphasis, strong) is bridged.
+/// non-prose elements. Inline markup (emphasis, strong) is bridged, and so is
+/// what stands inside a sentence: a reference, a comment, inline math.
+///
+/// The text of a footnote is a range of its own, inside the range of the
+/// sentence that carries it, which has it as an exclusion.
 pub fn extract(text: &str, root: Node) -> Vec<ProseRange> {
-    let mut ranges = Vec::new();
-    collect_prose(root, text, &mut ranges, None);
+    let mut walk = Walk::new(text);
+    walk.collect_prose(root, None);
+    let mut ranges = walk.ranges;
+    dedup_exclusions(&mut ranges);
     ranges
 }
 
-/// Recursively collect prose ranges from the AST.
-///
-/// `lang` is the natural language in force here, from the nearest enclosing
-/// `#set text(lang: …)` or `#text(lang: …)[…]`. Typst scopes both lexically,
-/// so it is threaded down the walk and reset by each content block that
-/// declares its own.
-fn collect_prose(node: Node, text: &str, out: &mut Vec<ProseRange>, lang: Option<&Declared>) {
-    let kind = node.kind();
+/// The walk over one document, or over one footnote in it.
+struct Walk<'t> {
+    text: &'t str,
+    ranges: Vec<ProseRange>,
+    /// What was skipped inside the sentence since the last text, in order.
+    skipped: Vec<(usize, usize)>,
+    /// The next text belongs to another block, whatever is before it.
+    at_block_start: bool,
+}
 
-    if SKIP_NODES.contains(&kind) {
-        if !OPAQUE_NODES.contains(&kind) {
-            collect_nested_content(node, text, out, lang);
+impl<'t> Walk<'t> {
+    const fn new(text: &'t str) -> Self {
+        Self {
+            text,
+            ranges: Vec::new(),
+            skipped: Vec::new(),
+            at_block_start: false,
         }
-        return;
     }
 
-    // Text leaf nodes are the primary prose content
-    if kind == "text" {
-        let start = node.start_byte();
-        let end = node.end_byte();
-        if start < end {
-            // Try to merge with the previous range if they're on the same line
-            // or adjacent (bridging through inline markup)
-            // Only bridge into a range written in the same language, or the
-            // two halves would be checked as one under whichever came first.
-            if let Some(last) = out.last_mut()
-                && last.language.as_deref() == lang.map(|d| d.tag.as_str())
-            {
-                let gap = &text[last.end_byte..start];
-                if is_bridgeable(gap) {
-                    exclude_markup(text, last.end_byte, start, &mut last.exclusions);
-                    last.end_byte = end;
-                    return;
+    /// Recursively collect prose ranges from the AST.
+    ///
+    /// `lang` is the natural language in force here, from the nearest enclosing
+    /// `#set text(lang: …)` or `#text(lang: …)[…]`. Typst scopes both lexically,
+    /// so it is threaded down the walk and reset by each content block that
+    /// declares its own.
+    fn collect_prose(&mut self, node: Node, lang: Option<&Declared>) {
+        let kind = node.kind();
+
+        if SKIP_NODES.contains(&kind) {
+            if INLINE_NODES.contains(&kind) || is_inline_math(node, self.text) {
+                self.skipped.push((node.start_byte(), node.end_byte()));
+            } else if !OPAQUE_NODES.contains(&kind) {
+                self.collect_code(node, lang);
+            }
+            return;
+        }
+
+        // Text leaf nodes are the primary prose content
+        if kind == "text" {
+            // A comment after a word is inside the word's text node.
+            let mut at = node.start_byte();
+            let mut cursor = node.walk();
+            for comment in node.children(&mut cursor) {
+                if comment.kind() == "comment" {
+                    self.add_text(at, comment.start_byte(), lang);
+                    self.skipped
+                        .push((comment.start_byte(), comment.end_byte()));
+                    at = comment.end_byte();
                 }
             }
-            out.push(ProseRange {
-                start_byte: start,
-                end_byte: end,
-                exclusions: Vec::new(),
-                language: lang.map(|d| d.tag.clone()),
-                language_span: lang.map(|d| d.span),
-            });
+            self.add_text(at, node.end_byte(), lang);
+            return;
         }
-        return;
-    }
 
-    // Heading text: extract the text content, skip the # markers
-    if kind == "heading" {
+        // Heading text: extract the text content, skip the # markers
+        if kind == "heading" {
+            self.at_block_start = true;
+            let mut cursor = node.walk();
+            for child in node.children(&mut cursor) {
+                if matches!(child.kind(), "text" | "emph" | "strong") {
+                    self.collect_prose(child, lang);
+                }
+            }
+            self.at_block_start = true;
+            return;
+        }
+
+        // Recurse into children for container nodes. A `#set text(lang: …)` applies
+        // to its later siblings, so the walk carries it forward from where it sits.
+        let mut declared: Option<Declared> = None;
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
-            if child.kind() == "text" || child.kind() == "emph" || child.kind() == "strong" {
-                collect_prose(child, text, out, lang);
+            if let Some(found) = set_rule_language(child, self.text) {
+                declared = Some(found);
             }
+            self.collect_prose(child, declared.as_ref().or(lang));
         }
-        return;
     }
 
-    // Recurse into children for container nodes. A `#set text(lang: …)` applies
-    // to its later siblings, so the walk carries it forward from where it sits.
-    let mut declared: Option<Declared> = None;
-    let mut cursor = node.walk();
-    for child in node.children(&mut cursor) {
-        if let Some(found) = set_rule_language(child, text) {
-            declared = Some(found);
+    /// Add the text `start..end` without the space around it, to the last range
+    /// where the sentence goes on.
+    fn add_text(&mut self, start: usize, end: usize, lang: Option<&Declared>) {
+        let node_text = &self.text[start..end];
+        let end = start + node_text.trim_end().len();
+        let start = start + node_text.len() - node_text.trim_start().len();
+        if start >= end {
+            return;
         }
-        collect_prose(child, text, out, declared.as_ref().or(lang));
+        let skipped = std::mem::take(&mut self.skipped);
+        let at_block_start = std::mem::take(&mut self.at_block_start);
+        // Only bridge into a range written in the same language, or the
+        // two halves would be checked as one under whichever came first.
+        if let Some(last) = self.ranges.last_mut()
+            && !at_block_start
+            && last.language.as_deref() == lang.map(|d| d.tag.as_str())
+            && is_bridgeable(self.text, last.end_byte, start, &skipped)
+        {
+            exclude_gap(
+                self.text,
+                last.end_byte,
+                start,
+                &skipped,
+                &mut last.exclusions,
+            );
+            last.end_byte = end;
+            return;
+        }
+        self.ranges.push(ProseRange {
+            start_byte: start,
+            end_byte: end,
+            exclusions: Vec::new(),
+            language: lang.map(|d| d.tag.clone()),
+            language_span: lang.map(|d| d.span),
+        });
+    }
+
+    /// Collect the prose in a `code` node, noting where its call stands in a sentence.
+    fn collect_code(&mut self, node: Node, lang: Option<&Declared>) {
+        let (start, end) = (node.start_byte(), node.end_byte());
+        match placement(node, self.text) {
+            Placement::Aside => {
+                let mut aside = Walk::new(self.text);
+                aside.collect_nested_content(node, lang);
+                // Before the sentence's own next text, so not to `ranges` while
+                // the sentence is open: the last range is the one text joins.
+                let at = self.ranges.len().saturating_sub(1);
+                self.ranges.splice(at..at, aside.ranges);
+                self.skipped.push((start, end));
+            }
+            // `#highlight[` and `]` around the content, which is part of the sentence.
+            Placement::Around(content) => {
+                self.skipped.push((start, content.start));
+                self.collect_nested_content(node, lang);
+                self.skipped.push((content.end, end));
+            }
+            Placement::Inline => self.skipped.push((start, end)),
+            Placement::Unknown => self.collect_nested_content(node, lang),
+        }
+    }
+
+    /// Collect prose from content blocks nested inside a skipped code subtree.
+    ///
+    /// A call such as `#figure(caption: [A caption.])[Body text.]` parses as
+    /// `code -> call -> (ident, group, content)`, so the prose only becomes
+    /// reachable by descending past the skipped `code` node. Everything that is
+    /// not a content block — idents, numbers, strings, argument names — stays
+    /// skipped, and [`OPAQUE_NODES`] subtrees are not descended into at all.
+    fn collect_nested_content(&mut self, node: Node, lang: Option<&Declared>) {
+        // `#text(lang: "en")[…]` parses as a `call` whose head is the `text` call
+        // and whose body is the sibling `content`, so the language is read off the
+        // node whose children are being walked.
+        let declared = call_language(node, self.text);
+        let scope = declared.as_ref().or(lang);
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            let kind = child.kind();
+            if kind == "content" {
+                self.collect_prose(child, scope);
+            } else if !OPAQUE_NODES.contains(&kind) {
+                self.collect_nested_content(child, scope);
+            }
+        }
     }
 }
 
-/// Collect prose from content blocks nested inside a skipped code subtree.
-///
-/// A call such as `#figure(caption: [A caption.])[Body text.]` parses as
-/// `code -> call -> (ident, group, content)`, so the prose only becomes
-/// reachable by descending past the skipped `code` node. Everything that is
-/// not a content block — idents, numbers, strings, argument names — stays
-/// skipped, and [`OPAQUE_NODES`] subtrees are not descended into at all.
-fn collect_nested_content(
-    node: Node,
-    text: &str,
-    out: &mut Vec<ProseRange>,
-    lang: Option<&Declared>,
-) {
-    // `#text(lang: "en")[…]` parses as a `call` whose head is the `text` call
-    // and whose body is the sibling `content`, so the language is read off the
-    // node whose children are being walked.
-    let declared = call_language(node, text);
-    let scope = declared.as_ref().or(lang);
-    let mut cursor = node.walk();
-    for child in node.children(&mut cursor) {
-        let kind = child.kind();
-        if kind == "content" {
-            collect_prose(child, text, out, scope);
-        } else if !OPAQUE_NODES.contains(&kind) {
-            collect_nested_content(child, text, out, scope);
-        }
+/// Whether `node` is math set in the line: display math has a space inside both `$`.
+fn is_inline_math(node: Node, text: &str) -> bool {
+    node.kind() == "math"
+        && text[node.byte_range()]
+            .strip_prefix('$')
+            .is_some_and(|inner| !inner.starts_with(char::is_whitespace))
+}
+
+/// Where the result of a `code` node stands.
+enum Placement {
+    /// In the sentence, without text of its own.
+    Inline,
+    /// In the sentence, and so is the content between these offsets.
+    Around(Range<usize>),
+    /// A mark in the sentence, for content that stands elsewhere.
+    Aside,
+    /// Not known: a user's function, a figure, a variable.
+    Unknown,
+}
+
+/// Where the call in the `code` node stands, by the name of its function.
+fn placement(code: Node, text: &str) -> Placement {
+    let Some(call) = child_of_kind(code, "call") else {
+        return Placement::Unknown;
+    };
+    // `#link("…")[…]` is a call of the call `link("…")` with the content.
+    let content = child_of_kind(call, "content");
+    let head = child_of_kind(call, "call").unwrap_or(call);
+    let Some(name) = child_of_kind(head, "ident").map(|ident| &text[ident.byte_range()]) else {
+        return Placement::Unknown;
+    };
+    if ASIDE_CALLS.contains(&name) {
+        return Placement::Aside;
     }
+    // `#raw(block: true, …)`, and `#strong([…])`, whose content is an argument.
+    let in_line = child_of_kind(head, "group").is_none_or(|arguments| {
+        let arguments = &text[arguments.byte_range()];
+        !arguments.contains("block") && !arguments.contains('[')
+    });
+    if !FLOW_CALLS.contains(&name) || !in_line {
+        return Placement::Unknown;
+    }
+    let Some(content) = content else {
+        return Placement::Inline;
+    };
+    // Read off the brackets: the closing one is missing while it is being typed.
+    if let (Some(open), Some(close)) = (child_of_kind(content, "["), child_of_kind(content, "]"))
+        && open.end_byte() <= close.start_byte()
+    {
+        return Placement::Around(open.end_byte()..close.start_byte());
+    }
+    Placement::Unknown
 }
 
 /// A language Typst declared, and where it said so.
@@ -279,18 +453,50 @@ fn exclude_markup(text: &str, from: usize, to: usize, out: &mut Vec<(usize, usiz
     }
 }
 
+/// Record what is between two texts of one sentence as exclusions: the `skipped`
+/// spans, and the markup delimiters between those.
+///
+/// A line break next to a skipped span goes with it, or a comment on a line of
+/// its own would leave the engines an empty line in the middle of the sentence.
+fn exclude_gap(
+    text: &str,
+    from: usize,
+    to: usize,
+    skipped: &[(usize, usize)],
+    out: &mut Vec<(usize, usize)>,
+) {
+    let mut at = from;
+    for &(start, end) in skipped {
+        exclude_markup(text, at, start, out);
+        out.push((
+            absorb_linebreak_left(text.as_bytes(), from, start),
+            absorb_linebreak_right(text.as_bytes(), to, end),
+        ));
+        at = end;
+    }
+    exclude_markup(text, at, to, out);
+}
+
 /// Check if a gap between text nodes can be bridged.
 ///
-/// Gaps containing only whitespace (no double newlines) and inline
-/// markup delimiters (`*`, `_`, `` ` ``) are bridgeable.
-fn is_bridgeable(gap: &str) -> bool {
-    // Paragraph breaks are never bridgeable
-    if gap.contains("\n\n") || gap.contains("\r\n\r\n") {
-        return false;
+/// Outside the `skipped` spans, a gap of whitespace (no empty line) and inline
+/// markup delimiters (`*`, `_`, `` ` ``) is bridgeable.
+fn is_bridgeable(text: &str, from: usize, to: usize, skipped: &[(usize, usize)]) -> bool {
+    let plain = |gap: &str| {
+        !gap.contains("\n\n")
+            && !gap.contains("\r\n\r\n")
+            && gap
+                .chars()
+                .all(|c| c.is_whitespace() || "*/_ \"'`".contains(c))
+    };
+    let mut at = from;
+    for &(start, end) in skipped {
+        if !text.get(at..start).is_some_and(plain) {
+            return false;
+        }
+        at = end;
     }
-
-    gap.chars()
-        .all(|c| c.is_whitespace() || "*/_ \"'`".contains(c))
+    text.get(at..to).is_some_and(plain)
 }
 
 #[cfg(test)]
@@ -754,5 +960,130 @@ mod tests {
         let tagged: Vec<_> = ranges.iter().map(|(_, lang)| lang.as_deref()).collect();
         assert_eq!(tagged, vec![None, Some("en"), None]);
         Ok(())
+    }
+
+    /// The text of each range, as the engines read it, with blanks collapsed.
+    fn checked(text: &str) -> Vec<String> {
+        let ranges = typst_extractor()
+            .and_then(|mut e| e.extract(text, "typst", &LatexExtras::default()))
+            .expect("it extracts");
+        ranges
+            .iter()
+            .map(|r| {
+                let read = r.extract_text(text);
+                read.split_whitespace().collect::<Vec<_>>().join(" ")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_sentence_goes_on_after_what_is_skipped_in_it() {
+        for skipped in [
+            "@key",
+            "@key[p. 7]",
+            "#cite(<key>, form: \"prose\")",
+            "$x$",
+            "`code`",
+            "/* a comment */",
+            "// a comment\n",
+            "\n// a comment\n",
+            "<label>",
+            "https://example.com",
+            "#h(1em)",
+            "#link(\"https://example.com\")",
+            "@one @two",
+        ] {
+            for rest in ["Karl", ", and", "12 people", "after"] {
+                let text = format!("Said before {skipped} {rest} said.");
+                assert_eq!(
+                    checked(&text),
+                    [format!("Said before {rest} said.")],
+                    "{text}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_comment_on_its_own_line_leaves_no_empty_line() {
+        let text = "Said before\n// a comment\nKarl said.";
+        let ranges = typst_extractor()
+            .and_then(|mut e| e.extract(text, "typst", &LatexExtras::default()))
+            .expect("it extracts");
+        assert!(!ranges[0].extract_text(text).contains('\n'));
+    }
+
+    #[test]
+    fn the_content_of_an_inline_call_is_part_of_the_sentence() {
+        for call in [
+            "#highlight[Karl]",
+            "#text(fill: red)[Karl]",
+            "#link(\"https://example.com\")[Karl]",
+            "#strong[#emph[Karl]]",
+        ] {
+            let text = format!("Said by {call} There.");
+            assert_eq!(checked(&text), ["Said by Karl There."], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_footnote_is_checked_apart_from_its_sentence() {
+        let text = "Said before#footnote[A short _note_.] Karl said.\n\nNext one.";
+        assert_eq!(
+            checked(text),
+            ["Said before Karl said.", "A short note .", "Next one."]
+        );
+        // The sentence goes on in lower case after a call that is not known, which
+        // must join it to the sentence and not to the footnote.
+        let text = "Said before#footnote[A note] Karl #todo() says so.";
+        assert_eq!(checked(text), ["Said before Karl says so.", "A note"]);
+        // A footnote before any text, and one with a citation in it.
+        assert_eq!(
+            checked("#footnote[See @key Karl.] Said."),
+            ["See Karl.", "Said."]
+        );
+    }
+
+    #[test]
+    fn blocks_still_separate_prose() {
+        for block in [
+            "$ x + y $",
+            "#figure(caption: \"c\")[]",
+            "#align(center)[]",
+            "#todo()",
+            "#name",
+            "#raw(block: true, \"x\")",
+            "```\ncode\n```",
+            "@key\n\n",
+            "\n\n@key",
+        ] {
+            let text = format!("Said before {block} Karl said.");
+            assert_eq!(checked(&text), ["Said before", "Karl said."], "{text}");
+        }
+    }
+
+    #[test]
+    fn a_heading_is_apart_from_the_text_under_it() {
+        assert_eq!(
+            checked("= Title <lbl>\nKarl said.\n== Other\nMore."),
+            ["Title", "Karl said.", "Other", "More."]
+        );
+    }
+
+    #[test]
+    fn content_in_a_named_argument_is_kept() {
+        assert_eq!(checked("#link(\"u\", body: [Karl])"), ["Karl"]);
+        assert_eq!(checked("#cite(<k>, supplement: [Karl])"), ["Karl"]);
+    }
+
+    #[test]
+    fn a_bracket_that_is_not_closed_yet_is_read() {
+        for text in [
+            "Said #highlight[Größe é",
+            "Said #footnote[é",
+            "Said #strong[",
+        ] {
+            let _ = checked(text);
+        }
     }
 }

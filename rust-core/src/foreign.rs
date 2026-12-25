@@ -107,9 +107,11 @@ fn adopt_one(
     {
         return None;
     }
+    // The innermost: a footnote's range lies inside the range of its sentence.
     let home = checked
         .iter()
-        .find(|c| c.range.start_byte <= start && end <= c.range.end_byte)?;
+        .filter(|c| c.range.start_byte <= start && end <= c.range.end_byte)
+        .min_by_key(|c| c.range.end_byte - c.range.start_byte)?;
     if !same_language(&finding.language, home.language) {
         return None;
     }
@@ -237,6 +239,24 @@ mod tests {
             adopt_in(&[spelling("wrod")], "en-US", &Config::default()),
             Vec::new()
         );
+    }
+
+    #[test]
+    fn a_finding_in_a_footnote_is_judged_by_the_footnotes_range() {
+        let sentence = range();
+        let start = TEXT.find("wrod").unwrap();
+        let footnote = ProseRange {
+            start_byte: start,
+            end_byte: start + "wrod".len(),
+            exclusions: Vec::new(),
+            ..sentence.clone()
+        };
+        let checked = [&sentence, &footnote].map(|range| CheckedRange {
+            range,
+            language: "en",
+        });
+        let found = adopt(&[spelling("wrod")], TEXT, &checked, &[], &Config::default());
+        assert_eq!(found.len(), 1);
     }
 
     #[test]

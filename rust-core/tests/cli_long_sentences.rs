@@ -53,6 +53,10 @@ fn in_typst() {
         "$x + y$",
         "/* a comment */",
         "`code`",
+        "#footnote[A short note.]",
+        "@key Karl",
+        "@key, and",
+        "@key 12 people",
     ];
     assert_reported("a.typ", str::to_string, &markups);
 }
