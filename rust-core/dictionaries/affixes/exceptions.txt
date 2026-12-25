@@ -37,6 +37,7 @@ leaf leaves
 loaf loaves
 meatloaf meatloaves
 thief thieves
+*sheaf *sheaves
 calf calves
 
 # -o that takes -es
@@ -49,6 +50,19 @@ tomato tomatoes
 veto vetoes vetoed vetoing
 torpedo torpedoes torpedoed torpedoing
 embargo embargoes embargoed embargoing
+
+undergo undergoes
+forgo forgoes
+forego foregoes
+outgo outgoes
+outdo outdoes
+overdo overdoes
+misdo misdoes
+
+# -sis and -xis to -es, as in Greek
+chassis -
+*sis *ses
+*xis *xes
 
 # A doubled z
 *quiz *quizzes *quizzed *quizzing
@@ -133,3 +147,73 @@ fortunate -
 unfortunate -
 ultimate ultimates
 *variate *variates
+
+# Verbs whose past is not regular
+arise arises arising
+rise rises rising
+sunrise sunrises
+
+# Words that take no ending at all, which the bundled lists hold as keywords
+across -
+after -
+already -
+always -
+before -
+between -
+both -
+could -
+each -
+else -
+enough -
+every -
+from -
+into -
+many -
+never -
+only -
+same -
+should -
+since -
+some -
+such -
+than -
+that -
+through -
+until -
+very -
+what -
+when -
+where -
+which -
+while -
+with -
+within -
+without -
+
+# Adjectives and adverbs. The nouns that end the same way come first.
+*family *families
+*lily *lilies
+*ous -
+*less -
+*ally -
+*ably -
+*ibly -
+*ily -
+*ously -
+*ively -
+*lessly -
+*fully -
+*edly -
+*ingly -
+
+# A past form already: a doubled consonant and -ed
+*bbed -
+*dded -
+*gged -
+*kked -
+*lled -
+*mmed -
+*nned -
+*pped -
+*rred -
+*tted -

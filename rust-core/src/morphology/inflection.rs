@@ -93,6 +93,7 @@ fn flags_for(word: &str, origin: Origin) -> Option<&'static str> {
 struct Exceptions {
     words: HashMap<&'static str, Vec<&'static str>>,
     /// Entries written with a leading `*`: an ending, and the endings of its forms.
+    /// The first that fits is the one that counts.
     endings: Vec<(&'static str, Vec<&'static str>)>,
 }
 
@@ -264,6 +265,40 @@ mod tests {
         assert_eq!(forms("schwarzschild"), ["schwarzschilds"]);
         assert_eq!(forms("bluetooth"), ["bluetooths"]);
         assert_eq!(forms("talisman"), ["talismans"]);
+    }
+
+    #[test]
+    fn the_u_of_qu_is_no_vowel() {
+        assert_eq!(forms("soliloquy"), ["soliloquies"]);
+        assert_eq!(forms("colloquy"), ["colloquies"]);
+        assert_eq!(forms_from(Origin::Chosen, "guy"), ["guys"]);
+        assert_eq!(forms("monkey"), ["monkeys"]);
+    }
+
+    #[test]
+    fn a_compound_follows_the_word_it_ends_in() {
+        assert_eq!(forms("presheaf"), ["presheaves"]);
+        assert_eq!(forms("undergo"), ["undergoes"]);
+        assert_eq!(forms("arise"), ["arises", "arising"]);
+        assert_eq!(forms_from(Origin::Chosen, "blorposis"), ["blorposes"]);
+        assert_eq!(forms_from(Origin::Chosen, "blorpaxis"), ["blorpaxes"]);
+        assert_eq!(forms_from(Origin::Chosen, "blorpfamily"), ["blorpfamilies"]);
+        // Not an adverb, though it ends in -bly.
+        assert_eq!(forms_from(Origin::Chosen, "subassembly"), ["subassemblies"]);
+    }
+
+    #[test]
+    fn a_word_that_is_no_noun_or_verb_gets_nothing() {
+        for word in ["every", "which", "without", "could"] {
+            assert_eq!(forms(word), [] as [String; 0], "{word}");
+        }
+        for word in ["blorpous", "blorpless", "blorpably", "blorpily", "blorpped"] {
+            assert_eq!(
+                forms_from(Origin::Chosen, word),
+                [] as [String; 0],
+                "{word}"
+            );
+        }
     }
 
     #[test]

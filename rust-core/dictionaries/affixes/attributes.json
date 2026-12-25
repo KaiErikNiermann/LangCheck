@@ -10,7 +10,9 @@
       "cross_product": true,
       "replacements": [
         { "remove": "y", "add": "ies", "condition": "[^aeiou]y" },
-        { "remove": "", "add": "s", "condition": "[aeiou]y" },
+        { "remove": "y", "add": "ies", "condition": "quy" },
+        { "remove": "", "add": "s", "condition": "[aeio]y" },
+        { "remove": "", "add": "s", "condition": "[^q]uy" },
         { "remove": "", "add": "es", "condition": "[sxz]" },
         { "remove": "", "add": "es", "condition": "[cs]h" },
         { "remove": "", "add": "s", "condition": "[^cs]h" },
