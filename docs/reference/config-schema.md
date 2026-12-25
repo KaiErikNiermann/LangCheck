@@ -261,7 +261,7 @@ In the browser extension, the site you write on keeps a dictionary of its own: T
 |----------|----------------|
 | `merge`  | The site's and LangCheck's own (`dictionary.txt`) |
 | `ignore` | LangCheck's own only |
-| `only`   | The site's instead of LangCheck's `dictionary.txt`; "Add to dictionary" with the default `add_to` is then refused, since the word would change nothing (use `add_to: site` or a wordlist path) |
+| `only`   | The site's instead of LangCheck's `dictionary.txt` and language files; "Add to dictionary" with the default `add_to` is then refused, since the word would change nothing (use `add_to: site` or a wordlist path) |
 
 Bundled wordlists and `paths` apply in every case. The words are kept in `.languagecheck/site-dictionary.txt` in the workspace, and the config page shows on the `dictionaries` line (or its own status line) whether they arrived, how many there are, and how many entries were left out for not being single words.
 
@@ -327,6 +327,24 @@ with `#`) and the order of the lines stay as they are.
 In this file and in every wordlist, each word goes on its own line. A line with
 several words never matches, and is warned about on the command line and in the
 server log.
+
+### Word lists for one language
+
+`dictionary.txt` guesses: it ignores capitals, and an English word brings its plural. To say exactly which forms are right, put the word in `.languagecheck/dictionary.<language>.txt` instead, such as `dictionary.en.txt`. Each line is one of these, with `#` for comments:
+
+| Line             | Accepts                                                                 |
+|------------------|-------------------------------------------------------------------------|
+| `Quux`           | The word as written, and no other form of it                            |
+| `blorpfer/refer` | The word and the forms it has when it inflects like `refer`: `blorpfers`, `blorpferred`, `blorpferring` |
+| `*Quuxs`         | Never this word, whatever another list says                             |
+
+- Capitals count. `quux` also accepts `Quux` and `QUUX`; `Quux` accepts itself and `QUUX`, and `quux` is reported.
+- The model word after `/` is any known word that behaves the same way. For English, a form is added only when the model has it: `blorpfer/refer` accepts `blorpferred` because `referred` is a word, and still reports `blorpfered`. Irregular forms that no rule builds, such as `wrote`, are not carried over; give them lines of their own.
+- The language says how a model word inflects, and nothing more. The words are accepted in every passage, whatever its language.
+- `*` stops LangCheck from accepting a word. It does not make an engine report a word it knows.
+- A line that cannot work is reported with its line number, on the command line and in the server log.
+
+These are the lines of [Hunspell's personal dictionary](https://github.com/hunspell/hunspell/blob/5c3bd54650936e0546b843f0d99be7fe8033a3a8/man/hunspell.5). *Add to dictionary* never writes to these files.
 
 ## Morphology
 
