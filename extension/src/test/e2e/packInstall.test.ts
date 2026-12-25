@@ -194,21 +194,14 @@ suite('installing a dictionary pack', () => {
             // the passage stops being reported as unreadable while the rest
             // of the document goes on being checked.
             //
-            // The one failure worth short-circuiting is a missing CLI: the
-            // extension shells out to `language-check` beside the server, and
-            // a build that made only the server turns this into a four-minute
-            // timeout that says nothing about why.
+            // Whatever error the user is shown ends the wait: a download that
+            // failed, or no CLI beside the server (built with
+            // `cargo build --release --bin language-check`), would otherwise
+            // be a four-minute timeout that says nothing about why.
             await eventually(
                 'the Hebrew passage to become readable',
                 () => {
-                    const missing = errors.find(m => /Could not find the language-check binary/.test(m));
-                    if (missing) {
-                        throw new Error(
-                            'the language-check CLI is not beside the server binary, so the '
-                            + 'install could never run; build it with '
-                            + '`cargo build --release --bin language-check`',
-                        );
-                    }
+                    assert.deepStrictEqual(errors, [], 'the install failed');
                     return !hasNoProvider(document.uri) && control(document) ? true : undefined;
                 },
                 240_000,
