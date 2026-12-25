@@ -131,19 +131,37 @@ pub struct LatexExtras<'a> {
 pub(crate) fn extract(text: &str, root: Node, extras: &LatexExtras) -> Vec<ProseRange> {
     let doc_start = find_document_body_start(root, text);
 
-    let mut word_ranges: Vec<(usize, usize)> = Vec::new();
-    let mut skip_until = 0usize;
-    collect_words(
-        root,
+    let mut words = Words {
         text,
         doc_start,
-        false,
         extras,
-        &mut skip_until,
-        &mut word_ranges,
-    );
+        skip_until: 0,
+        in_text: Vec::new(),
+        in_footnotes: Vec::new(),
+    };
+    words.collect(root, false);
 
-    shared::merge_ranges(&word_ranges, text, latex_gap)
+    let mut ranges = shared::merge_ranges(&words.in_text, text, latex_gap);
+    for footnote in &words.in_footnotes {
+        ranges.extend(shared::merge_ranges(footnote, text, latex_gap));
+    }
+    ranges
+}
+
+/// Commands whose argument is a footnote: a mark in the sentence, for text that is not
+/// part of it.
+const FOOTNOTE_COMMANDS: &[&str] = &["footnote", "footnotetext", "sidenote", "marginnote"];
+
+/// The words of a document, as the walk over it finds them.
+struct Words<'a> {
+    text: &'a str,
+    doc_start: usize,
+    extras: &'a LatexExtras<'a>,
+    /// Words before this offset belong to a `\verb`-style argument.
+    skip_until: usize,
+    in_text: Vec<(usize, usize)>,
+    /// One list for each footnote.
+    in_footnotes: Vec<Vec<(usize, usize)>>,
 }
 
 /// Check whether a node kind represents a structural (non-prose) container.
@@ -178,10 +196,6 @@ fn find_document_body_start(root: Node, text: &str) -> usize {
     0
 }
 
-/// Recursively collect prose leaf nodes (`word`), skipping excluded subtrees.
-///
-/// The `in_structural` flag propagates through the tree so that `word` nodes
-/// nested inside structural parents (at any depth) are skipped.
 /// Whether `name` is a command whose argument is delimited by a character
 /// chosen at the call site (`\verb|x|`, `\lstinline!x!`) instead of by braces.
 ///
@@ -226,55 +240,67 @@ fn verbatim_command_end(node: Node, text: &str) -> Option<usize> {
     verbatim_argument_end(text.as_bytes(), name_node.end_byte())
 }
 
-fn collect_words(
-    node: Node,
-    text: &str,
-    doc_start: usize,
-    in_structural: bool,
-    extras: &LatexExtras,
-    skip_until: &mut usize,
-    out: &mut Vec<(usize, usize)>,
-) {
-    if node.end_byte() <= doc_start {
-        return;
-    }
-
-    let kind = node.kind();
-
-    if SKIP_ENV_KINDS.contains(&kind) || SKIP_NODES.contains(&kind) {
-        return;
-    }
-
-    if kind == "generic_environment" && should_skip_generic_env(node, text, extras.skip_envs) {
-        return;
-    }
-
-    if kind == "generic_command" && should_skip_generic_command(node, text, extras.skip_commands) {
-        // `\verb|code|` puts its argument outside the command node, so the words
-        // it covers have to be dropped by offset as the walk reaches them.
-        if let Some(end) = verbatim_command_end(node, text) {
-            *skip_until = (*skip_until).max(end);
+impl Words<'_> {
+    /// Recursively collect prose leaf nodes (`word`), skipping excluded subtrees.
+    ///
+    /// The `in_structural` flag propagates through the tree so that `word` nodes
+    /// nested inside structural parents (at any depth) are skipped.
+    fn collect(&mut self, node: Node, in_structural: bool) {
+        if node.end_byte() <= self.doc_start {
+            return;
         }
-        return;
-    }
 
-    let structural = in_structural || is_structural_node(kind);
+        let kind = node.kind();
 
-    if kind == "word" {
-        if !structural {
-            let start = node.start_byte();
-            let end = node.end_byte();
-            if start >= doc_start && start < end && start >= *skip_until {
-                out.push((start, end));
+        if SKIP_ENV_KINDS.contains(&kind) || SKIP_NODES.contains(&kind) {
+            return;
+        }
+
+        if kind == "generic_environment"
+            && should_skip_generic_env(node, self.text, self.extras.skip_envs)
+        {
+            return;
+        }
+
+        if kind == "generic_command"
+            && should_skip_generic_command(node, self.text, self.extras.skip_commands)
+        {
+            // `\verb|code|` puts its argument outside the command node, so the words
+            // it covers have to be dropped by offset as the walk reaches them.
+            if let Some(end) = verbatim_command_end(node, self.text) {
+                self.skip_until = self.skip_until.max(end);
             }
+            return;
         }
-        return;
-    }
 
-    let mut cursor = node.walk();
-    for child in node.children(&mut cursor) {
-        collect_words(child, text, doc_start, structural, extras, skip_until, out);
+        let structural = in_structural || is_structural_node(kind);
+
+        if kind == "word" {
+            let (start, end) = (node.start_byte(), node.end_byte());
+            if !structural && start >= self.doc_start && start < end && start >= self.skip_until {
+                self.in_text.push((start, end));
+            }
+            return;
+        }
+
+        let is_footnote = kind == "generic_command"
+            && command_name(node, self.text).is_some_and(|name| FOOTNOTE_COMMANDS.contains(&name));
+        let before = is_footnote.then(|| std::mem::take(&mut self.in_text));
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            self.collect(child, structural);
+        }
+        if let Some(before) = before {
+            let footnote = std::mem::replace(&mut self.in_text, before);
+            self.in_footnotes.push(footnote);
+        }
     }
+}
+
+/// The name of a command, without its `\\` and a starred variant's star.
+fn command_name<'t>(command: Node, text: &'t str) -> Option<&'t str> {
+    let raw = &text[shared::child_of_kind(command, "command_name")?.byte_range()];
+    Some(raw.strip_prefix('\\').unwrap_or(raw).trim_end_matches('*'))
 }
 
 /// Check if a `generic_environment` node should be skipped based on its name.
@@ -309,13 +335,9 @@ fn should_skip_generic_env(node: Node, text: &str, extra_skip_envs: &[String]) -
 
 /// Check if a `generic_command` node should be skipped based on its command name.
 fn should_skip_generic_command(node: Node, text: &str, extra_skip_commands: &[String]) -> bool {
-    let Some(name_node) = shared::child_of_kind(node, "command_name") else {
+    let Some(name) = command_name(node, text) else {
         return false;
     };
-    // command_name text is e.g. `\thispagestyle` — strip leading `\`. A starred
-    // variant (`\verb*`) is the same command for this purpose.
-    let raw = &text[name_node.byte_range()];
-    let name = raw.strip_prefix('\\').unwrap_or(raw).trim_end_matches('*');
     SKIP_GENERIC_COMMANDS.contains(&name) || extra_skip_commands.iter().any(|c| c == name)
 }
 
@@ -323,7 +345,7 @@ fn should_skip_generic_command(node: Node, text: &str, extra_skip_commands: &[St
 // Word-range merging with LaTeX-aware gap analysis
 // ---------------------------------------------------------------------------
 
-/// LaTeX gap syntax: math, commands, escapes and bare braces.
+/// LaTeX gap syntax: math, commands, escapes, comments and bare braces.
 ///
 /// Arm order is load-bearing — `\[` and `\(` before `\name`, and `\name`
 /// before the bare escape `\X`, which needs two bytes and so lets a lone
@@ -364,6 +386,11 @@ fn latex_gap(b: &[u8], i: usize) -> Option<gap::Match> {
         }
         // Escape sequence: \\, \, , \; …
         [b'\\', _, ..] => gap::Match::at(Elided, i, i + 2),
+        // A comment. LaTeX reads neither it nor the line break after it.
+        [b'%', ..] => {
+            let end = shared::run_end(b, i, |c| c != b'\n');
+            gap::Match::at(Elided, i, (end + 1).min(b.len()))
+        }
         // A bare brace.
         [b'{' | b'}', ..] => gap::Match::at(Elided, i, i + 1),
         _ => return None,
@@ -1402,5 +1429,35 @@ The \codefont{badspeling} function works.
         );
 
         Ok(())
+    }
+
+    #[test]
+    fn a_comment_does_not_end_the_sentence() {
+        for tex in [
+            "Said before % a comment\nKarl said.",
+            "Said before\n% a comment\nKarl said.",
+            "Said before\n% one\n  % two\nKarl said.",
+        ] {
+            assert_eq!(
+                crate::prose::shared::checked("latex", tex),
+                ["Said before Karl said."],
+                "{tex}"
+            );
+        }
+        assert_eq!(
+            crate::prose::shared::checked("latex", "Said before % a comment\n\nKarl said."),
+            ["Said before", "Karl said."]
+        );
+    }
+
+    #[test]
+    fn a_footnote_is_checked_apart_from_its_sentence() {
+        assert_eq!(
+            crate::prose::shared::checked(
+                "latex",
+                "Said before\\footnote{A \\emph{short} note.} Karl said."
+            ),
+            ["Said before Karl said.", "A short note."]
+        );
     }
 }
