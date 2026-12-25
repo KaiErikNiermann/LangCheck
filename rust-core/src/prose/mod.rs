@@ -492,7 +492,13 @@ impl ProseRange {
             // edge that is itself whitespace still means a real word separated by
             // space, not a word-fragment fused to skip content.
             let rel = if doc_start >= ee {
-                classify_gap(text, ee, doc_start, byte_before_separates(text, ee))
+                let separates = byte_before_separates(text, ee);
+                if !separates && matches!(text.get(ee..doc_start), Some("'" | "\u{2019}")) {
+                    // The `s` of `@key's`, whose word is the skip.
+                    ExclusionAdjacency::Glued
+                } else {
+                    classify_gap(text, ee, doc_start, separates)
+                }
             } else {
                 classify_gap(text, doc_end, es, byte_at_separates(text, es))
             };
@@ -704,11 +710,23 @@ fn byte_before_separates(text: &str, pos: usize) -> bool {
         .is_some_and(separates_words)
 }
 
-/// Whether the character starting at byte `pos` separates words.
+/// What is written right after a word without being part of it: a footnote, a
+/// citation, a comment. `word#footnote[…]` has a whole word before the skip.
+const MARKS: &[&str] = &[
+    "#footnote",
+    "#cite",
+    "\\footnote",
+    "\\cite",
+    "@",
+    "/*",
+    "//",
+];
+
+/// Whether what starts at byte `pos` separates words.
 fn byte_at_separates(text: &str, pos: usize) -> bool {
-    text.get(pos..)
-        .and_then(|s| s.chars().next())
-        .is_some_and(separates_words)
+    text.get(pos..).is_some_and(|rest| {
+        rest.starts_with(separates_words) || MARKS.iter().any(|mark| rest.starts_with(mark))
+    })
 }
 
 /// Whether a unified rule id denotes a spelling diagnostic (e.g. `spelling.typo`).
@@ -1264,6 +1282,44 @@ mod tests {
         assert!(range.suppresses_diagnostic(text, 7, 10, "typography.capitalization"));
         // ...but a genuine adjacent typo is kept.
         assert!(!range.suppresses_diagnostic(text, 7, 10, "spelling.typo"));
+    }
+
+    #[test]
+    fn a_word_right_before_a_mark_is_a_whole_word() {
+        for mark in [
+            "#footnote[x]",
+            "\\footnote{x}",
+            "\\citep{x}",
+            "@key",
+            "// x",
+        ] {
+            let text = format!("a wrd{mark}");
+            let range = ProseRange {
+                start_byte: 0,
+                end_byte: text.len(),
+                exclusions: vec![(5, 5 + mark.len())],
+                language: None,
+                language_span: None,
+            };
+            assert!(
+                !range.suppresses_diagnostic(&text, 2, 5, "spelling.typo"),
+                "{mark}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_s_after_a_skip_is_not_a_word() {
+        let text = "a @key's word";
+        let range = ProseRange {
+            start_byte: 0,
+            end_byte: text.len(),
+            exclusions: vec![(2, 6)],
+            language: None,
+            language_span: None,
+        };
+        assert!(range.suppresses_diagnostic(text, 7, 8, "spelling.typo"));
+        assert!(!range.suppresses_diagnostic(text, 9, 13, "spelling.typo"));
     }
 
     #[test]
