@@ -377,6 +377,7 @@ A `dictionary.txt` that is a link to a file outside the workspace is read, and n
 - The language says how a model word inflects, and nothing more. The words are accepted in every passage, whatever its language.
 - `*` stops LangCheck from accepting a word. It does not make an engine report a word it knows.
 - A line that cannot work is reported with its line number, on the command line and in the server log.
+- The words of a file that is a link out of the workspace are accepted, and not suggested.
 
 These are the lines of [Hunspell's personal dictionary](https://github.com/hunspell/hunspell/blob/5c3bd54650936e0546b843f0d99be7fe8033a3a8/man/hunspell.5). *Add to dictionary* never writes to these files.
 

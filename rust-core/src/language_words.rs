@@ -18,6 +18,7 @@ use std::sync::Arc;
 use tracing::debug;
 
 use crate::dictionary::single_word;
+use crate::fs_util::leads_inside;
 use crate::languages::primary_subtag;
 use crate::morphology::{analogy, is_english};
 use crate::packs::like::WordsLike;
@@ -28,6 +29,9 @@ use crate::packs::{PackError, PackRegistry, catalogue};
 pub struct LanguageWords {
     /// The words as listed, for whoever wants to show them.
     listed: Vec<String>,
+    /// Those of them read from inside the workspace. A repository can link a file
+    /// to a private one of the user's, whose words must not end up in a document.
+    suggested: Vec<String>,
     accepted: CasedWords,
     never: CasedWords,
     /// The words with a model word, one set for each file of a language whose
@@ -135,7 +139,13 @@ impl LanguageWords {
                 continue;
             }
             match std::fs::read_to_string(&path) {
-                Ok(content) => words.read(&content, &name, tag, packs, &mut problems),
+                Ok(content) => {
+                    let before = words.listed.len();
+                    words.read(&content, &name, tag, packs, &mut problems);
+                    if leads_inside(&path, root) {
+                        words.suggested.extend_from_slice(&words.listed[before..]);
+                    }
+                }
                 Err(error) => problems.push(format!("Cannot read {name}: {error}")),
             }
         }
@@ -262,6 +272,12 @@ impl LanguageWords {
     #[must_use]
     pub fn listed(&self) -> &[String] {
         &self.listed
+    }
+
+    /// The listed words that may be offered for a misspelling.
+    #[must_use]
+    pub fn suggested(&self) -> &[String] {
+        &self.suggested
     }
 }
 

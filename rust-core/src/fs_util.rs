@@ -61,6 +61,15 @@ pub fn write_replacing(path: &Path, contents: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Whether `path` is inside `root` once every link is followed. `false` when
+/// either cannot be resolved.
+#[must_use]
+pub fn leads_inside(path: &Path, root: &Path) -> bool {
+    path.canonicalize()
+        .and_then(|path| Ok(path.starts_with(root.canonicalize()?)))
+        .unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

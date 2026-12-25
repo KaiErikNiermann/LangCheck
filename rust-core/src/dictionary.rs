@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 use tracing::{debug, warn};
 
 use crate::config::{AddTarget, AddTargetName, Config, DictionaryConfig};
+use crate::fs_util::leads_inside;
 use crate::language_words::LanguageWords;
 use crate::morphology::inflection::{self, Origin};
 use crate::morphology::{self, HYPHENS};
@@ -304,10 +305,7 @@ impl Dictionary {
         dict.own_list = OwnList::Inside(workspace_root.to_path_buf());
 
         if dict_path.exists() {
-            if !dict_path
-                .canonicalize()?
-                .starts_with(workspace_root.canonicalize()?)
-            {
+            if !leads_inside(&dict_path, workspace_root) {
                 dict.own_list = OwnList::Outside;
             }
             let content = std::fs::read_to_string(&dict_path)?;
@@ -567,7 +565,7 @@ impl Dictionary {
     pub fn near(&self, word: &str) -> Vec<String> {
         let index = self.near.get_or_init(|| {
             // First, since their capitals are the ones that count.
-            let by_language = self.language_words.listed().iter();
+            let by_language = self.language_words.suggested().iter();
             let own = self
                 .user_words
                 .iter()
@@ -1470,6 +1468,26 @@ mod tests {
             std::fs::read_to_string(&file).unwrap(),
             "zorbix\nquuxley\nblorpus\n"
         );
+    }
+
+    /// The same for a file named for a language, linked by itself.
+    #[cfg(unix)]
+    #[test]
+    fn a_language_file_linked_out_of_the_workspace_is_not_suggested() {
+        let outside = tempfile::tempdir().unwrap();
+        let private = outside.path().join("private");
+        std::fs::write(&private, "SecretToken123AbC\n").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join(".languagecheck");
+        std::fs::create_dir(&folder).unwrap();
+        std::os::unix::fs::symlink(&private, folder.join("dictionary.de.txt")).unwrap();
+        std::fs::write(folder.join("dictionary.en.txt"), "Blorpword\n").unwrap();
+        let config = Config::default();
+        let (dict, _) =
+            Dictionary::for_workspace(dir.path(), &config, &config.dictionaries).unwrap();
+        assert!(dict.contains("SecretToken123AbC"));
+        assert_eq!(dict.near("SecretToken123Abd"), [] as [&str; 0]);
+        assert_eq!(dict.near("Blorpwrod"), ["Blorpword"]);
     }
 
     /// A repository can link its dictionary to a private file. Its words are
