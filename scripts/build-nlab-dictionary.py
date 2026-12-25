@@ -23,7 +23,8 @@ keep resolving. `alebraic`, `cohomlogy`, `sentensial`, `automorpism`, `basises` 
 `algebraicly` all appear as redirects — `basises` eleven times — while appearing in
 zero page titles. No frequency threshold separates them, so harvesting redirects
 would ship all six as accepted spellings and silently swallow real typos. Page
-titles are curated; redirects are not. Only titles are read.
+titles are curated; redirects are not. Only titles are read. The few slips the titles
+do have were found by reading the whole list, and are named in `TITLE_SLIPS`.
 
 Titles are split on every non-letter, so `Chern-Simons` contributes `chern` and
 `simons` rather than the compound. The compound form is reconstructed at lookup
@@ -44,6 +45,7 @@ import re
 import subprocess
 import sys
 import unicodedata
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Iterable, NamedTuple
@@ -82,6 +84,31 @@ MIN_LENGTH = 3
 # it this often in curated titles, which no typo survives. `brane` (88) and `operad`
 # (59) are real; `geoemtric` and `banch` are not.
 TYPO_RESCUE_FREQUENCY = 3
+
+
+# Misspellings in the titles that the typos database does not have, found by reading
+# all of the output on 2026-12-25. Most are from ` > history` pages, which keep a title
+# as it was before somebody corrected it. Read what is new after a rebuild and add to these.
+TITLE_SLIPS = frozenset(
+    {
+        "atihya",
+        "charracteristic",
+        "eckard",
+        "geoemetry",
+        "grassmanian",
+        "hausdroff",
+        "haussdorf",
+        "homomophism",
+        "kernle",
+        "luzstig",
+        "nyugen",
+        "peudo",
+        "porrter",
+        "portr",
+        "simplical",
+        "tensr",
+    }
+)
 
 
 class Source(NamedTuple):
@@ -228,6 +255,8 @@ def page_title_frequencies(
             continue
         pages += 1
         title = name_path.read_text(encoding="utf-8", errors="replace").strip()
+        # One title is stored encoded: `Poincar%C3%A9 duality > history`.
+        title = urllib.parse.unquote(title)
         title = title.split(QUALIFIER_SEPARATOR)[0]
         title = POSSESSIVE_PATTERN.sub("", normalise(title))
         frequencies.update(TOKEN_PATTERN.findall(title))
@@ -263,7 +292,8 @@ def build(cache_dir: Path, out_path: Path) -> int:
     print(f"\nRead {pages:,} page titles ({people:,} people pages skipped)")
     print(f"Raw tokens: {len(frequencies):,}")
 
-    shaped = {token for token, count in frequencies.items() if is_plausible_term(token, count)}
+    shaped = {token for token, count in frequencies.items()
+              if is_plausible_term(token, count) and token not in TITLE_SLIPS}
     print(f"  after shape/length filter    : {len(shaped):,} (-{len(frequencies) - len(shaped):,})")
 
     # A misspelling shipped as an accepted spelling silently hides a real typo, but

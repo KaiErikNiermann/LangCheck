@@ -977,7 +977,6 @@ expired
 expires
 explanation
 explicit
-explicity
 expm
 expm1
 exponent
@@ -1284,7 +1283,6 @@ hideconstructor
 hierarchy
 high
 higher
-highligh
 highlight
 highlights
 highpass
@@ -2554,7 +2552,6 @@ push
 pushsubscriptionchange
 quad
 quadratic
-qualifed
 qualified
 qualifier
 quality

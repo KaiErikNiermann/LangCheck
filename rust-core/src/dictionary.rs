@@ -829,6 +829,41 @@ mod tests {
     }
 
     #[test]
+    fn no_known_misspelling_is_bundled() {
+        let mut dict = Dictionary::new();
+        dict.load_bundled();
+        for slip in [
+            "charracteristic",
+            "geoemetry",
+            "grassmanian",
+            "hausdroff",
+            "haussdorf",
+            "homomophism",
+            "kernle",
+            "luzstig",
+            "peudo",
+            "poincar",
+            "simplical",
+            "tensr",
+            "autonomou",
+            "chocolately",
+            "deliminator",
+            "explicity",
+            "funtionalities",
+            "highligh",
+            "limitter",
+            "qualifed",
+            "repatchs",
+            "reregisteration",
+        ] {
+            assert!(!dict.contains(slip), "{slip}");
+        }
+        for word in ["grassmannian", "hausdorff", "simplicial", "chocolatey"] {
+            assert!(dict.contains(word), "{word}");
+        }
+    }
+
+    #[test]
     fn mathematics_dictionary_loads() {
         let mut dict = Dictionary::new();
         dict.load_bundled();

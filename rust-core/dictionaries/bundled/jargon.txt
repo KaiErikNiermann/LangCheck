@@ -137,7 +137,6 @@ autofix
 automan
 automerge
 AUTOMOC
-Autonomou
 autopep
 autoplay
 autoremove
@@ -559,7 +558,6 @@ default_nettype
 defparam
 delaytime
 deleteall
-deliminator
 delint
 delinted
 delinting
@@ -822,7 +820,6 @@ fullalign
 fullmatch
 fullscreen
 functors
-funtionalities
 FuSa
 fvec
 fvisibility
@@ -1297,7 +1294,6 @@ lightslategray
 lightsteelblue
 lightyellow
 limegreen
-limitter
 linalg
 linearization
 Linearize

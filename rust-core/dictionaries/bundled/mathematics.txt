@@ -115,7 +115,6 @@ associative
 associativity
 astérisque
 asymptotics
-atihya
 atiyah
 atkinson
 atom
@@ -376,7 +375,6 @@ chajda
 chamseddine
 chan
 chandra
-charracteristic
 chaundy
 cheeger
 chen
@@ -714,7 +712,6 @@ döring
 eastin
 eberlein
 eccles
-eckard
 eckmann
 efimov
 ehlers
@@ -905,7 +902,6 @@ gelfand
 gelfond
 gell
 generalized
-geoemetry
 geogebra
 geometric
 geometrization
@@ -965,7 +961,6 @@ graded
 graham
 gram
 graphene
-grassmanian
 grassmann
 grassmannian
 grauert
@@ -1035,8 +1030,6 @@ haskell
 hasse
 hat
 hausdorff
-hausdroff
-haussdorf
 hawkes
 hawking
 hazell
@@ -1096,7 +1089,6 @@ homfly
 homogeneous
 homoiconicity
 homology
-homomophism
 homomorphism
 homotopical
 homotopically
@@ -1268,7 +1260,6 @@ kelly
 kendall
 kenzo
 kepler
-kernle
 kerodon
 kerr
 kervaire
@@ -1414,7 +1405,6 @@ lucrezi
 lurie
 lusternik
 lusztig
-luzstig
 lyne
 lászló
 léandre
@@ -1691,7 +1681,6 @@ nuprl
 nurmagambetov
 nwsearrow
 nyan
-nyugen
 néron
 oberst
 oberwolfach
@@ -1782,7 +1771,6 @@ petermann
 peterson
 petersson
 petviashvili
-peudo
 pezzo
 phi
 philosophicus
@@ -1808,7 +1796,6 @@ plethysm
 plücker
 pochhammer
 podleś
-poincar
 poincaré
 poineau
 pointed
@@ -1827,8 +1814,6 @@ ponens
 pontrjagin
 pontryagin
 popescu
-porrter
-portr
 poset
 posetal
 posite
@@ -2194,7 +2179,6 @@ sigma
 sikorski
 simons
 simpab
-simplical
 simplicial
 simply
 simpset
@@ -2412,7 +2396,6 @@ teitelboim
 teleparallel
 temperature
 temperley
-tensr
 term
 terui
 tessarines
