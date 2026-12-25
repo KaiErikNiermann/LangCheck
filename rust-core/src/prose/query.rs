@@ -2,6 +2,7 @@ use anyhow::{Result, anyhow};
 use tree_sitter::{Language, Node, Parser, Query, QueryCursor, StreamingIterator};
 
 use super::ProseRange;
+use super::shared::{MAX_TREE_DEPTH, is_deeper_than};
 
 /// Extract prose ranges using a tree-sitter query.
 ///
@@ -112,6 +113,9 @@ fn inline_markup(node: Node, text: &str, parser: &mut Parser, out: &mut Vec<(usi
         let Some(tree) = parser.parse(run, None) else {
             return;
         };
+        if is_deeper_than(&tree, MAX_TREE_DEPTH) {
+            return;
+        }
         collect_inline_markup(tree.root_node(), base, out);
         return;
     }

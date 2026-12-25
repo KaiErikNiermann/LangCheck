@@ -6,7 +6,7 @@
     clippy::significant_drop_tightening
 )]
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use config::Config;
 use console::style;
@@ -617,7 +617,8 @@ async fn check_file(
         suppression,
         schema_registry,
     )
-    .await?;
+    .await
+    .with_context(|| format!("Could not check {file_str}"))?;
 
     for d in &found {
         report

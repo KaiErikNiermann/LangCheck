@@ -1,15 +1,12 @@
-use tree_sitter::Node;
-
-use super::latex::{self, LatexExtras};
-use super::{ProseRange, shared};
+use super::shared;
 
 /// Preprocess Sweave text by replacing R code chunks with spaces.
 ///
 /// R code chunks start with a line matching `<<...>>=` and end with a line
 /// matching `@` on its own (with optional trailing whitespace). Every byte in
 /// the chunk (including the delimiter lines) is replaced with a space to
-/// preserve byte offsets.
-fn preprocess(text: &str) -> String {
+/// preserve byte offsets, and what is left is read as LaTeX.
+pub fn preprocess(text: &str) -> String {
     let mut result = text.to_string();
     // SAFETY: blanked ranges run from one line start to another (`chunk_start`
     // and the end cursor only advance to positions right after a `\n`, an ASCII
@@ -103,35 +100,11 @@ fn is_chunk_end(line: &[u8]) -> bool {
     line.strip_prefix(b"@").is_some_and(is_blank)
 }
 
-/// Extract prose ranges from a Sweave (.Rnw) document.
-///
-/// Preprocesses the text to blank out R code chunks, then delegates to the
-/// LaTeX prose extractor. Since preprocessing preserves byte offsets (replacing
-/// code bytes with spaces and keeping newlines), the returned ranges map
-/// directly back to the original document.
-pub fn extract(text: &str, root: Node, latex_extras: &LatexExtras) -> Vec<ProseRange> {
-    let preprocessed = preprocess(text);
-
-    // Re-parse the preprocessed text with the same LaTeX grammar so that the
-    // tree-sitter AST reflects the blanked-out regions.
-    let mut parser = tree_sitter::Parser::new();
-    let language: tree_sitter::Language = codebook_tree_sitter_latex::LANGUAGE.into();
-    parser.set_language(&language).expect("latex grammar");
-    let tree = parser
-        .parse(&preprocessed, None)
-        .expect("parse preprocessed sweave text");
-    let new_root = tree.root_node();
-
-    // Use the original root parameter is ignored; we parse fresh.
-    let _ = root;
-
-    latex::extract(&preprocessed, new_root, latex_extras)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::prose::ProseExtractor;
+    use crate::prose::latex::LatexExtras;
     use anyhow::Result;
 
     #[test]

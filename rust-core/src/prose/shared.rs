@@ -508,6 +508,34 @@ fn is_natural_continuation(prev: &ProseRange, next: &ProseRange, text: &str) -> 
     matches!(next_text.trim_start().chars().next(), Some(c) if c.is_lowercase())
 }
 
+/// Deepest tree the extractors walk.
+///
+/// They recurse once or twice for each level, and the server runs them on threads with
+/// 2 MiB of stack, which markup nested ten thousand deep overflowed. The deepest of the 30
+/// documents this was measured on had 28 levels.
+pub const MAX_TREE_DEPTH: usize = 1_000;
+
+/// Whether a node of `tree` is more than `limit` levels below its root. Does not recurse.
+pub fn is_deeper_than(tree: &tree_sitter::Tree, limit: usize) -> bool {
+    let mut cursor = tree.walk();
+    let mut depth = 0;
+    loop {
+        if cursor.goto_first_child() {
+            depth += 1;
+            if depth > limit {
+                return true;
+            }
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return false;
+            }
+            depth -= 1;
+        }
+    }
+}
+
 /// The text of each range of `text`, as the engines read it, with the blanks in it
 /// collapsed. For tests.
 #[cfg(test)]

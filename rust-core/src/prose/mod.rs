@@ -61,12 +61,14 @@ impl ProseExtractor {
         latex_extras: &latex::LatexExtras,
     ) -> Result<Vec<ProseRange>> {
         // What the parser reads, which only differs from `text` where a
-        // grammar would abort or go quadratic on it; same length either way,
-        // so the tree's offsets are offsets into `text`.
+        // grammar would abort or go quadratic on it, or for Sweave's R code;
+        // same length either way, so the tree's offsets are offsets into `text`.
         let parsed = if self.is_markdown {
             markdown_depth::defang(text)
         } else if self.is_rst {
             rst_runs::break_long_runs(text)
+        } else if lang_id == "sweave" {
+            Cow::Owned(sweave::preprocess(text))
         } else {
             Cow::Borrowed(text)
         };
@@ -75,11 +77,16 @@ impl ProseExtractor {
             .parse(parsed.as_ref(), None)
             .ok_or_else(|| anyhow!("Failed to parse text"))?;
 
+        anyhow::ensure!(
+            !shared::is_deeper_than(&tree, shared::MAX_TREE_DEPTH),
+            "The document nests its markup more than {} levels deep, so it was not checked",
+            shared::MAX_TREE_DEPTH
+        );
         let root = tree.root_node();
 
         let ranges = match lang_id {
             "latex" => latex::extract(text, root, latex_extras),
-            "sweave" => sweave::extract(text, root, latex_extras),
+            "sweave" => latex::extract(&parsed, root, latex_extras),
             "forester" => forester::extract(text, root),
             "tinylang" => tinylang::extract(text, root),
             "rst" => rst::extract(text, root),
