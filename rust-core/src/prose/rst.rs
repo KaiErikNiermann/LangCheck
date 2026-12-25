@@ -23,8 +23,9 @@ const NON_PROSE_CONTENT: &[&str] = &[
 /// Directive option fields whose value is rendered prose rather than a setting.
 const PROSE_OPTION_FIELDS: &[&str] = &["caption", "alt"];
 
-/// Directive types whose argument is a rendered title or caption rather than a
-/// path, a language or a version.
+/// Directive types whose argument is a rendered title or caption, or the start of
+/// the text itself (`.. note:: Like this.`), rather than a path, a language or a
+/// version.
 const PROSE_ARGUMENT: &[&str] = &[
     "csv-table",
     "list-table",
@@ -33,6 +34,16 @@ const PROSE_ARGUMENT: &[&str] = &[
     "rubric",
     "topic",
     "sidebar",
+    "attention",
+    "caution",
+    "danger",
+    "error",
+    "hint",
+    "important",
+    "note",
+    "seealso",
+    "tip",
+    "warning",
 ];
 
 /// Extract prose ranges from a reStructuredText AST.
@@ -94,7 +105,11 @@ fn collect_directive(node: Node, text: &str, out: &mut Vec<ProseRange>) {
             "options" => collect_option_fields(child, text, out),
             "content" if content_is_prose => collect_content(child, text, out),
             // Otherwise "arguments" is a path, a language name or a condition.
-            "arguments" if argument_is_prose => push_range(child, out),
+            "arguments" if argument_is_prose => {
+                // Flat text, as the content is: the parser marks no literals.
+                let mut span = Some((child.start_byte(), child.end_byte()));
+                flush(&mut span, text, out);
+            }
             _ => {}
         }
     }
@@ -504,6 +519,20 @@ mod tests {
             all_prose.contains("Second item"),
             "List items should be extracted, got: {all_prose:?}"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_note_on_the_directives_own_line_is_prose() -> Result<()> {
+        let text = ".. note:: Call ``foo`` before\n   the rest runs.\n\n   Another paragraph.\n\n.. image:: some/path.png\n\n.. only:: html\n\n   Body.\n";
+        let checked: Vec<String> = rst_extractor()?
+            .extract(text, "rst", &ExtractOptions::default())?
+            .iter()
+            .map(|r| r.extract_text(text).to_string())
+            .collect();
+        assert_eq!(checked.len(), 3, "{checked:?}");
+        assert!(checked[0].starts_with("Call ") && checked[0].ends_with("the rest runs."));
+        assert!(!checked[0].contains("foo"));
         Ok(())
     }
 }

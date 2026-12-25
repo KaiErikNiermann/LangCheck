@@ -93,7 +93,7 @@ fn collect_prose(node: Node, text: &str, out: &mut Vec<ProseRange>) {
             out.push(ProseRange {
                 start_byte: start,
                 end_byte: end,
-                exclusions: footnote_labels(&text[start..end], start),
+                exclusions: inline_markup(&text[start..end], start),
                 language: None,
                 language_span: None,
             });
@@ -118,26 +118,82 @@ fn push_trimmed(node: Node, text: &str, out: &mut Vec<ProseRange>) {
         out.push(ProseRange {
             start_byte: start,
             end_byte: end,
-            exclusions: footnote_labels(&text[start..end], start),
+            exclusions: inline_markup(&text[start..end], start),
             language: None,
             language_span: None,
         });
     }
 }
 
-/// What is not prose in the footnote references of `prose`, which starts at byte
-/// `base` of the document: all of `[fn:1]`, but of `[fn:1: a note]` or `[fn:: a note]`,
-/// which hold the note itself, only what comes before it.
-fn footnote_labels(prose: &str, base: usize) -> Vec<(usize, usize)> {
-    prose
-        .match_indices("[fn:")
-        .filter_map(|(at, opener)| {
-            let label = at + opener.len();
-            let len = prose[label..].find([':', ']', '[', '\n', ' '])?;
-            let end = label + len;
-            matches!(prose.as_bytes()[end], b':' | b']').then_some((base + at, base + end + 1))
+/// What is not prose in the inline markup of `prose`, which starts at byte `base`
+/// of the document, in order: verbatim text and code, the target of a link, and
+/// the label of a footnote reference.
+fn inline_markup(prose: &str, base: usize) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    let mut in_description = false;
+    while let Some(found) = prose[at..].find(['=', '~', '[', ']']) {
+        at += found;
+        if in_description && prose[at..].starts_with("]]") {
+            in_description = false;
+            out.push((base + at, base + at + 2));
+            at += 2;
+            continue;
+        }
+        let len = verbatim(prose, at)
+            .or_else(|| link_target(&prose[at..]))
+            .or_else(|| footnote_label(&prose[at..]));
+        if let Some(len) = len {
+            out.push((base + at, base + at + len));
+            in_description |= prose[at..at + len].ends_with("][");
+        }
+        at += len.unwrap_or(1);
+    }
+    out
+}
+
+/// The length of the `=verbatim=` or `~code~` that opens at `at`, by the borders
+/// Org asks of emphasis (Org manual, "Emphasis and Monospace"; `org-emphasis-regexp-components`),
+/// so that the signs in `a = b` and `~5` are only signs. Within one line.
+fn verbatim(prose: &str, at: usize) -> Option<usize> {
+    let marker = prose[at..].chars().next().filter(|c| "=~".contains(*c))?;
+    let opens = prose[..at]
+        .chars()
+        .next_back()
+        .is_none_or(|c| c.is_whitespace() || "-('\"{".contains(c));
+    let inner = prose[at + 1..].lines().next()?;
+    if !opens || inner.starts_with(char::is_whitespace) {
+        return None;
+    }
+    inner
+        .match_indices(marker)
+        .find(|&(close, _)| {
+            close > 0
+                && !inner[..close].ends_with(char::is_whitespace)
+                && inner[close + 1..]
+                    .chars()
+                    .next()
+                    .is_none_or(|c| c.is_whitespace() || "-.,;:!?'\")}\\[".contains(c))
         })
-        .collect()
+        .map(|(close, _)| close + 2)
+}
+
+/// The length of what is not prose at the start of a link: all of `[[target]]`, and of
+/// `[[target][description]]` what comes before the description.
+fn link_target(markup: &str) -> Option<usize> {
+    let target = markup.strip_prefix("[[")?;
+    let end = target.find([']', '\n'])?;
+    let closed = target[end..].starts_with("]]") || target[end..].starts_with("][");
+    closed.then_some("[[".len() + end + "]]".len())
+}
+
+/// The length of the label of a footnote reference: all of `[fn:1]`, but of
+/// `[fn:1: a note]` or `[fn:: a note]`, which hold the note itself, only what comes
+/// before it.
+fn footnote_label(markup: &str) -> Option<usize> {
+    let label = markup.strip_prefix("[fn:")?;
+    let end = label.find([':', ']', '[', '\n', ' '])?;
+    matches!(label.as_bytes()[end], b':' | b']').then_some("[fn:".len() + end + 1)
 }
 
 #[cfg(test)]
@@ -327,5 +383,37 @@ fn code_here() {}
         );
 
         Ok(())
+    }
+
+    #[test]
+    fn verbatim_text_and_link_targets_are_not_prose() {
+        let skipped = |prose: &str| -> Vec<String> {
+            super::inline_markup(prose, 0)
+                .into_iter()
+                .map(|(start, end)| prose[start..end].to_string())
+                .collect()
+        };
+        assert_eq!(
+            skipped("Run ~cargo test~, set (=a=b=) or =é=."),
+            ["~cargo test~", "=a=b=", "=é="]
+        );
+        assert_eq!(
+            skipped("See [[https://x.org/~me/a=b][the page]] and [[file:a.org]] now[fn:1]."),
+            [
+                "[[https://x.org/~me/a=b][",
+                "]]",
+                "[[file:a.org]]",
+                "[fn:1]"
+            ]
+        );
+        for plain in [
+            "a = b = c",
+            "about ~5 or ~6 of",
+            "x=1 y=2",
+            "[1] [[open",
+            "= a =",
+        ] {
+            assert!(skipped(plain).is_empty(), "{plain}: {:?}", skipped(plain));
+        }
     }
 }

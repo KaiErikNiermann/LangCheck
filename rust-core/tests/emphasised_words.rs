@@ -308,3 +308,62 @@ fn the_label_of_a_footnote_reference_is_not_reported() {
         ],
     );
 }
+
+#[test]
+fn code_and_link_targets_in_org_are_not_reported() {
+    assert_misspellings(
+        "org",
+        "a.org",
+        &[
+            ("The =mial= option and ~recieve~ here.\n", &[]),
+            (
+                "See [[file:mial.org]] and [[https://x.org/mial][the seperate page]].\n",
+                &["seperate"],
+            ),
+            ("A recieve =code= here, where a = b.\n", &["recieve"]),
+        ],
+    );
+}
+
+#[test]
+fn a_note_on_its_directives_line_is_checked() {
+    assert_misspellings(
+        "rst",
+        "a.rst",
+        &[
+            (".. note:: This is a recieve test.\n", &["recieve"]),
+            (".. note:: This calls ``mial`` twice.\n", &[]),
+            (".. image:: mial/recieve.png\n", &[]),
+        ],
+    );
+}
+
+#[test]
+fn a_sentence_that_opens_with_code_has_its_capital_elsewhere() {
+    let dir = workspace();
+    // The other tests here have the rule off.
+    std::fs::write(
+        dir.path().join(".languagecheck.yaml"),
+        "engines:\n  languagetool:\n    enabled: false\n",
+    )
+    .unwrap();
+    for (name, contents, marks) in [
+        ("a.md", "- `kaem` now supports it.\n", 0),
+        ("a.rst", "* ``kaem`` now supports it.\n", 0),
+        ("a.org", "=kaem= now supports it.\n", 0),
+        ("a.md", "now it supports that.\n", 1),
+    ] {
+        std::fs::write(dir.path().join(name), contents).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_language-check"))
+            .current_dir(dir.path())
+            .args(["check", name])
+            .output()
+            .unwrap();
+        let report = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert_eq!(
+            report.matches("typography.capitalization").count(),
+            marks,
+            "{contents}{report}"
+        );
+    }
+}

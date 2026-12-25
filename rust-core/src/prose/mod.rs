@@ -579,6 +579,13 @@ impl ProseRange {
         if self.is_about_a_sentence(text, local_start, local_end, unified_id) {
             return false;
         }
+        // The first word after code or a formula, which the range was trimmed of.
+        if local_start == 0
+            && unified_id == "typography.capitalization"
+            && markup_edge::follows_code(text, self.start_byte)
+        {
+            return true;
+        }
         match self.exclusion_adjacency(text, local_start, local_end) {
             ExclusionAdjacency::Overlapping | ExclusionAdjacency::Glued => true,
             ExclusionAdjacency::WhitespaceAdjacent => !is_spelling_category(unified_id),

@@ -178,6 +178,27 @@ fn reference_len(text: &str) -> Option<usize> {
     (len > 0 && name[len..].starts_with(';')).then_some(len + "&;".len())
 }
 
+/// Whether what comes before `pos` on its line is code or a formula, so that the word
+/// at `pos` does not start its sentence: `` `foo` is ``, `=foo= is`, `$x$ is`, or
+/// `` [`foo`](page.md) is ``. A sign with nothing before it opens a line (`== Heading`).
+pub(super) fn follows_code(text: &str, pos: usize) -> bool {
+    let before = text[..pos].trim_end_matches([' ', '\t']);
+    let line = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
+    let line = match line
+        .strip_suffix(')')
+        .and_then(|link| link.rsplit_once("]("))
+    {
+        Some((label, _)) => label,
+        None => line,
+    };
+    line.chars().next_back().is_some_and(|sign| {
+        "`=~$".contains(sign)
+            && line
+                .trim_end_matches(sign)
+                .ends_with(|c: char| !c.is_whitespace())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ends_word, starts_word};
@@ -234,6 +255,29 @@ mod tests {
             "é>wrd<é",
         ] {
             assert_eq!(sides(text), (None, None), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_word_after_code_or_a_formula_does_not_start_its_line() {
+        for (before, follows) in [
+            ("`foo` ", true),
+            ("- ``foo`` ", true),
+            ("=foo= ", true),
+            ("One.\n$x$ ", true),
+            ("[`foo`](a.md) ", true),
+            ("[foo](a.md) ", false),
+            ("== ", false),
+            ("- ", false),
+            ("- [ ] ", false),
+            ("`foo`\n", false),
+            ("", false),
+        ] {
+            assert_eq!(
+                super::follows_code(before, before.len()),
+                follows,
+                "{before:?}"
+            );
         }
     }
 }
