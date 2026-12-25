@@ -30,6 +30,7 @@ test('a check that lands while the core answers is not overwritten by the list f
         store,
         suppression: new Suppression(),
         inspectorLog,
+        configState: { seen: { state: 'unread' } },
         fixTarget: {} as DiagnosticsCommandDeps['fixTarget'],
         core: core as unknown as DiagnosticsCommandDeps['core'],
         checker: { check },

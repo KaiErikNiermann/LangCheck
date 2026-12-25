@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 
 import { deactivateRule } from '../config/edits';
 import { readTextOrEmpty, resolveConfigForEdit, writeConfigText } from '../config/file';
+import type { WorkspaceConfigState } from '../config/state';
 import { ignoreRequest, isSpelling, ruleIdOf, type DiagId } from '../diagnostics/diagnostic';
 import { uriKey, type UriKey } from '../shared/documents';
 import { spanned } from '../shared/ignoreSpan';
@@ -22,6 +23,7 @@ export interface DiagnosticsCommandDeps {
     readonly store: DiagnosticStore;
     readonly suppression: Suppression;
     readonly inspectorLog: InspectorLog;
+    readonly configState: Pick<WorkspaceConfigState, 'seen'>;
     readonly fixTarget: FixTarget;
     readonly core: CoreHandle & { initialize(): Promise<void> };
     readonly checker: Pick<Checker, 'check'>;
@@ -30,7 +32,7 @@ export interface DiagnosticsCommandDeps {
 }
 
 export function diagnosticsCommands(app: DiagnosticsCommandDeps) {
-    const { log, store, suppression, inspectorLog, fixTarget, core, checker, actions, speedFix } = app;
+    const { log, store, suppression, inspectorLog, configState, fixTarget, core, checker, actions, speedFix } = app;
 
     return {
         [COMMANDS.ignoreDiagnostic]: async (diagnosticId: DiagId) => {
@@ -175,6 +177,10 @@ export function diagnosticsCommands(app: DiagnosticsCommandDeps) {
                 const alreadyDeactivated = edit.alreadyDeactivated;
                 if (!alreadyDeactivated) {
                     await writeConfigText(targetUri, edit.content);
+                    // Applied below. Left to the watcher, which can miss a write
+                    // made just after startup, putting the old text back would
+                    // look like no change, and the rule would stay silenced.
+                    configState.seen = { state: 'present', text: edit.content };
                 }
 
                 // Suppress this rule in any in-flight check results

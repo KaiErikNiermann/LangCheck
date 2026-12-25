@@ -260,7 +260,7 @@ export function startClient(context: vscode.ExtensionContext, connection: CoreCl
 
     const handlers: Record<string, (...args: never[]) => unknown> = {
         ...checkCommands({ results, checker, speedFix, inspector }),
-        ...diagnosticsCommands({ log: console_, store, suppression, inspectorLog, fixTarget, core, checker, actions, speedFix }),
+        ...diagnosticsCommands({ log: console_, store, suppression, inspectorLog, configState: { seen: { state: 'unread' } }, fixTarget, core, checker, actions, speedFix }),
         // The web's own: the config is the native host's, edited in the
         // extension's config page, which the background opens for this workspace.
         [COMMANDS.editConfig]: () => {

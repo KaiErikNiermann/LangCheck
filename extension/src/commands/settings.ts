@@ -29,22 +29,43 @@ export function settingsCommands(app: App) {
     const { statusBars, configState, inlayHintEmitter, inlayHintSwitch, reloader } = app;
 
     /**
+     * Write the config, and record what it now says.
+     *
+     * Recorded here and not left to the config watcher, which can miss a write
+     * made just after startup: undoing the edit would then look like no change.
+     * Whoever writes also reloads, for the same reason. Only the config in
+     * effect is recorded: another workspace folder's is its own.
+     */
+    const writeAndRecord = async (uri: vscode.Uri, content: string) => {
+        await writeConfigText(uri, content);
+        if ((await configInEffect())?.toString() !== uri.toString()) return;
+        configState.seen = { state: 'present', text: content };
+        configState.apply(content);
+        statusBars.setLanguage(spellLanguageOf(content));
+    };
+
+    /** Write the config and reload under it, behind a notification titled `title`. */
+    const writeAndReload = async (uri: vscode.Uri, content: string, title: string) => {
+        await writeAndRecord(uri, content);
+        await reloader.reinitializeWithProgress(title);
+    };
+
+    /**
      * Add a name to one of the `languages.latex` lists, then refresh the hints.
      *
-     * Behind the three LaTeX inlay-hint actions. The set is updated here as
-     * well as in the file, so the hint goes before the config watcher has
-     * re-read anything.
+     * Behind the three LaTeX inlay-hint actions. The hint goes at once, before
+     * the re-check has answered.
      */
-    const appendToLatexList = async (list: LatexList, name: string, message: string, userSet: Set<string>) => {
+    const appendToLatexList = async (list: LatexList, name: string, message: string) => {
         const workspaceFolder = workspaceFolderOrWarn();
         if (!workspaceFolder) return;
 
         const targetUri = await resolveConfigForEdit(workspaceFolder);
         try {
-            await writeConfigText(targetUri, addLatexListEntry(await readTextOrEmpty(targetUri), list, name));
+            await writeAndRecord(targetUri, addLatexListEntry(await readTextOrEmpty(targetUri), list, name));
             vscode.window.showInformationMessage(message);
-            userSet.add(name);
             inlayHintEmitter.fire();
+            await reloader.reinitializeAndRecheck();
         } catch (err) {
             showConfigUpdateError(err);
         }
@@ -149,9 +170,7 @@ export function settingsCommands(app: App) {
             const targetUri = await resolveConfigForEdit(workspaceFolder);
             try {
                 const content = setSpellLanguage(await readTextOrEmpty(targetUri), selected.label);
-                await writeConfigText(targetUri, content);
-                statusBars.setLanguage(selected.label);
-                await reloader.reinitializeWithProgress(
+                await writeAndReload(targetUri, content,
                     vscode.l10n.t('Spell-check language set to "{0}". Reloading...', selected.label));
             } catch (err) {
                 showConfigUpdateError(err);
@@ -223,9 +242,8 @@ export function settingsCommands(app: App) {
                     content = setEngineEnabled(content, e.key, enabledKeys.has(e.key));
                 }
 
-                await writeConfigText(targetUri, content);
                 const names = selected.map(s => s.label).join(', ');
-                await reloader.reinitializeWithProgress(vscode.l10n.t('Engines updated: {0}. Reloading...', names));
+                await writeAndReload(targetUri, content, vscode.l10n.t('Engines updated: {0}. Reloading...', names));
             } catch (err) {
                 showConfigUpdateError(err);
             }
@@ -253,20 +271,19 @@ export function settingsCommands(app: App) {
                     vscode.window.showInformationMessage(vscode.l10n.t('"{0}" is already excluded.', pattern));
                     return;
                 }
-                await writeConfigText(targetUri, content);
-                await reloader.reinitializeWithProgress(vscode.l10n.t('Excluded "{0}". Reloading...', pattern));
+                await writeAndReload(targetUri, content, vscode.l10n.t('Excluded "{0}". Reloading...', pattern));
             } catch (err) {
                 showConfigUpdateError(err);
             }
         },
         [COMMANDS.skipLatexEnv]: (envName: string) =>
             appendToLatexList('skip_environments', envName,
-                vscode.l10n.t('Added "{0}" to skip list. Rechecking...', envName), configState.skipEnvironments),
+                vscode.l10n.t('Added "{0}" to skip list. Rechecking...', envName)),
         [COMMANDS.hideLatexEnvHint]: (envName: string) =>
             appendToLatexList('prose_environments', envName,
-                vscode.l10n.t('Hint hidden for "{0}". Checking continues.', envName), configState.proseEnvironments),
+                vscode.l10n.t('Hint hidden for "{0}". Checking continues.', envName)),
         [COMMANDS.skipLatexCommand]: (cmdName: string) =>
             appendToLatexList('skip_commands', cmdName,
-                vscode.l10n.t('Added "{0}" to skip_commands. Rechecking...', cmdName), configState.skipCommands),
+                vscode.l10n.t('Added "{0}" to skip_commands. Rechecking...', cmdName)),
     } satisfies CommandHandlers;
 }
