@@ -512,6 +512,9 @@ impl ProseRange {
     ///   cut): suppressed unless it is a spelling diagnostic. Removing a
     ///   neighbour cannot misspell a real word, so genuine typos beside formulas
     ///   are kept; the structural grammar/typography/style noise is dropped.
+    /// - About the length of a sentence: always kept. It covers the whole
+    ///   sentence, so any skip in it overlaps, and blanking only takes words
+    ///   away from the count.
     /// - Otherwise: kept.
     #[must_use]
     pub fn suppresses_diagnostic(
@@ -521,11 +524,34 @@ impl ProseRange {
         local_end: u32,
         unified_id: &str,
     ) -> bool {
+        if self.is_about_a_sentence(text, local_start, local_end, unified_id) {
+            return false;
+        }
         match self.exclusion_adjacency(text, local_start, local_end) {
             ExclusionAdjacency::Overlapping | ExclusionAdjacency::Glued => true,
             ExclusionAdjacency::WhitespaceAdjacent => !is_spelling_category(unified_id),
             ExclusionAdjacency::None => false,
         }
+    }
+
+    /// Whether a finding is about how long a sentence is, not about a word in it.
+    ///
+    /// The category alone does not say: `Harper` also puts "spell out this number"
+    /// in it, whose span is the number.
+    fn is_about_a_sentence(
+        &self,
+        text: &str,
+        local_start: u32,
+        local_end: u32,
+        unified_id: &str,
+    ) -> bool {
+        unified_id == "style.readability"
+            && crate::text_util::safe_slice(
+                text,
+                self.start_byte + local_start as usize,
+                self.start_byte + local_end as usize,
+            )
+            .contains(char::is_whitespace)
     }
 
     /// Take ownership of an engine's findings for this range: drop the
@@ -1238,6 +1264,25 @@ mod tests {
         assert!(range.suppresses_diagnostic(text, 7, 10, "typography.capitalization"));
         // ...but a genuine adjacent typo is kept.
         assert!(!range.suppresses_diagnostic(text, 7, 10, "spelling.typo"));
+    }
+
+    #[test]
+    fn a_long_sentence_is_reported_around_and_beside_a_skip() {
+        // The skip is `@key` at [4, 8), in, before or after the sentence.
+        let text = "one @key two 3 @key";
+        let range = ProseRange {
+            start_byte: 0,
+            end_byte: text.len(),
+            exclusions: vec![(4, 8), (15, 19)],
+            language: None,
+            language_span: None,
+        };
+        for (start, end) in [(0, 19), (0, 14), (9, 14)] {
+            assert!(!range.suppresses_diagnostic(text, start, end, "style.readability"));
+            assert!(range.suppresses_diagnostic(text, start, end, "grammar.agreement"));
+        }
+        // `Harper` puts "spell out this number" in the same category.
+        assert!(range.suppresses_diagnostic(text, 13, 14, "style.readability"));
     }
 
     #[test]

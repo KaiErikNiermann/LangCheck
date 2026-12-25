@@ -125,6 +125,8 @@ mappings:
     unified_id: style.redundancy
   - native_id: languagetool.TOO_LONG_SENTENCE
     unified_id: style.readability
+  - native_id: languagetool.TOO_LONG_SENTENCE_DE
+    unified_id: style.readability
 
   # Style: Word Choice & Passive
   - native_id: languagetool.PASSIVE_VOICE
