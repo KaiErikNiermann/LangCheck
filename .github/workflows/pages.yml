@@ -35,7 +35,7 @@ jobs:
 
       - name: Build HTML (English)
         working-directory: docs
-        run: sphinx-build -b html . _build/html
+        run: sphinx-build -n -W --keep-going -b html . _build/html
 
       # ── Multi-language builds ──────────────────────────────────
       # When a language is added to supported_languages in conf.py,

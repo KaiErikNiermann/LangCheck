@@ -112,9 +112,9 @@ docs-venv:
     fi
     .venv/bin/python -m pip install -q -r requirements.txt
 
-# Build docs locally
+# Build docs locally, from scratch: a broken link or anchor fails, also in a page that did not change
 docs: docs-venv
-    cd docs && .venv/bin/sphinx-build -b html . _build/html
+    cd docs && .venv/bin/sphinx-build -E -a -n -W --keep-going -b html . _build/html
 
 # Serve docs locally with live reload
 docs-serve: docs-venv
@@ -126,7 +126,7 @@ docs-gettext: docs-venv
 
 # Update .po files for all doc languages from .pot files
 docs-intl-update: docs-gettext
-    cd docs && .venv/bin/sphinx-intl update -p _build/gettext -l fr -l es -l ja
+    cd docs && .venv/bin/sphinx-intl update -p _build/gettext -l de -l fr -l es -l ja
 
 # Rebuild the vendored ninja-keys bundle behind the docs command palette from a
 # local checkout of https://github.com/KaiErikNiermann/ninja-keys. The bundle is

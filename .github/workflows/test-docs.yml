@@ -1,0 +1,64 @@
+name: Test Docs
+
+# The tests that hold the pages to the code, for a change to the pages alone.
+# Test Rust and Test TypeScript run the same tests when the code changes.
+on:
+  push:
+    branches: [main]
+    paths: &pages
+      - "docs/**/*.md"
+      - "README.md"
+      - "CONTRIBUTING.md"
+      - "web/README.md"
+      - "editors/nvim/README.md"
+      - "examples/README.md"
+      - "plugins/wordiness-check/README.md"
+      - ".github/workflows/test-docs.yml"
+  pull_request:
+    branches: [main]
+    paths: *pages
+
+concurrency:
+  group: test-docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: Pages agree with the code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: arduino/setup-protoc@c65c819552d16ad3c9b72d9dfd5ba5237b9c906b  # v3.0.0
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca  # stable
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          workspaces: rust-core
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320  # v5.0.0
+        with:
+          package_json_file: extension/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: extension/pnpm-lock.yaml
+
+      - name: Install dependencies
+        working-directory: extension
+        run: pnpm install --frozen-lockfile
+
+      - name: Command lines and config
+        working-directory: rust-core
+        run: cargo test --bin language-check --test documentation
+
+      - name: Commands and settings
+        working-directory: extension
+        run: pnpm exec vitest run documentation
