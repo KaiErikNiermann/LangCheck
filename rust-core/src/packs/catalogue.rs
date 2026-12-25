@@ -54,22 +54,40 @@ pub const ALLOWED_HOSTS: &[&str] = &["raw.githubusercontent.com"];
 /// Short on purpose. An entry means the bytes have been fetched, checked and
 /// pinned by hand; a language absent from here is still usable by pointing
 /// `engines.hunspell.dictionary_paths` at a pack installed any other way.
-pub const CATALOGUE: &[CataloguePack] = &[CataloguePack {
-    language: "he",
-    stem: "he_IL",
-    aff: RemoteFile {
-        url: "https://raw.githubusercontent.com/LibreOffice/dictionaries/master/he_IL/he_IL.aff",
-        sha256: "6caf86b3a545be5614f135d33a48baa244a59aca43f051dda6173d5d9cbc7700",
-        bytes: 78_883,
+pub const CATALOGUE: &[CataloguePack] = &[
+    CataloguePack {
+        language: "de",
+        stem: "de_DE",
+        aff: RemoteFile {
+            url: "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/de/de_DE_frami.aff",
+            sha256: "646bf3333ac69c23e9d794533ee5241d6f755c359e8fe10a648f87613743d594",
+            bytes: 19_067,
+        },
+        dic: RemoteFile {
+            url: "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/de/de_DE_frami.dic",
+            sha256: "4ca3c958b0e5545910999bc246f668840bf8ede3df8e5e6790d05edd5a586c38",
+            bytes: 4_356_903,
+        },
+        licence: "GPL-2.0-only OR GPL-3.0-only",
+        provenance: "igerman98 with the frami additions (Jacke, Baumann), via the LibreOffice dictionaries repository",
     },
-    dic: RemoteFile {
-        url: "https://raw.githubusercontent.com/LibreOffice/dictionaries/master/he_IL/he_IL.dic",
-        sha256: "5f5331f90ed775bd527f6fb7ad1ead9a1b7d8ce46ad640c2387d9d1dc91d3058",
-        bytes: 7_796_259,
+    CataloguePack {
+        language: "he",
+        stem: "he_IL",
+        aff: RemoteFile {
+            url: "https://raw.githubusercontent.com/LibreOffice/dictionaries/master/he_IL/he_IL.aff",
+            sha256: "6caf86b3a545be5614f135d33a48baa244a59aca43f051dda6173d5d9cbc7700",
+            bytes: 78_883,
+        },
+        dic: RemoteFile {
+            url: "https://raw.githubusercontent.com/LibreOffice/dictionaries/master/he_IL/he_IL.dic",
+            sha256: "5f5331f90ed775bd527f6fb7ad1ead9a1b7d8ce46ad640c2387d9d1dc91d3058",
+            bytes: 7_796_259,
+        },
+        licence: "AGPL-3.0-only",
+        provenance: "Hspell 1.4, via the LibreOffice dictionaries repository",
     },
-    licence: "AGPL-3.0-only",
-    provenance: "Hspell 1.4, via the LibreOffice dictionaries repository",
-}];
+];
 
 /// The catalogue entry for a language, if there is one.
 ///
