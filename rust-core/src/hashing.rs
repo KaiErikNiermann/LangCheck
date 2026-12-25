@@ -15,7 +15,7 @@ use crate::text_util::{safe_prefix, safe_slice, safe_suffix};
 /// valid. `DefaultHasher` is not stable across Rust releases, so this is a
 /// same-process comparison only, never a value to persist and compare later.
 #[must_use]
-pub fn content_hash(content: &str) -> u64 {
+pub fn content_hash<T: Hash + ?Sized>(content: &T) -> u64 {
     let mut hasher = DefaultHasher::new();
     content.hash(&mut hasher);
     hasher.finish()

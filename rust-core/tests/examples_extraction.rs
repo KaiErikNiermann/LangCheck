@@ -66,7 +66,12 @@ fn render(example: &Example) -> String {
     let mut out = format!("syntax: {}\n", extraction.syntax);
     for (range, unit) in extraction.ranges.iter().zip(&units) {
         let line = text[..range.start_byte].lines().count();
-        let body: String = unit.text.split_whitespace().collect::<Vec<_>>().join(" ");
+        let body: String = unit
+            .passage
+            .text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         let body = if body.chars().count() > 72 {
             let head: String = body.chars().take(69).collect();
             format!("{head}...")

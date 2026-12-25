@@ -7,7 +7,7 @@ use crate::engines::{
     WasmEngine, engine_handles_extension, engine_supports_language, is_unsupported_language,
 };
 use crate::packs::PackRegistry;
-use crate::prose::ProseUnit;
+use crate::prose::{Passage, ProseUnit};
 use crate::rules::RuleNormalizer;
 use anyhow::Result;
 use std::collections::HashMap;
@@ -214,8 +214,8 @@ impl Orchestrator {
 
         let mut out: Vec<Vec<Diagnostic>> = vec![Vec::new(); units.len()];
         for (language, slots) in groups {
-            let texts: Vec<String> = slots.iter().map(|&i| units[i].text.clone()).collect();
-            let checked = self.check_batch_in(&texts, language, context).await?;
+            let passages: Vec<Passage> = slots.iter().map(|&i| units[i].passage.clone()).collect();
+            let checked = self.check_batch_in(&passages, language, context).await?;
             for (&slot, diagnostics) in slots.iter().zip(checked) {
                 out[slot] = diagnostics;
             }
@@ -237,7 +237,8 @@ impl Orchestrator {
         texts: &[String],
         language: &str,
     ) -> Result<Vec<Vec<Diagnostic>>> {
-        self.check_batch_in(texts, language, &CheckContext::default())
+        let passages: Vec<Passage> = texts.iter().map(|t| t.as_str().into()).collect();
+        self.check_batch_in(&passages, language, &CheckContext::default())
             .await
     }
 
@@ -245,15 +246,18 @@ impl Orchestrator {
     #[allow(clippy::too_many_lines)]
     pub async fn check_batch_in(
         &mut self,
-        texts: &[String],
+        texts: &[Passage],
         language: &str,
         context: &CheckContext,
     ) -> Result<Vec<Vec<Diagnostic>>> {
         // Texts over max_file_size are skipped, but keep their slot so the
         // caller's results still line up one-to-one with its inputs.
         let max = self.config.performance.max_file_size;
-        let skipped: Vec<bool> = texts.iter().map(|t| max > 0 && t.len() > max).collect();
-        let subset: Option<Vec<String>> = skipped.iter().any(|&s| s).then(|| {
+        let skipped: Vec<bool> = texts
+            .iter()
+            .map(|t| max > 0 && t.text.len() > max)
+            .collect();
+        let subset: Option<Vec<Passage>> = skipped.iter().any(|&s| s).then(|| {
             texts
                 .iter()
                 .zip(&skipped)
@@ -261,7 +265,7 @@ impl Orchestrator {
                 .map(|(t, _)| t.clone())
                 .collect()
         });
-        let batch: &[String] = subset.as_deref().unwrap_or(texts);
+        let batch: &[Passage] = subset.as_deref().unwrap_or(texts);
 
         let spell_language = language.to_string();
         let mut per_text: Vec<Vec<Diagnostic>> = vec![Vec::new(); batch.len()];
@@ -291,7 +295,7 @@ impl Orchestrator {
             // Serve what this engine has already answered for and ask only for
             // the rest. On a keystroke that is one range out of a hundred.
             let mut results: Vec<Option<Result<Vec<Diagnostic>>>> = Vec::with_capacity(batch.len());
-            let mut misses: Vec<String> = Vec::new();
+            let mut misses: Vec<Passage> = Vec::new();
             let mut miss_slots: Vec<usize> = Vec::new();
             for (slot, text) in batch.iter().enumerate() {
                 let cached = self.results.get(engine_name, &spell_language, text);

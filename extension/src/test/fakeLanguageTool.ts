@@ -51,6 +51,17 @@ function matchesIn(text: string, finds: readonly FakeMatch[]): unknown[] {
     return matches;
 }
 
+/**
+ * The text of a check, which comes as `text`, or as `data` where some of it is
+ * markup. Offsets count the markup, so it stays in.
+ */
+function checkedText(form: URLSearchParams): string {
+    const data = form.get('data');
+    if (data === null) return form.get('text') ?? '';
+    const { annotation } = JSON.parse(data) as { annotation: readonly { text?: string; markup?: string }[] };
+    return annotation.map(part => part.text ?? part.markup ?? '').join('');
+}
+
 export async function startFakeLanguageTool(options: FakeLanguageToolOptions = {}): Promise<FakeLanguageTool> {
     const { port = 0, languages = [['en', 'en-US']], finds = [] } = options;
     const server = http.createServer((request, response) => {
@@ -61,7 +72,7 @@ export async function startFakeLanguageTool(options: FakeLanguageToolOptions = {
             const chunks: Buffer[] = [];
             request.on('data', (chunk: Buffer) => chunks.push(chunk));
             request.on('end', () => {
-                const text = new URLSearchParams(Buffer.concat(chunks).toString('utf8')).get('text') ?? '';
+                const text = checkedText(new URLSearchParams(Buffer.concat(chunks).toString('utf8')));
                 response.end(JSON.stringify({ matches: matchesIn(text, finds) }));
             });
         } else {

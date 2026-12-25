@@ -3,6 +3,8 @@ use std::num::NonZeroUsize;
 use lru::LruCache;
 
 use crate::checker::Diagnostic;
+use crate::hashing::content_hash;
+use crate::prose::Passage;
 
 /// What identifies one engine's answer for one prose range.
 ///
@@ -82,11 +84,11 @@ impl ResultCache {
         }
     }
 
-    fn key(engine: &'static str, language: &str, text: &str) -> ResultKey {
+    fn key(engine: &'static str, language: &str, passage: &Passage) -> ResultKey {
         ResultKey {
             engine,
             language: language.to_string(),
-            content: crate::hashing::content_hash(text),
+            content: content_hash(passage),
         }
     }
 
@@ -96,11 +98,11 @@ impl ResultCache {
         &mut self,
         engine: &'static str,
         language: &str,
-        text: &str,
+        passage: &Passage,
     ) -> Option<Vec<Diagnostic>> {
         self.cache
             .as_mut()?
-            .get(&Self::key(engine, language, text))
+            .get(&Self::key(engine, language, passage))
             .cloned()
     }
 
@@ -109,7 +111,7 @@ impl ResultCache {
         &mut self,
         engine: &'static str,
         language: &str,
-        text: &str,
+        passage: &Passage,
         diagnostics: Vec<Diagnostic>,
     ) {
         let Some(cache) = self.cache.as_mut() else {
@@ -123,7 +125,8 @@ impl ResultCache {
         self.held += added;
         // `push` hands back what it displaced: the old answer for this key,
         // or the least recently used one at the entry cap.
-        if let Some((_, displaced)) = cache.push(Self::key(engine, language, text), diagnostics) {
+        if let Some((_, displaced)) = cache.push(Self::key(engine, language, passage), diagnostics)
+        {
             self.held -= weight(&displaced);
         }
         while self.held > MAX_HELD_BYTES {
@@ -182,14 +185,16 @@ mod tests {
     #[test]
     fn an_answer_comes_back_for_the_same_prose() {
         let mut cache = ResultCache::new(10);
-        assert!(cache.get("harper", "en-US", "some prose").is_none());
+        assert!(cache.get("harper", "en-US", &"some prose".into()).is_none());
         cache.put(
             "harper",
             "en-US",
-            "some prose",
+            &"some prose".into(),
             vec![diagnostic("harper.Spelling")],
         );
-        let hit = cache.get("harper", "en-US", "some prose").expect("hit");
+        let hit = cache
+            .get("harper", "en-US", &"some prose".into())
+            .expect("hit");
         assert_eq!(hit[0].rule_id, "harper.Spelling");
     }
 
@@ -199,10 +204,14 @@ mod tests {
         cache.put(
             "harper",
             "en-US",
-            "some prose",
+            &"some prose".into(),
             vec![diagnostic("harper.Spelling")],
         );
-        assert!(cache.get("harper", "en-US", "some prose edited").is_none());
+        assert!(
+            cache
+                .get("harper", "en-US", &"some prose edited".into())
+                .is_none()
+        );
     }
 
     #[test]
@@ -211,22 +220,26 @@ mod tests {
         cache.put(
             "harper",
             "en-US",
-            "some prose",
+            &"some prose".into(),
             vec![diagnostic("harper.Spelling")],
         );
-        assert!(cache.get("languagetool", "en-US", "some prose").is_none());
-        assert!(cache.get("harper", "fr", "some prose").is_none());
+        assert!(
+            cache
+                .get("languagetool", "en-US", &"some prose".into())
+                .is_none()
+        );
+        assert!(cache.get("harper", "fr", &"some prose".into()).is_none());
     }
 
     #[test]
     fn the_oldest_answer_is_evicted_at_capacity() {
         let mut cache = ResultCache::new(2);
-        cache.put("harper", "en-US", "one", Vec::new());
-        cache.put("harper", "en-US", "two", Vec::new());
-        cache.put("harper", "en-US", "three", Vec::new());
+        cache.put("harper", "en-US", &"one".into(), Vec::new());
+        cache.put("harper", "en-US", &"two".into(), Vec::new());
+        cache.put("harper", "en-US", &"three".into(), Vec::new());
         assert_eq!(cache.len(), 2);
-        assert!(cache.get("harper", "en-US", "one").is_none());
-        assert!(cache.get("harper", "en-US", "three").is_some());
+        assert!(cache.get("harper", "en-US", &"one".into()).is_none());
+        assert!(cache.get("harper", "en-US", &"three".into()).is_some());
     }
 
     #[test]
@@ -239,23 +252,23 @@ mod tests {
             vec![d]
         };
         for i in 0..100 {
-            cache.put("harper", "en-US", &format!("range {i}"), heavy());
+            cache.put("harper", "en-US", &format!("range {i}").into(), heavy());
         }
         assert!(cache.held_bytes() <= MAX_HELD_BYTES);
         assert!(cache.len() < 64);
-        assert!(cache.get("harper", "en-US", "range 0").is_none());
-        assert!(cache.get("harper", "en-US", "range 99").is_some());
+        assert!(cache.get("harper", "en-US", &"range 0".into()).is_none());
+        assert!(cache.get("harper", "en-US", &"range 99".into()).is_some());
     }
 
     #[test]
     fn replacing_or_clearing_keeps_the_weight_right() {
         let mut cache = ResultCache::new(2);
-        cache.put("harper", "en-US", "one", vec![diagnostic("a")]);
+        cache.put("harper", "en-US", &"one".into(), vec![diagnostic("a")]);
         let one = cache.held_bytes();
-        cache.put("harper", "en-US", "one", vec![diagnostic("a")]);
+        cache.put("harper", "en-US", &"one".into(), vec![diagnostic("a")]);
         assert_eq!(cache.held_bytes(), one);
-        cache.put("harper", "en-US", "two", Vec::new());
-        cache.put("harper", "en-US", "three", Vec::new());
+        cache.put("harper", "en-US", &"two".into(), Vec::new());
+        cache.put("harper", "en-US", &"three".into(), Vec::new());
         assert_eq!(cache.held_bytes(), 2 * weight(&[]));
         cache.clear();
         assert_eq!(cache.held_bytes(), 0);
@@ -264,8 +277,8 @@ mod tests {
     #[test]
     fn a_zero_capacity_cache_is_switched_off() {
         let mut cache = ResultCache::new(0);
-        cache.put("harper", "en-US", "one", Vec::new());
-        assert!(cache.get("harper", "en-US", "one").is_none());
+        cache.put("harper", "en-US", &"one".into(), Vec::new());
+        assert!(cache.get("harper", "en-US", &"one".into()).is_none());
         assert!(cache.is_empty());
     }
 }

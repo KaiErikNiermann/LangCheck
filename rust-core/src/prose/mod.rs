@@ -6,6 +6,7 @@ pub mod latex;
 mod markdown_depth;
 pub mod memo;
 mod org;
+mod passage;
 mod query;
 mod rst;
 mod rst_runs;
@@ -17,6 +18,7 @@ mod typst;
 pub mod window;
 
 use anyhow::{Result, anyhow};
+pub use passage::Passage;
 use std::borrow::Cow;
 use std::ops::Range;
 use std::path::Path;
@@ -602,7 +604,7 @@ pub fn range_texts(ranges: &[ProseRange], text: &str) -> Vec<String> {
 /// word as a misspelling.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProseUnit {
-    pub text: String,
+    pub passage: Passage,
     /// A BCP-47 tag, resolved: the range's own language when the document
     /// declares one, and `default_language` otherwise.
     pub language: String,
@@ -617,7 +619,7 @@ pub fn range_units(ranges: &[ProseRange], text: &str, default_language: &str) ->
     ranges
         .iter()
         .map(|r| ProseUnit {
-            text: r.extract_text(text).into_owned(),
+            passage: r.passage(text),
             language: crate::languages::resolve_spell_language(
                 r.language.as_deref().unwrap_or(default_language),
                 default_language,
@@ -1565,7 +1567,7 @@ Last paragraph after.";
                 .expect("extraction");
         range_units(&ranges, text, default_language)
             .into_iter()
-            .map(|unit| (unit.text.trim().to_string(), unit.language))
+            .map(|unit| (unit.passage.text.trim().to_string(), unit.language))
             .collect()
     }
 

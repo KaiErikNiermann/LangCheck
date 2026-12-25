@@ -1,3 +1,4 @@
+mod annotations;
 pub mod hunspell;
 mod proselint;
 mod subprocess;
@@ -7,6 +8,7 @@ pub use proselint::ProselintEngine;
 pub use vale::ValeEngine;
 
 use crate::checker::{Diagnostic, Severity};
+use crate::prose::Passage;
 use anyhow::Result;
 use extism::{Manifest, Plugin, Wasm};
 use harper_core::{
@@ -57,12 +59,12 @@ pub trait Engine {
     /// the same sequential loop callers would write by hand.
     async fn check_many(
         &mut self,
-        texts: &[String],
+        passages: &[Passage],
         language_id: &str,
     ) -> Vec<Result<Vec<Diagnostic>>> {
-        let mut results = Vec::with_capacity(texts.len());
-        for text in texts {
-            results.push(self.check(text, language_id).await);
+        let mut results = Vec::with_capacity(passages.len());
+        for passage in passages {
+            results.push(self.check(&passage.text, language_id).await);
         }
         results
     }
@@ -372,6 +374,8 @@ pub fn is_unsupported_language<T>(result: &Result<T>) -> bool {
 /// handed back to it by offset.
 struct Pack {
     text: String,
+    /// The spans of `text` that stand for something skipped, see [`Passage::skipped`].
+    skipped: Vec<(usize, usize)>,
     /// `(index into the caller's texts, byte offset of that text in `text`)`,
     /// ascending by offset.
     members: Vec<(usize, usize)>,
@@ -384,13 +388,19 @@ struct Pack {
 const PACK_SEPARATOR: &str = "\n\n";
 
 impl Pack {
+    /// Add the spans skipped in the member that starts at `offset`.
+    fn skip(&mut self, offset: usize, skipped: &[(usize, usize)]) {
+        self.skipped
+            .extend(skipped.iter().map(|&(s, e)| (offset + s, offset + e)));
+    }
+
     /// Split this pack's diagnostics back out per member, rebasing offsets.
     ///
     /// A diagnostic that starts inside a separator belongs to no member and is
     /// dropped; one that runs past its member's end is clamped to it.
     fn scatter(
         &self,
-        texts: &[String],
+        texts: &[Passage],
         diagnostics: Vec<Diagnostic>,
     ) -> Vec<(usize, Vec<Diagnostic>)> {
         let mut out: Vec<(usize, Vec<Diagnostic>)> = self
@@ -410,7 +420,7 @@ impl Pack {
                 continue;
             };
             let (idx, offset) = self.members[slot];
-            let end = offset + texts[idx].len();
+            let end = offset + texts[idx].text.len();
             if start >= end {
                 continue; // landed in the separator after this member
             }
@@ -431,11 +441,12 @@ impl Pack {
 /// find, and the caller fills their slot without a request. A text longer than
 /// `limit` gets a pack of its own — splitting it would cut a sentence. A
 /// `limit` of zero means one text per pack.
-fn pack_texts(texts: &[String], limit: usize) -> Vec<Pack> {
+fn pack_texts(texts: &[Passage], limit: usize) -> Vec<Pack> {
     let mut packs: Vec<Pack> = Vec::new();
     let mut current: Option<Pack> = None;
 
-    for (idx, text) in texts.iter().enumerate() {
+    for (idx, passage) in texts.iter().enumerate() {
+        let text = &passage.text;
         if text.is_empty() {
             continue;
         }
@@ -450,11 +461,13 @@ fn pack_texts(texts: &[String], limit: usize) -> Vec<Pack> {
                 pack.members
                     .push((idx, pack.text.len() + PACK_SEPARATOR.len()));
                 pack.text.push_str(PACK_SEPARATOR);
+                pack.skip(pack.text.len(), &passage.skipped);
                 pack.text.push_str(text);
             }
             None => {
                 current = Some(Pack {
                     text: text.clone(),
+                    skipped: passage.skipped.clone(),
                     members: vec![(idx, 0)],
                 });
             }
@@ -503,12 +516,13 @@ async fn languagetool_request(
     url: &str,
     base_form: &[(&'static str, String)],
     text: &str,
+    skipped: &[(usize, usize)],
     language: &str,
 ) -> Result<Vec<Diagnostic>> {
     debug!(url = %url, text_len = text.len(), "LanguageTool request");
 
     let mut form_params: Vec<(&str, String)> = Vec::with_capacity(base_form.len() + 1);
-    form_params.push(("text", text.to_string()));
+    form_params.push(annotations::parameter(text, skipped));
     form_params.extend(base_form.iter().map(|(k, v)| (*k, v.clone())));
 
     let request_start = std::time::Instant::now();
@@ -611,6 +625,7 @@ impl Engine for LanguageToolEngine {
             &url,
             &self.base_form(language_id),
             text,
+            &[],
             language_id,
         )
         .await
@@ -629,7 +644,7 @@ impl Engine for LanguageToolEngine {
     /// so a shared server is not swamped.
     async fn check_many(
         &mut self,
-        texts: &[String],
+        texts: &[Passage],
         language_id: &str,
     ) -> Vec<Result<Vec<Diagnostic>>> {
         let mut slots: Vec<Option<Result<Vec<Diagnostic>>>> = texts.iter().map(|_| None).collect();
@@ -670,6 +685,7 @@ impl Engine for LanguageToolEngine {
                     &url,
                     &base_form,
                     &packs[pack_idx].text,
+                    &packs[pack_idx].skipped,
                     &language,
                 )
                 .await;
@@ -716,7 +732,7 @@ impl Engine for LanguageToolEngine {
             .enumerate()
             .map(|(idx, slot)| {
                 slot.unwrap_or_else(|| {
-                    if texts[idx].is_empty() {
+                    if texts[idx].text.is_empty() {
                         Ok(Vec::new())
                     } else {
                         Err(anyhow::anyhow!("LanguageTool task dropped"))
@@ -1367,13 +1383,13 @@ mod tests {
         }
     }
 
-    fn strings(values: &[&str]) -> Vec<String> {
-        values.iter().map(|s| (*s).to_string()).collect()
+    fn passages(values: &[&str]) -> Vec<Passage> {
+        values.iter().map(|s| (*s).into()).collect()
     }
 
     #[test]
     fn packing_fills_a_request_up_to_the_limit() {
-        let texts = strings(&["aaaa", "bbbb", "cccc"]);
+        let texts = passages(&["aaaa", "bbbb", "cccc"]);
         // Two members plus the separator is 10 bytes; a third would be 16.
         let packs = pack_texts(&texts, 12);
         assert_eq!(packs.len(), 2);
@@ -1385,7 +1401,7 @@ mod tests {
 
     #[test]
     fn a_text_over_the_limit_gets_its_own_request() {
-        let texts = strings(&["short", "an altogether longer range", "tail"]);
+        let texts = passages(&["short", "an altogether longer range", "tail"]);
         let packs = pack_texts(&texts, 8);
         assert_eq!(packs.len(), 3);
         assert_eq!(packs[1].text, "an altogether longer range");
@@ -1394,7 +1410,7 @@ mod tests {
 
     #[test]
     fn a_zero_limit_sends_one_text_per_request() {
-        let texts = strings(&["one", "two", "three"]);
+        let texts = passages(&["one", "two", "three"]);
         let packs = pack_texts(&texts, 0);
         assert_eq!(packs.len(), 3);
         assert!(packs.iter().all(|p| p.members.len() == 1));
@@ -1402,7 +1418,7 @@ mod tests {
 
     #[test]
     fn empty_texts_are_left_out_of_every_pack() {
-        let texts = strings(&["", "real prose", ""]);
+        let texts = passages(&["", "real prose", ""]);
         let packs = pack_texts(&texts, 4096);
         assert_eq!(packs.len(), 1);
         assert_eq!(packs[0].members, vec![(1, 0)]);
@@ -1410,7 +1426,7 @@ mod tests {
 
     #[test]
     fn scatter_returns_each_diagnostic_to_its_own_range() {
-        let texts = strings(&["first text", "second text"]);
+        let texts = passages(&["first text", "second text"]);
         let packs = pack_texts(&texts, 4096);
         // "first text\n\nsecond text": offsets 0 and 12.
         let scattered = packs[0].scatter(&texts, vec![span(6, 10), span(12, 18)]);
@@ -1424,7 +1440,7 @@ mod tests {
 
     #[test]
     fn scatter_drops_a_diagnostic_that_starts_in_a_separator() {
-        let texts = strings(&["first text", "second text"]);
+        let texts = passages(&["first text", "second text"]);
         let packs = pack_texts(&texts, 4096);
         let scattered = packs[0].scatter(&texts, vec![span(10, 12)]);
         assert!(
@@ -1436,9 +1452,19 @@ mod tests {
 
     #[test]
     fn scatter_clamps_a_diagnostic_that_runs_past_its_range() {
-        let texts = strings(&["first text", "second text"]);
+        let texts = passages(&["first text", "second text"]);
         let packs = pack_texts(&texts, 4096);
         let scattered = packs[0].scatter(&texts, vec![span(6, 14)]);
         assert_eq!(scattered[0].1[0].end_byte, 10);
+    }
+
+    #[test]
+    fn packing_keeps_what_each_member_skipped_in_its_place() {
+        let mut texts = passages(&["one    two", "three", "    four"]);
+        texts[0].skipped = vec![(4, 6)];
+        texts[2].skipped = vec![(0, 3)];
+        let pack = &pack_texts(&texts, 4096)[0];
+        assert_eq!(pack.skipped, vec![(4, 6), (19, 22)]);
+        assert_eq!(&pack.text[22..], " four");
     }
 }
