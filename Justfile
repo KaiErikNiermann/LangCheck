@@ -289,6 +289,20 @@ lint-patterns *TARGETS:
 lint-patterns-local:
     PATTERNS_NO_REGISTRY=1 ./scripts/lint-patterns.sh
 
+# --- Inflection audit ---
+
+# Judge the generated inflections against UniMorph and SCOWL (needs hunspell; downloads pinned data)
+inflection-audit *args:
+    PYTHONPATH=scripts python3 -m inflection_audit {{args}}
+
+# Lint, type-check and test the audit tool itself
+check-inflection-audit:
+    uvx ruff@0.15.22 check scripts/inflection_audit
+    uvx ruff@0.15.22 format --check scripts/inflection_audit
+    uvx pyright@1.1.408 -p scripts/inflection_audit/pyrightconfig.json
+    uvx radon@6.0.1 cc --min C scripts/inflection_audit | (! grep .)
+    PYTHONPATH=scripts python3 -m unittest discover -s scripts/inflection_audit -t scripts
+
 # --- Nix ---
 
 # Flake checks, build and a spelling run of the built CLI, as the Nix workflow does (needs Nix)

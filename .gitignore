@@ -65,3 +65,6 @@ LOG.md
 /backlog/
 CLAUDE.md
 .scratch/
+
+# Python bytecode of the tools under scripts/
+scripts/**/__pycache__/
