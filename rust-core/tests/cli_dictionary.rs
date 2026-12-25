@@ -77,7 +77,7 @@ fn unknown_words_can_be_listed_and_piped_back_into_add() {
 
     let kept = bare.replace("zzyblat", "# zzyblat is a typo\n");
     stdout(&run(&dir, &["dictionary", "add", "-"], &kept));
-    assert_eq!(dictionary(&dir), "größenblorp\nquuxterm\n");
+    assert_eq!(dictionary(&dir), "Größenblorp\nquuxterm\n");
 
     let left = stdout(&run(&dir, &["dictionary", "unknown", ".", "--bare"], ""));
     assert_eq!(left, "zzyblat\n");
