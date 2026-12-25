@@ -7,6 +7,7 @@ use crate::config::{AddTarget, AddTargetName, Config, DictionaryConfig};
 use crate::language_words::LanguageWords;
 use crate::morphology::inflection::{self, Origin};
 use crate::morphology::{self, HYPHENS};
+use crate::packs::PackRegistry;
 use crate::site_dictionary::SiteWords;
 
 /// Manages custom dictionaries for the language checker.
@@ -132,7 +133,8 @@ impl Dictionary {
             }
             problems.extend(dict.problem.take());
         }
-        let (language_words, unusable) = LanguageWords::load(root);
+        let packs = PackRegistry::for_hunspell(&config.engines.hunspell);
+        let (language_words, unusable) = LanguageWords::load(root, &packs);
         dict.language_words = language_words;
         problems.extend(unusable);
         if let Some(site) = SiteWords::load(root) {

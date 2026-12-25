@@ -13,10 +13,15 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::Arc;
+
+use tracing::debug;
 
 use crate::dictionary::single_word;
 use crate::languages::primary_subtag;
-use crate::morphology::analogy;
+use crate::morphology::{analogy, is_english};
+use crate::packs::like::WordsLike;
+use crate::packs::{PackError, PackRegistry, catalogue};
 
 /// What the language files of a workspace say.
 #[derive(Debug, Clone, Default)]
@@ -25,7 +30,21 @@ pub struct LanguageWords {
     listed: Vec<String>,
     accepted: CasedWords,
     never: CasedWords,
+    /// The words with a model word, one set for each file of a language whose
+    /// inflection a Hunspell dictionary knows. Loaded only for those, and shared: a
+    /// dictionary is tens of megabytes.
+    like: Vec<Arc<WordsLike>>,
 }
+
+/// A line with a model word that waits for the dictionary of its language.
+struct Waiting {
+    line: usize,
+    /// The word, and its model.
+    pair: (String, String),
+}
+
+/// What a line with a model word still does when the model is of no use.
+const AS_WRITTEN: &str = "; only the word as written is accepted";
 
 /// Words whose capitals count.
 ///
@@ -92,7 +111,10 @@ impl<'a> Entry<'a> {
 
 impl LanguageWords {
     /// The language files of the workspace at `root`, and what could not be used in them.
-    pub fn load(root: &Path) -> (Self, Vec<String>) {
+    ///
+    /// `packs` has the Hunspell dictionaries, whether or not they check anything: here
+    /// they only say how a model word inflects.
+    pub fn load(root: &Path, packs: &PackRegistry) -> (Self, Vec<String>) {
         let mut words = Self::default();
         let mut problems = Vec::new();
         let Ok(folder) = std::fs::read_dir(root.join(".languagecheck")) else {
@@ -112,7 +134,7 @@ impl LanguageWords {
                 continue;
             }
             match std::fs::read_to_string(&path) {
-                Ok(content) => words.read(&content, &name, tag, &mut problems),
+                Ok(content) => words.read(&content, &name, tag, packs, &mut problems),
                 Err(error) => problems.push(format!("Cannot read {name}: {error}")),
             }
         }
@@ -123,9 +145,17 @@ impl LanguageWords {
     ///
     /// A problem names the line and not what is in it: the file can be a link to
     /// anything, and what that holds must not end up in a log.
-    fn read(&mut self, content: &str, name: &str, tag: &str, problems: &mut Vec<String>) {
+    fn read(
+        &mut self,
+        content: &str,
+        name: &str,
+        tag: &str,
+        packs: &PackRegistry,
+        problems: &mut Vec<String>,
+    ) {
         const BOTH: &str =
             "one line accepts this word and another rules it out with `*`; it is not accepted";
+        let mut waiting = Vec::new();
         for (index, line) in content.lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
@@ -152,16 +182,61 @@ impl LanguageWords {
                         report(BOTH);
                     }
                     self.accept(word);
-                    match forms_like(word, model, tag) {
+                    if !is_english(tag) {
+                        waiting.push(Waiting {
+                            line: index + 1,
+                            pair: (word.to_string(), model.to_string()),
+                        });
+                        continue;
+                    }
+                    match english_forms_like(word, model) {
                         Ok(forms) => forms
                             .into_iter()
                             .for_each(|form| self.accepted.insert(form)),
-                        Err(problem) => {
-                            report(&format!("{problem}; only the word as written is accepted"));
-                        }
+                        Err(problem) => report(&format!("{problem}{AS_WRITTEN}")),
                     }
                 }
             }
+        }
+        if !waiting.is_empty() {
+            self.inflect(waiting, name, tag, packs, problems);
+        }
+    }
+
+    /// Gives the words of `waiting` the forms their models have in the Hunspell
+    /// dictionary of the language `tag`.
+    fn inflect(
+        &mut self,
+        waiting: Vec<Waiting>,
+        name: &str,
+        tag: &str,
+        packs: &PackRegistry,
+        problems: &mut Vec<String>,
+    ) {
+        let (lines, pairs): (Vec<_>, Vec<_>) =
+            waiting.into_iter().map(|w| (w.line, w.pair)).unzip();
+        let started = std::time::Instant::now();
+        match packs
+            .resolve(tag)
+            .and_then(|pack| WordsLike::new(&pack, &pairs))
+        {
+            Ok((words, unknown)) => {
+                debug!(name, words = pairs.len(), took = ?started.elapsed(), "Loaded a dictionary for its inflections");
+                self.like.push(Arc::new(words));
+                problems.extend(unknown.into_iter().map(|index| {
+                    format!(
+                        "{name}:{}: the model word is no entry of the \"{tag}\" dictionary; use one \
+                         in its base form{AS_WRITTEN}",
+                        lines[index]
+                    )
+                }));
+            }
+            Err(error) => problems.push(format!(
+                "{name}:{}: {}{AS_WRITTEN} (lines with a model word in the file: {})",
+                lines[0],
+                no_dictionary(tag, &error),
+                lines.len()
+            )),
         }
     }
 
@@ -173,7 +248,7 @@ impl LanguageWords {
     /// Whether a line accepts `word`, written as it is.
     #[must_use]
     pub fn accepts(&self, word: &str) -> bool {
-        self.accepted.contains(word)
+        self.accepted.contains(word) || self.like.iter().any(|words| words.accepts(word))
     }
 
     /// Whether a line rules `word` out.
@@ -189,16 +264,31 @@ impl LanguageWords {
     }
 }
 
-/// The forms of `word` when it inflects like `model` in the language `tag`.
-fn forms_like(word: &str, model: &str, tag: &str) -> Result<Vec<String>, String> {
-    if !primary_subtag(tag).eq_ignore_ascii_case("en") {
-        return Err(format!("model words are not supported for \"{tag}\""));
-    }
+/// The forms of `word` when it inflects like `model` in English.
+fn english_forms_like(word: &str, model: &str) -> Result<Vec<String>, &'static str> {
     match analogy::forms_like(word, model) {
-        None => Err("the model word is not in the English word list".to_string()),
-        Some(forms) if forms.is_empty() => Err("the model word has no other forms".to_string()),
+        None => Err("the model word is not in the English word list"),
+        Some(forms) if forms.is_empty() => Err("the model word has no other forms"),
         Some(forms) => Ok(forms),
     }
+}
+
+/// Why there is no dictionary to look a model word up in, and what to do about it.
+fn no_dictionary(tag: &str, error: &PackError) -> String {
+    if !error.is_installable() {
+        return format!(
+            "a model word needs the \"{tag}\" dictionary, which is not usable: {error}"
+        );
+    }
+    let remedy = if catalogue::find(tag).is_some() {
+        format!(
+            "install it with `language-check packs install {}`",
+            primary_subtag(tag)
+        )
+    } else {
+        "install one, or name it under engines.hunspell.dictionary_paths".to_string()
+    };
+    format!("a model word needs a Hunspell dictionary for \"{tag}\"; {remedy}")
 }
 
 /// The language a file name of `.languagecheck` is for: `de` in `dictionary.de.txt`.
@@ -218,11 +308,16 @@ fn is_language_tag(tag: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// Not the machine's own, which would decide what the tests see.
+    fn no_packs() -> PackRegistry {
+        PackRegistry::new().with_only_search_paths(Vec::new())
+    }
+
     fn read(tag: &str, content: &str) -> (LanguageWords, Vec<String>) {
         let mut words = LanguageWords::default();
         let mut problems = Vec::new();
         let name = format!("dictionary.{tag}.txt");
-        words.read(content, &name, tag, &mut problems);
+        words.read(content, &name, tag, &no_packs(), &mut problems);
         (words, problems)
     }
 
@@ -311,6 +406,25 @@ mod tests {
     }
 
     #[test]
+    fn without_its_dictionary_a_model_word_says_what_to_install() {
+        for (tag, remedy) in [
+            ("de", "`language-check packs install de`"),
+            ("de-AT", "`language-check packs install de`"),
+            ("la", "engines.hunspell.dictionary_paths"),
+        ] {
+            let (words, problems) = read(tag, "Quux\nZorbhaus/Haus\nZorbtag/Tag\n");
+            assert_eq!(problems.len(), 1, "{problems:?}");
+            assert!(problems[0].starts_with(&format!("dictionary.{tag}.txt:2: ")));
+            assert!(problems[0].contains(remedy), "{problems:?}");
+            assert!(problems[0].ends_with("in the file: 2)"), "{problems:?}");
+            assert!(words.accepts("Quux") && words.accepts("Zorbhaus"));
+            assert!(!words.accepts("zorbhaus"));
+        }
+        // Nothing is looked for when no line needs it.
+        assert!(read("la", "Quux\n*Quuxa\n").1.is_empty());
+    }
+
+    #[test]
     fn only_files_named_for_a_language_are_read() {
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().join(".languagecheck");
@@ -325,7 +439,7 @@ mod tests {
         ] {
             std::fs::write(folder.join(name), word).unwrap();
         }
-        let (words, problems) = LanguageWords::load(dir.path());
+        let (words, problems) = LanguageWords::load(dir.path(), &no_packs());
         assert_eq!(words.listed(), ["austrian", "english"]);
         assert_eq!(problems.len(), 2, "{problems:?}");
         assert!(problems[0].contains("\"backup\" is not a language code"));
@@ -334,7 +448,7 @@ mod tests {
     #[test]
     fn a_workspace_without_a_folder_has_no_such_words() {
         let dir = tempfile::tempdir().unwrap();
-        let (words, problems) = LanguageWords::load(dir.path());
+        let (words, problems) = LanguageWords::load(dir.path(), &no_packs());
         assert!(words.listed().is_empty() && problems.is_empty());
     }
 }

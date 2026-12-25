@@ -134,3 +134,129 @@ async fn a_large_dictionary_loads_once_and_answers_fast() {
          the dictionary is being reloaded"
     );
 }
+
+/// The user's dictionary with `lines` in its file for German, or `None` without a pack.
+fn german_words(lines: &str) -> Option<lang_check::dictionary::Dictionary> {
+    let pack = registry().resolve("de").ok().or_else(|| {
+        eprintln!("skipping: no de pack installed");
+        None
+    })?;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".languagecheck")).unwrap();
+    std::fs::write(dir.path().join(".languagecheck/dictionary.de.txt"), lines).unwrap();
+    let mut config = lang_check::config::Config::default();
+    // The engine stays off: the pack only says how a model word inflects.
+    config.engines.hunspell.dictionary_paths =
+        std::iter::once(("de".to_string(), pack.aff.to_string_lossy().into_owned())).collect();
+    let (words, problems) = lang_check::dictionary::Dictionary::for_workspace(
+        dir.path(),
+        &config,
+        &config.dictionaries,
+    )
+    .unwrap();
+    assert!(problems.is_empty(), "{problems:?}");
+    Some(words)
+}
+
+#[test]
+fn a_german_word_inflects_like_its_model() {
+    // Line, forms that are right, forms that are not.
+    let cases = [
+        (
+            "Zorbtag/Tag",
+            "Zorbtage Zorbtagen Zorbtages Zorbtags",
+            "Zorbtager Zorbt\u{e4}ge",
+        ),
+        (
+            "Zorbkind/Kind",
+            "Zorbkinder Zorbkindern Zorbkindes",
+            "Zorbkinde Zorbkinders",
+        ),
+        ("Zorbfrau/Frau", "Zorbfrauen", "Zorbfraus Zorbfraue"),
+        ("Zorbauto/Auto", "Zorbautos", "Zorbautoe Zorbautoen"),
+        (
+            "Zorbhaus/Haus",
+            "Zorbh\u{e4}user Zorbh\u{e4}usern Zorbhauses ZORBHAUS",
+            "Zorbhauser Zorbhausen zorbhaus",
+        ),
+        (
+            "Zorbfenster/Fenster",
+            "Zorbfenstern Zorbfensters",
+            "Zorbfensteren Zorbfensterer",
+        ),
+        (
+            "Zorbfluss/Fluss",
+            "Zorbflusses Zorbfl\u{fc}ssen",
+            "Zorbflu\u{df} Zorbflussen",
+        ),
+        (
+            "Zorbstra\u{df}e/Stra\u{df}e",
+            "Zorbstra\u{df}en ZORBSTRASSE",
+            "Zorbstrasse Zorbstra\u{df}es",
+        ),
+        (
+            "zorbig/billig",
+            "zorbige zorbigem zorbigere zorbigsten",
+            "zorbigs zorbigest",
+        ),
+        (
+            "zorben/leben",
+            "zorbe zorbst zorbt zorbte zorbtet zorbend Zorben ZORBEN",
+            "zorbet zorbtst",
+        ),
+        (
+            "gezorbt/gelebt",
+            "gezorbt gezorbte gezorbten",
+            "gezorbst gezorbtest",
+        ),
+        (
+            "zorbfahren/fahren",
+            "zorbfahre",
+            "zorbf\u{e4}hrt zorbfahrte",
+        ),
+        (
+            "abzorben/ablegen",
+            "abzorbe abzorbte",
+            // The participle is an entry of its own.
+            "abzorbene abgezorbt",
+        ),
+    ];
+    let lines: Vec<_> = cases.iter().map(|(line, ..)| *line).collect();
+    let Some(words) = german_words(&lines.join("\n")) else {
+        return;
+    };
+    for (line, right, wrong) in cases {
+        for form in right.split(' ') {
+            assert!(words.contains(form), "{line}: {form} is right");
+        }
+        for form in wrong.split(' ') {
+            assert!(!words.contains(form), "{line}: {form} is wrong");
+        }
+    }
+}
+
+#[test]
+fn a_german_word_forms_compounds_like_its_model() {
+    let Some(words) =
+        german_words("Zorbhaus/Haus\nZorbfrau/Frau\nZorbfrauen/Frauen\n*Zorbhausdach\n")
+    else {
+        return;
+    };
+    for compound in [
+        "Zorbhaust\u{fc}r",
+        "Glaszorbhaus",
+        "Glaszorbhaust\u{fc}r",
+        "Zorbfrauenhaus",
+    ] {
+        assert!(words.contains(compound), "{compound}");
+    }
+    for other in [
+        "Zorbhausqux",
+        "Zorbhausdach",
+        "Zorbfrauhaus",
+        "Haust\u{fc}rchen",
+        "Haus",
+    ] {
+        assert!(!words.contains(other), "{other}");
+    }
+}

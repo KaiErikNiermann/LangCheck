@@ -275,7 +275,7 @@ pub struct AffixAnalyzer {
 /// Whether a BCP-47 tag names a kind of English, the only language analysed here.
 #[must_use]
 pub fn is_english(language: &str) -> bool {
-    language.to_lowercase().starts_with("en")
+    crate::languages::primary_subtag(language).eq_ignore_ascii_case("en")
 }
 
 impl AffixAnalyzer {

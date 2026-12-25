@@ -15,6 +15,7 @@
 
 pub mod catalogue;
 pub mod install;
+pub mod like;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
