@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import type { LanguageClient } from './core/client';
 import type { CoreService } from './core/coreService';
+import { checkedLanguageId } from './checking/languages';
 import { languagecheck } from './proto/checker';
 import { uriKey, type UriKey } from './shared/documents';
 
@@ -143,7 +144,7 @@ export async function apiCheckDocument(core: CoreService, uri: vscode.Uri): Prom
     if (!core.client) return [];
     const document = await vscode.workspace.openTextDocument(uri);
     const text = document.getText();
-    const languageId = document.languageId;
+    const languageId = checkedLanguageId(document);
 
     try {
         const response = await core.client.sendRequest({
