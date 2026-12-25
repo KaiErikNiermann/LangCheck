@@ -223,19 +223,22 @@ export class DiagnosticActions {
             const { diagnostic, index, diagnostics, generation } = found;
             speedFix.sendLoading(true);
             const t0 = performance.now();
-            const ignoredText = editor.document.getText(diagnostic.range);
-            inspectorLog.push('info', 'ignoreDiagnostic', `Ignoring "${ignoredText}" (${diagnostic.message})`);
-            // Send ignore request to core with full document text + original byte
-            // offsets so the fingerprint matches the one created during checkProse.
-            await core.client.sendRequest(ignoreRequest(diagnostic, editor.document, editor.document.getText()));
+            try {
+                const ignoredText = editor.document.getText(diagnostic.range);
+                inspectorLog.push('info', 'ignoreDiagnostic', `Ignoring "${ignoredText}" (${diagnostic.message})`);
+                // Send ignore request to core with full document text + original byte
+                // offsets so the fingerprint matches the one created during checkProse.
+                await core.client.sendRequest(ignoreRequest(diagnostic, editor.document, editor.document.getText()));
 
-            // Optimistic removal: remove the ignored diagnostic immediately,
-            // over the list this started from only (see applyFixNow).
-            if (store.holds(uri, generation)) {
-                store.write(uri, editor.document.uri, diagnostics.filter((_, i) => i !== index));
-                store.notify();
+                // Optimistic removal: remove the ignored diagnostic immediately,
+                // over the list this started from only (see applyFixNow).
+                if (store.holds(uri, generation)) {
+                    store.write(uri, editor.document.uri, diagnostics.filter((_, i) => i !== index));
+                    store.notify();
+                }
+            } finally {
+                speedFix.sendLoading(false);
             }
-            speedFix.sendLoading(false);
             inspectorLog.push('info', 'ignoreDiagnostic', 'Ignore confirmed, re-checking', { durationMs: performance.now() - t0 });
 
             // Background re-check for full consistency

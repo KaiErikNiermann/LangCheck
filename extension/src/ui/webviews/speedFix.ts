@@ -6,7 +6,7 @@ import * as vscode from 'vscode';
 
 import { COMMANDS, executeCommand } from '../../commands/ids';
 import { getSetting } from '../../config/settings';
-import { isSpelling, ruleIdOf, type ExtendedDiagnostic, type DiagId } from '../../diagnostics/diagnostic';
+import { isSpelling, isStillThere, ruleIdOf, type ExtendedDiagnostic, type DiagId } from '../../diagnostics/diagnostic';
 import type { FixTarget } from '../../diagnostics/fixTarget';
 import type { DiagnosticStore } from '../../diagnostics/store';
 import { displayOriginalText, speedFixSuggestionLabel } from '../../shared/inlayLabels';
@@ -52,7 +52,12 @@ function toSpeedFixDiagnostic(
     document: vscode.TextDocument,
     fileName: string,
 ): SpeedFixDiagnostic {
-    const text = document.getText(d.range);
+    // After an unsaved edit the range can hold other text, or be past the end.
+    // The panel then shows the finding as it was found, and acting on it
+    // re-checks (DiagnosticStore.resolve).
+    const text = d.found ?? document.getText(d.range);
+    const { line: at } = d.range.start;
+    const line = isStillThere(document, d) && at < document.lineCount ? document.lineAt(at).text : text;
     const suggestions = d.suggestions || [];
     return {
         id,
@@ -61,7 +66,7 @@ function toSpeedFixDiagnostic(
         suggestionLabels: suggestions.map(s => speedFixSuggestionLabel(text, s)),
         text,
         displayText: displayOriginalText(text),
-        context: document.lineAt(d.range.start.line).text.trim(),
+        context: line.trim(),
         ruleId: ruleIdOf(d, 'unknown'),
         spelling: isSpelling(d),
         fileName,
