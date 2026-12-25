@@ -21,7 +21,7 @@ use crate::identifiers::Identifier;
 use crate::ignore_rules::{IgnoreParser, ResolvedDirectives};
 use crate::morphology::AffixAnalyzer;
 use crate::names::{NameFilter, NameQuery, NameVerdict, is_initial};
-use crate::near_words::put_first;
+use crate::near_words::add_own;
 use crate::prose::is_spelling_category;
 use crate::text_util::{min_suggestion_distance, safe_slice};
 
@@ -289,7 +289,7 @@ pub struct DetectedName {
 /// Drop suppressed diagnostics, reporting any dropped because they were names.
 ///
 /// A spelling finding that stays is then offered the user's own words that are
-/// close to it, before the engines' suggestions. Only then: the pass above reads
+/// close to it (`crate::near_words::add_own`). Only then: the pass above reads
 /// those suggestions as evidence about the token, and the user's words must not
 /// change what is dropped. What comes out is for showing, not for storing.
 ///
@@ -329,7 +329,7 @@ fn suggest_own_words(diagnostics: &mut [Diagnostic], text: &str, dictionary: &Di
                 diagnostic.start_byte as usize,
                 diagnostic.end_byte as usize,
             );
-            put_first(&mut diagnostic.suggestions, dictionary.near(word));
+            add_own(&mut diagnostic.suggestions, dictionary.near(word), word);
         }
     }
 }

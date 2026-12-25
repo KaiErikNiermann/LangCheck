@@ -561,18 +561,26 @@ impl Dictionary {
         })
     }
 
-    /// The words of the user's own list, their wordlists and the site's
+    /// The words of the user's own lists, their wordlists and the site's
     /// dictionary that are close to `word`, closest first, as they were typed.
     #[must_use]
     pub fn near(&self, word: &str) -> Vec<String> {
         let index = self.near.get_or_init(|| {
-            let own = self.user_words.iter().filter(|_| self.use_own);
-            let own = own.filter(|_| self.own_list != OwnList::Outside);
+            // First, since their capitals are the ones that count.
+            let by_language = self.language_words.listed().iter();
+            let own = self
+                .user_words
+                .iter()
+                .filter(|_| self.own_list != OwnList::Outside);
             let site = self.site_words.iter().filter(|_| self.use_site);
             NearWords::new(
-                own.chain(&self.listed_words)
-                    .map(|w| spelled(&self.typed, w))
-                    .chain(site.map(|w| spelled(&self.site_typed, w))),
+                by_language
+                    .chain(own.map(|w| spelled(&self.typed, w)))
+                    .filter(|_| self.use_own)
+                    .chain(self.listed_words.iter().map(|w| spelled(&self.typed, w)))
+                    .chain(site.map(|w| spelled(&self.site_typed, w)))
+                    .filter(|word| !self.refuses(word))
+                    .map(String::as_str),
             )
         });
         index.closest(word)
@@ -747,8 +755,8 @@ fn note_spelling(typed: &mut HashMap<String, String>, word: &str) {
 }
 
 /// `lower` with the spelling it was typed in.
-fn spelled<'a>(typed: &'a HashMap<String, String>, lower: &'a String) -> (&'a str, &'a str) {
-    (lower, typed.get(lower).unwrap_or(lower))
+fn spelled<'a>(typed: &'a HashMap<String, String>, lower: &'a String) -> &'a String {
+    typed.get(lower).unwrap_or(lower)
 }
 
 /// Parse the wordlist at `path` (one word per line) into a set, and the
@@ -1516,6 +1524,22 @@ mod tests {
             std::fs::read_to_string(dir.path().join("words.txt")).unwrap(),
             "# Names\nZorbix\nBlorpus\n"
         );
+    }
+
+    #[test]
+    fn the_words_of_a_language_file_are_suggested_and_a_starred_one_never() {
+        let (_dir, dict, _) = workspace(&[
+            (".languagecheck/dictionary.txt", "zorbterm\nquuxel\n"),
+            (
+                ".languagecheck/dictionary.en.txt",
+                "Blorpword\nzorbfer/refer\n*quuxel\n",
+            ),
+        ]);
+        assert_eq!(dict.near("Blorpwrod"), ["Blorpword"]);
+        assert_eq!(dict.near("zorbfre"), ["zorbfer"]);
+        // Reported for its capitals alone.
+        assert_eq!(dict.near("blorpword"), ["Blorpword"]);
+        assert_eq!(dict.near("quuxle"), [] as [&str; 0]);
     }
 
     #[test]

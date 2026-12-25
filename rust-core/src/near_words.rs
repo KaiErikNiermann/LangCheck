@@ -2,7 +2,8 @@
 //!
 //! An engine suggests from its own word list, so a typo of a word only the user
 //! knows gets another word as its correction. The words close to it among the
-//! user's own, their wordlists' and the site dictionary's go in front.
+//! user's own, their wordlists' and the site dictionary's go in front, unless the
+//! engine has a closer one.
 //!
 //! The bundled lists are not searched: they are large, and the engines have
 //! words of their own.
@@ -16,6 +17,8 @@ use std::sync::LazyLock;
 use fst::{IntoStreamer, Streamer};
 use levenshtein_automata::{Distance, LevenshteinAutomatonBuilder};
 use tracing::warn;
+
+use crate::text_util::min_suggestion_distance;
 
 /// How many of the user's words one finding is given, so that the engines'
 /// suggestions stay in reach.
@@ -62,15 +65,14 @@ pub struct NearWords {
 }
 
 impl NearWords {
-    /// Takes `(lower-cased, as typed)` pairs. Of two spellings of one word the
-    /// first is kept.
-    pub fn new<'a>(words: impl IntoIterator<Item = (&'a str, &'a str)>) -> Self {
+    /// Takes the words as typed. Of two spellings of one word the first is kept.
+    pub fn new<'a>(words: impl IntoIterator<Item = &'a str>) -> Self {
         let mut sorted = BTreeMap::new();
-        for (lower, typed) in words {
-            if is_longer_than(lower, MAX_WORD_CHARS) {
+        for typed in words {
+            if is_longer_than(typed, MAX_WORD_CHARS) {
                 continue;
             }
-            sorted.entry(lower).or_insert(typed);
+            sorted.entry(typed.to_lowercase()).or_insert(typed);
         }
         let longest = sorted.keys().map(|w| w.chars().count()).max();
         let entries = sorted.keys().zip(0u64..);
@@ -96,6 +98,12 @@ impl NearWords {
             return Vec::new();
         }
         let lower = word.to_lowercase();
+        // The word itself, reported for its capitals alone.
+        if let Some(typed) = self.index.get(&lower).and_then(|place| self.at(place))
+            && typed != word
+        {
+            return vec![typed.clone()];
+        }
         let found = self.search(&lower);
         if !found.is_empty() {
             return found;
@@ -140,8 +148,12 @@ impl NearWords {
         found
             .into_iter()
             .take(MAX_OWN_SUGGESTIONS)
-            .filter_map(|(_, place)| self.typed.get(usize::try_from(place).ok()?).cloned())
+            .filter_map(|(_, place)| self.at(place).cloned())
             .collect()
+    }
+
+    fn at(&self, place: u64) -> Option<&String> {
+        self.typed.get(usize::try_from(place).ok()?)
     }
 }
 
@@ -150,15 +162,23 @@ fn is_longer_than(word: &str, chars: usize) -> bool {
     word.chars().nth(chars).is_some()
 }
 
-/// Puts `own` in front of the engines' `suggestions`, dropping theirs that say
-/// the same word.
-pub fn put_first(suggestions: &mut Vec<String>, own: Vec<String>) {
+/// Adds `own`, the user's words near `word`, to the engines' `suggestions`,
+/// dropping theirs that say the same word.
+///
+/// They go in front, or second when the engines have a word closer than any of
+/// them: the first suggestion is the one a fix without a question applies.
+pub fn add_own(suggestions: &mut Vec<String>, own: Vec<String>, word: &str) {
     if own.is_empty() {
         return;
     }
     let taken: Vec<String> = own.iter().map(|word| word.to_lowercase()).collect();
     suggestions.retain(|s| !taken.contains(&s.to_lowercase()));
-    suggestions.splice(0..0, own);
+    let engines = min_suggestion_distance(word, suggestions);
+    let theirs_is_closer = engines.is_some_and(|theirs| {
+        min_suggestion_distance(word, &own).is_none_or(|nearest| theirs < nearest)
+    });
+    let at = usize::from(theirs_is_closer);
+    suggestions.splice(at..at, own);
 }
 
 #[cfg(test)]
@@ -166,8 +186,7 @@ mod tests {
     use super::*;
 
     fn near(words: &[&str]) -> NearWords {
-        let lower: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
-        NearWords::new(lower.iter().map(String::as_str).zip(words.iter().copied()))
+        NearWords::new(words.iter().copied())
     }
 
     #[test]
@@ -236,7 +255,26 @@ mod tests {
     #[test]
     fn own_words_go_first_and_are_not_repeated() {
         let mut suggestions = vec!["Kubernetes".to_string(), "kubernetix".to_string()];
-        put_first(&mut suggestions, vec!["Kubernetix".to_string()]);
+        add_own(
+            &mut suggestions,
+            vec!["Kubernetix".to_string()],
+            "Kuberentix",
+        );
         assert_eq!(suggestions, ["Kubernetix", "Kubernetes"]);
+    }
+
+    #[test]
+    fn a_closer_word_of_the_engines_stays_first() {
+        let own = || vec!["Kubernetix".to_string()];
+        let mut suggestions = vec!["Kubernetes".to_string(), "Cabinets".to_string()];
+        add_own(&mut suggestions, own(), "Kubernets");
+        assert_eq!(suggestions, ["Kubernetes", "Kubernetix", "Cabinets"]);
+        // None at all, or two as close: the user's.
+        let mut none = Vec::new();
+        add_own(&mut none, own(), "Kubernets");
+        assert_eq!(none, ["Kubernetix"]);
+        let mut equal = vec!["Kubernetic".to_string()];
+        add_own(&mut equal, own(), "Kubernetiq");
+        assert_eq!(equal, ["Kubernetix", "Kubernetic"]);
     }
 }

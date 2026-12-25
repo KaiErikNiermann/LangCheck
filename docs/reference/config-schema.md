@@ -403,10 +403,12 @@ These need the Hunspell dictionary of the language, which says how the model wor
 
 A misspelling of one of your words is offered that word first, in the case you typed it, ahead of the engine's own suggestions: with `Kubernetix` in the dictionary, `Kuberentix` suggests `Kubernetix` before `Kubernetes`.
 
-- The words come from `dictionary.txt`, the wordlists in `paths` and `add_to`, and the site's dictionary, as `site` allows. The bundled wordlists are not searched: they are large, and the engine has words of its own.
+- The words come from `dictionary.txt`, the [word lists for one language](#word-lists-for-one-language), the wordlists in `paths` and `add_to`, and the site's dictionary, as `site` allows. The bundled wordlists are not searched: they are large, and the engine has words of its own.
 - "Close" counts a swap of two neighbouring letters as one edit. Words of up to three letters get no suggestion, words of four to seven letters allow one edit, and longer words two; the shorter of the two words sets the limit.
+- When the engine has a word closer to the typo than any of yours, that one stays first and yours come after it. `fix` applies the first suggestion.
 - At most three of your words are offered, closest first. Words longer than 64 letters are left out.
 - Only the word itself is offered, not the forms accepted with it (see [Morphology](#morphology)). A possessive keeps its ending.
+- A word that differs from yours in its capitals alone, which only a list for one language reports, gets your spelling. A word ruled out with `*` is never offered.
 
 ## Morphology
 
