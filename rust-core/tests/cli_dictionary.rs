@@ -188,3 +188,26 @@ fn no_files_to_check_is_said() {
         "{output:?}"
     );
 }
+
+#[test]
+fn a_language_file_says_which_forms_of_a_word_are_right() {
+    let doc = "We blorpferred it, and they were blorpfering the Quuxterm.\n\n\
+               Two Quuxterms and a zorbterm are here, and more zorbterms.\n";
+    let dir = workspace(&[
+        ("doc.md", doc),
+        (".languagecheck/dictionary.txt", "zorbterm\n"),
+        (
+            ".languagecheck/dictionary.en.txt",
+            "# Names\nQuuxterm\nblorpfer/refer\n*zorbterms\ntwo words\n",
+        ),
+    ]);
+    let output = run(&dir, &["check", "doc.md", "-f", "json"], "");
+    let found: Vec<serde_json::Value> = serde_json::from_str(&stdout(&output)).unwrap();
+    let flagged: Vec<_> = found.iter().map(|d| d["text"].as_str().unwrap()).collect();
+    assert_eq!(flagged, ["blorpfering", "Quuxterms", "zorbterms"]);
+    let told = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        told.contains("dictionary.en.txt:5: not a single word"),
+        "{told}"
+    );
+}

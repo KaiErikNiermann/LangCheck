@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use tracing::{debug, warn};
 
 use crate::config::{AddTarget, AddTargetName, Config, DictionaryConfig};
+use crate::language_words::LanguageWords;
 use crate::morphology::inflection::{self, Origin};
 use crate::morphology::{self, HYPHENS};
 use crate::site_dictionary::SiteWords;
@@ -30,6 +31,8 @@ pub struct Dictionary {
     /// sends a new list, and left out whole when the config says so.
     site_words: HashSet<String>,
     site_derived: HashSet<String>,
+    /// The words of the files named for a language (`crate::language_words`).
+    language_words: LanguageWords,
     /// Which of the user's own words and the site's are accepted (`dictionaries.site`).
     use_own: bool,
     use_site: bool,
@@ -81,6 +84,7 @@ impl Dictionary {
             derived_words: HashSet::new(),
             site_words: HashSet::new(),
             site_derived: HashSet::new(),
+            language_words: LanguageWords::default(),
             use_own: true,
             use_site: true,
             inflect: true,
@@ -128,6 +132,9 @@ impl Dictionary {
             }
             problems.extend(dict.problem.take());
         }
+        let (language_words, unusable) = LanguageWords::load(root);
+        dict.language_words = language_words;
+        problems.extend(unusable);
         if let Some(site) = SiteWords::load(root) {
             dict.set_site_words(&site.words);
         }
@@ -156,6 +163,11 @@ impl Dictionary {
         add_to: &AddTarget,
         root: Option<&Path>,
     ) -> Result<Added, AddError> {
+        if self.refuses(word) {
+            return Err(AddError::Refused(
+                "A line with `*` in a dictionary file of this workspace (.languagecheck/dictionary.<language>.txt) rules this word out. Remove that line first.",
+            ));
+        }
         match add_to {
             AddTarget::Path(path) => {
                 let root = root.ok_or(AddError::Refused("No workspace yet to add the word to."))?;
@@ -449,13 +461,19 @@ impl Dictionary {
     /// as one word, others split it.
     #[must_use]
     pub fn contains(&self, word: &str) -> bool {
-        let lower = word.to_lowercase();
-        self.contains_exact(&lower)
-            || self.is_known_compound(&lower)
-            || ["'s", "\u{2019}s"]
-                .iter()
-                .find_map(|ending| lower.strip_suffix(ending))
-                .is_some_and(|owner| self.contains_exact(owner) || self.is_known_compound(owner))
+        let known = |word: &str| self.is_known(word) || self.is_known_compound(word);
+        !self.refuses(word)
+            && (known(word)
+                || ["'s", "\u{2019}s", "'S", "\u{2019}S"]
+                    .iter()
+                    .find_map(|ending| word.strip_suffix(ending))
+                    .is_some_and(known))
+    }
+
+    /// Whether the user ruled `word` out, so that no list or guess may accept it.
+    #[must_use]
+    pub fn refuses(&self, word: &str) -> bool {
+        self.use_own && self.language_words.refuses(word)
     }
 
     /// Whether the word at `start..end` of `text` is part of a hyphenated entry.
@@ -474,13 +492,19 @@ impl Dictionary {
         text.get(from..to).is_some_and(|whole| {
             whole.len() > end - start
                 && whole.contains(HYPHENS)
-                && self.contains_exact(&whole.to_lowercase().replace(HYPHENS, "-"))
+                && self.is_known(&whole.replace(HYPHENS, "-"))
         })
     }
 
-    /// Look a single already-lowercased token up in all three sets.
-    fn contains_exact(&self, lower: &str) -> bool {
-        (self.use_own && self.user_words.contains(lower))
+    /// Look a single token up in every list. Only the files named for a language
+    /// mind its capitals.
+    fn is_known(&self, word: &str) -> bool {
+        if self.refuses(word) {
+            return false;
+        }
+        let lower = &word.to_lowercase();
+        (self.use_own && self.language_words.accepts(word))
+            || (self.use_own && self.user_words.contains(lower))
             || self.bundled_words.contains(lower)
             || self.listed_words.contains(lower)
             || self.derived_words.contains(lower)
@@ -488,23 +512,24 @@ impl Dictionary {
                 && (self.site_words.contains(lower) || self.site_derived.contains(lower)))
     }
 
-    /// Whether `lower` is a hyphenated compound whose every part is known.
+    /// Whether `word` is a hyphenated compound whose every part is known.
     ///
     /// A present hyphen always yields at least two parts, so the only shapes to
     /// reject are the ones with an empty part — a bare `-`, a trailing `chern-`,
     /// or a doubled `--` — which would otherwise decide "every part is known"
     /// over a single token, or over nothing at all.
-    fn is_known_compound(&self, lower: &str) -> bool {
-        lower.contains(HYPHENS)
-            && lower
+    fn is_known_compound(&self, word: &str) -> bool {
+        word.contains(HYPHENS)
+            && word
                 .split(HYPHENS)
-                .all(|part| !part.is_empty() && self.contains_exact(part))
+                .all(|part| !part.is_empty() && self.is_known(part))
     }
 
     /// Return every word accepted (user, bundled, site, as the config allows), excluding derived forms.
     pub fn words(&self) -> impl Iterator<Item = &String> {
         self.user_words
             .iter()
+            .chain(self.language_words.listed())
             .filter(|_| self.use_own)
             .chain(self.bundled_words.iter())
             .chain(self.listed_words.iter())
@@ -530,7 +555,10 @@ impl Dictionary {
 
     #[must_use]
     pub fn len(&self) -> usize {
-        self.user_words.len() + self.bundled_words.len() + self.listed_words.len()
+        self.user_words.len()
+            + self.bundled_words.len()
+            + self.listed_words.len()
+            + self.language_words.listed().len()
     }
 
     /// How many inflected forms were generated from those words.
@@ -636,7 +664,7 @@ pub fn is_one_word(word: &str) -> bool {
 }
 
 /// `word` trimmed, refused when it is not one word: such an entry never matches.
-fn single_word(word: &str) -> Result<&str> {
+pub(crate) fn single_word(word: &str) -> Result<&str> {
     let word = word.trim();
     anyhow::ensure!(is_one_word(word), "{word:?} is not a single word");
     Ok(word)
@@ -1458,5 +1486,66 @@ mod tests {
             );
         }
         assert!(!dir.path().join("list.txt").exists());
+    }
+
+    /// The dictionary of a workspace with these files in `.languagecheck`.
+    fn with_files(files: &[(&str, &str)]) -> (tempfile::TempDir, Dictionary) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".languagecheck")).unwrap();
+        for (name, content) in files {
+            std::fs::write(dir.path().join(".languagecheck").join(name), content).unwrap();
+        }
+        let config = Config::default();
+        let (dictionary, problems) =
+            Dictionary::for_workspace(dir.path(), &config, &config.dictionaries).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+        (dir, dictionary)
+    }
+
+    #[test]
+    fn a_language_file_adds_to_the_plain_one_without_changing_it() {
+        let (_dir, dictionary) = with_files(&[
+            ("dictionary.txt", "zorbterm\nBlorpix\n"),
+            ("dictionary.en.txt", "Quuxterm\nblorpfer/refer\n"),
+        ]);
+        for word in [
+            // As before: any case, and the guessed plural.
+            "Zorbterm",
+            "zorbterms",
+            "blorpix",
+            "Quuxterm",
+            "Quuxterm's",
+            "QUUXTERM\u{2019}S",
+            "blorpferred",
+            "zorbterm-Quuxterm",
+        ] {
+            assert!(dictionary.contains(word), "{word}");
+        }
+        for word in ["quuxterm", "Quuxterms", "blorpfered", "zorbterm-quuxterm"] {
+            assert!(!dictionary.contains(word), "{word}");
+        }
+        assert!(dictionary.words().any(|word| word == "Quuxterm"));
+    }
+
+    #[test]
+    fn a_starred_line_beats_every_list() {
+        let (dir, mut dictionary) = with_files(&[
+            ("dictionary.txt", "zorbterm\nzorbs\n"),
+            ("dictionary.en.txt", "*zorbterms\n*zorbs\n*kubernetes\n"),
+        ]);
+        assert!(dictionary.contains("zorbterm"));
+        for word in [
+            "zorbterms",
+            "Zorbterms",
+            "zorbs",
+            "Kubernetes",
+            "zorbterm-zorbs",
+            "zorbs's",
+        ] {
+            assert!(!dictionary.contains(word), "{word}");
+        }
+        let refused =
+            dictionary.add_as_configured("zorbs", &AddTarget::default(), Some(dir.path()));
+        assert!(matches!(refused, Err(AddError::Refused(_))), "{refused:?}");
     }
 }

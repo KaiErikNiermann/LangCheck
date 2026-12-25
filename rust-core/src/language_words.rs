@@ -1,0 +1,343 @@
+//! The word lists of one language: `.languagecheck/dictionary.<language>.txt`.
+//!
+//! `dictionary.txt` guesses: it ignores case and brings the regular English forms of
+//! every word. A file named for a language does what each line says, and no more. The
+//! three kinds of line are those of Hunspell's personal dictionary:
+//!
+//! - `Quux` accepts the word as written, and no other form of it;
+//! - `blorpfer/refer` accepts it and every form that `refer`, the model word, has;
+//! - `*Quuxs` never accepts the word, whatever another list says.
+//!
+//! The language only says how a model word inflects: the words are accepted in every
+//! passage, as those of `dictionary.txt` are.
+
+use std::collections::HashSet;
+use std::path::Path;
+
+use crate::dictionary::single_word;
+use crate::morphology::analogy;
+
+/// What the language files of a workspace say.
+#[derive(Debug, Clone, Default)]
+pub struct LanguageWords {
+    /// The words as listed, for whoever wants to show them.
+    listed: Vec<String>,
+    accepted: CasedWords,
+    never: CasedWords,
+}
+
+/// Words whose capitals count.
+///
+/// As in Hunspell: a word written without capitals may begin a sentence or stand in a
+/// heading (`quux`, `Quux`, `QUUX`), one with capitals is itself or all in capitals.
+#[derive(Debug, Clone, Default)]
+struct CasedWords {
+    written: HashSet<String>,
+    in_capitals: HashSet<String>,
+}
+
+impl CasedWords {
+    fn insert(&mut self, word: String) {
+        self.in_capitals.insert(word.to_uppercase());
+        self.written.insert(word);
+    }
+
+    fn contains(&self, word: &str) -> bool {
+        if self.written.contains(word) || self.in_capitals.contains(word) {
+            return true;
+        }
+        let mut chars = word.chars();
+        chars.next().is_some_and(char::is_uppercase)
+            && !chars.any(char::is_uppercase)
+            && self.written.contains(&word.to_lowercase())
+    }
+}
+
+/// One line of a language file.
+#[derive(Debug, PartialEq, Eq)]
+enum Entry<'a> {
+    Exact(&'a str),
+    Like { word: &'a str, model: &'a str },
+    Never(&'a str),
+}
+
+impl<'a> Entry<'a> {
+    /// What `line` says, or what is wrong with it.
+    fn parse(line: &'a str) -> Result<Self, &'static str> {
+        const ONE_WORD: &str = "not a single word, so it never matches";
+        let (never, rest) = line
+            .strip_prefix('*')
+            .map_or((false, line), |rest| (true, rest));
+        let Some((word, model)) = rest.split_once('/') else {
+            let word = single_word(rest).map_err(|_| ONE_WORD)?;
+            return Ok(if never {
+                Self::Never(word)
+            } else {
+                Self::Exact(word)
+            });
+        };
+        if never {
+            return Err("`*` rules out one word as written, so it takes no model word");
+        }
+        let word = single_word(word).map_err(|_| ONE_WORD)?;
+        let model =
+            single_word(model).map_err(|_| "the model word after `/` is not a single word")?;
+        if model.contains('/') {
+            return Err("a word has one model word");
+        }
+        Ok(Self::Like { word, model })
+    }
+}
+
+impl LanguageWords {
+    /// The language files of the workspace at `root`, and what could not be used in them.
+    pub fn load(root: &Path) -> (Self, Vec<String>) {
+        let mut words = Self::default();
+        let mut problems = Vec::new();
+        let Ok(folder) = std::fs::read_dir(root.join(".languagecheck")) else {
+            return (words, problems);
+        };
+        let mut files: Vec<_> = folder.flatten().map(|entry| entry.path()).collect();
+        files.sort_unstable();
+        for path in files {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let Some(tag) = language_of(&name) else {
+                continue;
+            };
+            if !is_language_tag(tag) {
+                problems.push(format!(
+                    "{name}: not read, because \"{tag}\" is not a language code such as `en` or `de`"
+                ));
+                continue;
+            }
+            match std::fs::read_to_string(&path) {
+                Ok(content) => words.read(&content, &name, tag, &mut problems),
+                Err(error) => problems.push(format!("Cannot read {name}: {error}")),
+            }
+        }
+        (words, problems)
+    }
+
+    /// Takes in `content`, the file `name` of the language `tag`.
+    ///
+    /// A problem names the line and not what is in it: the file can be a link to
+    /// anything, and what that holds must not end up in a log.
+    fn read(&mut self, content: &str, name: &str, tag: &str, problems: &mut Vec<String>) {
+        const BOTH: &str =
+            "one line accepts this word and another rules it out with `*`; it is not accepted";
+        for (index, line) in content.lines().enumerate() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let mut report =
+                |problem: &str| problems.push(format!("{name}:{}: {problem}", index + 1));
+            match Entry::parse(line) {
+                Err(problem) => report(problem),
+                Ok(Entry::Never(word)) => {
+                    if self.listed.iter().any(|listed| listed == word) {
+                        report(BOTH);
+                    }
+                    self.never.insert(word.to_string());
+                }
+                Ok(Entry::Exact(word)) => {
+                    if self.never.contains(word) {
+                        report(BOTH);
+                    }
+                    self.accept(word);
+                }
+                Ok(Entry::Like { word, model }) => {
+                    if self.never.contains(word) {
+                        report(BOTH);
+                    }
+                    self.accept(word);
+                    match forms_like(word, model, tag) {
+                        Ok(forms) => forms
+                            .into_iter()
+                            .for_each(|form| self.accepted.insert(form)),
+                        Err(problem) => {
+                            report(&format!("{problem}; only the word as written is accepted"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn accept(&mut self, word: &str) {
+        self.listed.push(word.to_string());
+        self.accepted.insert(word.to_string());
+    }
+
+    /// Whether a line accepts `word`, written as it is.
+    #[must_use]
+    pub fn accepts(&self, word: &str) -> bool {
+        self.accepted.contains(word)
+    }
+
+    /// Whether a line rules `word` out.
+    #[must_use]
+    pub fn refuses(&self, word: &str) -> bool {
+        self.never.contains(word)
+    }
+
+    /// The words listed to be accepted, without their forms.
+    #[must_use]
+    pub fn listed(&self) -> &[String] {
+        &self.listed
+    }
+}
+
+/// The forms of `word` when it inflects like `model` in the language `tag`.
+fn forms_like(word: &str, model: &str, tag: &str) -> Result<Vec<String>, String> {
+    if !primary(tag).eq_ignore_ascii_case("en") {
+        return Err(format!("model words are not supported for \"{tag}\""));
+    }
+    match analogy::forms_like(word, model) {
+        None => Err("the model word is not in the English word list".to_string()),
+        Some(forms) if forms.is_empty() => Err("the model word has no other forms".to_string()),
+        Some(forms) => Ok(forms),
+    }
+}
+
+/// The language a file name of `.languagecheck` is for: `de` in `dictionary.de.txt`.
+fn language_of(name: &str) -> Option<&str> {
+    name.strip_prefix("dictionary.")?.strip_suffix(".txt")
+}
+
+fn primary(tag: &str) -> &str {
+    tag.split(['-', '_']).next().unwrap_or(tag)
+}
+
+/// Whether `tag` reads like `de` or `de-AT`, and not like the `old` of a copy.
+fn is_language_tag(tag: &str) -> bool {
+    tag.split(['-', '_'])
+        .all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric()))
+        && matches!(primary(tag).len(), 2 | 3)
+        && !matches!(primary(tag), "old" | "bak" | "tmp" | "new")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(tag: &str, content: &str) -> (LanguageWords, Vec<String>) {
+        let mut words = LanguageWords::default();
+        let mut problems = Vec::new();
+        let name = format!("dictionary.{tag}.txt");
+        words.read(content, &name, tag, &mut problems);
+        (words, problems)
+    }
+
+    #[test]
+    fn a_plain_line_is_the_word_as_written_and_no_other_form() {
+        let (words, problems) = read("en", "# mine\n\nQuux\nblorp\n");
+        assert!(problems.is_empty(), "{problems:?}");
+        for accepted in ["Quux", "QUUX", "blorp", "Blorp", "BLORP"] {
+            assert!(words.accepts(accepted), "{accepted}");
+        }
+        for unknown in ["quux", "QuuX", "Quuxs", "blorps", "bLorp"] {
+            assert!(!words.accepts(unknown), "{unknown}");
+        }
+        assert_eq!(words.listed(), ["Quux", "blorp"]);
+    }
+
+    #[test]
+    fn a_model_word_brings_its_forms() {
+        let (words, problems) = read("en-US", "blorpfer/refer\nKubernetix/box\n");
+        assert!(problems.is_empty(), "{problems:?}");
+        for accepted in [
+            "blorpfer",
+            "blorpferred",
+            "Blorpferring",
+            "blorpfers",
+            "Kubernetixes",
+        ] {
+            assert!(words.accepts(accepted), "{accepted}");
+        }
+        for unknown in ["blorpfered", "blorpfering", "kubernetixes", "Kubernetixs"] {
+            assert!(!words.accepts(unknown), "{unknown}");
+        }
+    }
+
+    #[test]
+    fn a_starred_line_rules_a_word_out() {
+        let (words, problems) = read("en", "*quuxs\n");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(words.refuses("quuxs") && words.refuses("Quuxs"));
+        assert!(!words.refuses("quux"));
+        assert!(words.listed().is_empty());
+    }
+
+    #[test]
+    fn a_word_both_accepted_and_ruled_out_is_reported() {
+        for content in ["quux\n*quux\n", "*quux\nquux\n", "*quux\nquux/box\n"] {
+            let (_, problems) = read("en", content);
+            assert_eq!(problems.len(), 1, "{content}: {problems:?}");
+            assert!(problems[0].contains(":2: one line accepts"), "{problems:?}");
+        }
+        // The way to take one form out of those a model word brings.
+        let (words, problems) = read("en", "*quuxes\nquux/box\n");
+        assert!(
+            problems.is_empty() && words.refuses("quuxes"),
+            "{problems:?}"
+        );
+        let (_, problems) = read("en", "quux/box\n*quuxes\n");
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    #[test]
+    fn a_line_that_cannot_work_is_reported_by_its_place() {
+        for (line, problem) in [
+            ("two words", "not a single word"),
+            ("*", "not a single word"),
+            ("/refer", "not a single word"),
+            ("blorpfer/", "the model word after `/` is not a single word"),
+            (
+                "blorpfer/to refer",
+                "the model word after `/` is not a single word",
+            ),
+            ("blorpfer/refer/walk", "one model word"),
+            ("*blorpfer/refer", "takes no model word"),
+            ("blorpfer/zorbqux", "not in the English word list"),
+            ("blorpfer/the", "has no other forms"),
+        ] {
+            let (_, problems) = read("en", &format!("Quux\n{line}\n"));
+            assert_eq!(problems.len(), 1, "{line}: {problems:?}");
+            assert!(
+                problems[0].starts_with("dictionary.en.txt:2: "),
+                "{problems:?}"
+            );
+            assert!(problems[0].contains(problem), "{line}: {problems:?}");
+            assert!(!problems[0].contains("blorpfer"), "{problems:?}");
+        }
+    }
+
+    #[test]
+    fn only_files_named_for_a_language_are_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join(".languagecheck");
+        std::fs::create_dir(&folder).unwrap();
+        for (name, word) in [
+            ("dictionary.txt", "plain"),
+            ("dictionary.en.txt", "english"),
+            ("dictionary.de-AT.txt", "austrian"),
+            ("dictionary.old.txt", "copy"),
+            ("dictionary.backup.txt", "backup"),
+            ("site-dictionary.txt", "site"),
+        ] {
+            std::fs::write(folder.join(name), word).unwrap();
+        }
+        let (words, problems) = LanguageWords::load(dir.path());
+        assert_eq!(words.listed(), ["austrian", "english"]);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].contains("\"backup\" is not a language code"));
+    }
+
+    #[test]
+    fn a_workspace_without_a_folder_has_no_such_words() {
+        let dir = tempfile::tempdir().unwrap();
+        let (words, problems) = LanguageWords::load(dir.path());
+        assert!(words.listed().is_empty() && problems.is_empty());
+    }
+}

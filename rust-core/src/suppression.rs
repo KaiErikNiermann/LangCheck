@@ -196,6 +196,11 @@ fn classify(diagnostic: &Diagnostic, text: &str, ctx: &SuppressionContext<'_>) -
         return Outcome::Drop;
     }
 
+    // The user's own decision: nothing below may guess that the word is fine.
+    if ctx.dictionary.is_some_and(|d| d.refuses(word)) {
+        return Outcome::Keep;
+    }
+
     if is_known_derivation(word, diagnostic, ctx) {
         return Outcome::Drop;
     }
