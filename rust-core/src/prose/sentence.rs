@@ -48,6 +48,8 @@ pub struct Sentences<'t> {
     skipped: Vec<(usize, usize)>,
     /// The next text belongs to another block, whatever is before it.
     block_ended: bool,
+    /// Where the last aside since the last text ends.
+    aside_end: Option<usize>,
 }
 
 impl<'t> Sentences<'t> {
@@ -59,6 +61,7 @@ impl<'t> Sentences<'t> {
             ranges: Vec::new(),
             skipped: Vec::new(),
             block_ended: false,
+            aside_end: None,
         }
     }
 
@@ -81,6 +84,30 @@ impl<'t> Sentences<'t> {
         let at = self.ranges.len().saturating_sub(1);
         self.ranges.splice(at..at, content.finish());
         self.skip(start, end);
+        self.aside_end = Some(end);
+    }
+
+    /// Take an aside into the sentence that carries it, when no text of the sentence
+    /// follows. Left after the sentence, its prose could be read as going on from it.
+    fn close_over_aside(&mut self) {
+        let Some(end) = self.aside_end.take() else {
+            return;
+        };
+        let Some(last) = self.ranges.last_mut() else {
+            return;
+        };
+        let upto = self.skipped.partition_point(|&(_, to)| to <= end);
+        let skipped = &self.skipped[..upto];
+        if is_bridgeable(self.text, last.end_byte, end, skipped, self.delimiters) {
+            exclude_gap(
+                self.text,
+                (last.end_byte, end),
+                skipped,
+                self.delimiters.excluded,
+                &mut last.exclusions,
+            );
+            last.end_byte = end;
+        }
     }
 
     /// Add the text `start..end` without the space around it, to the last range where
@@ -92,16 +119,28 @@ impl<'t> Sentences<'t> {
         if start >= end {
             return;
         }
-        let skipped = std::mem::take(&mut self.skipped);
         let block_ended = std::mem::take(&mut self.block_ended);
         let tag = language.map(|(tag, _)| tag);
         // Only into a range written in the same language, or the two halves would be
         // checked as one under whichever came first.
-        if let Some(last) = self.ranges.last_mut()
-            && !block_ended
-            && last.language.as_deref() == tag
-            && is_bridgeable(self.text, last.end_byte, start, &skipped, self.delimiters)
-        {
+        let goes_on = !block_ended
+            && self.ranges.last().is_some_and(|last| {
+                last.language.as_deref() == tag
+                    && is_bridgeable(
+                        self.text,
+                        last.end_byte,
+                        start,
+                        &self.skipped,
+                        self.delimiters,
+                    )
+            });
+        if goes_on {
+            self.aside_end = None;
+        } else {
+            self.close_over_aside();
+        }
+        let skipped = std::mem::take(&mut self.skipped);
+        if goes_on && let Some(last) = self.ranges.last_mut() {
             exclude_gap(
                 self.text,
                 (last.end_byte, start),
@@ -124,6 +163,7 @@ impl<'t> Sentences<'t> {
     /// The ranges, which may be out of order where there was an aside.
     #[must_use]
     pub fn finish(mut self) -> Vec<ProseRange> {
+        self.close_over_aside();
         dedup_exclusions(&mut self.ranges);
         self.ranges
     }

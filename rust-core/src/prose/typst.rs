@@ -923,6 +923,14 @@ mod tests {
     }
 
     #[test]
+    fn a_footnote_at_the_end_of_its_sentence_stays_apart() {
+        assert_eq!(
+            checked("We test it#footnote[see the appendix]\n\nNext."),
+            ["We test it", "see the appendix", "Next."]
+        );
+    }
+
+    #[test]
     fn blocks_still_separate_prose() {
         for block in [
             "$ x + y $",
