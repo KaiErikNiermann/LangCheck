@@ -1275,3 +1275,64 @@ fn an_indexed_result_is_filtered_when_shown_not_when_stored() {
     );
     child.kill().ok();
 }
+
+/// Harper alone answers in the background where LanguageTool is configured too, and that
+/// is not the answer the user asked for. Nothing may be stored from it.
+#[test]
+fn an_index_holds_no_answer_the_configured_engines_did_not_give() {
+    for engines in [
+        "harper:\n    enabled: false\n  languagetool:\n    enabled: true\n    url: http://127.0.0.1:9",
+        "harper:\n    enabled: false\n  languagetool:\n    enabled: false",
+    ] {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("a real path");
+        let db = root.join("index.db");
+        let text = "This is an test of the the thing.\n";
+        let file = root.join("doc.md");
+        std::fs::write(&file, text).unwrap();
+        std::fs::write(
+            root.join(".languagecheck.yaml"),
+            format!("engines:\n  {engines}\n"),
+        )
+        .unwrap();
+        index_workspace(&root, &db);
+
+        let mut child = server();
+        initialize(&mut child, &root, &db);
+        let answer = check(&mut child, 10, text, None, file.to_str());
+        let rules: Vec<_> = answer.diagnostics.iter().map(|d| &d.rule_id).collect();
+        assert!(
+            !rules.iter().any(|rule| rule.starts_with("harper.")),
+            "{engines}: {rules:?}"
+        );
+        child.kill().ok();
+    }
+}
+
+#[test]
+fn a_stored_result_is_not_served_for_the_file_read_as_another_language() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut child = server();
+    initialize(&mut child, dir.path(), &dir.path().join("index.db"));
+    let file = dir.path().join("a.txt");
+    let text = "Some words.\n\n% this is a recieve mistake\n";
+    std::fs::write(&file, text).unwrap();
+    let mut read_as = |id, language: &str| {
+        let request = request::Payload::CheckProse(CheckRequest {
+            text: text.into(),
+            language_id: language.into(),
+            file_path: Some(file.to_string_lossy().into_owned()),
+            ..Default::default()
+        });
+        match ask(&mut child, id, request).payload {
+            Some(response::Payload::CheckProse(answer)) => answer,
+            other => panic!("{other:?}"),
+        }
+    };
+    assert!(!rules_at(&read_as(10, "markdown"), text, "recieve").is_empty());
+    let answer = read_as(11, "latex");
+    assert!(!answer.served_from_cache);
+    assert_eq!(rules_at(&answer, text, "recieve"), Vec::<String>::new());
+    assert!(read_as(12, "latex").served_from_cache);
+    child.kill().ok();
+}

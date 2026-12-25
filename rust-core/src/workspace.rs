@@ -26,7 +26,8 @@ const FILE_HASHES_TABLE: TableDefinition<&str, &[u8]> = TableDefinition::new("fi
 /// edited buffer must be re-checked -- VS Code restores unsaved buffers across
 /// a reload, so a cache keyed on the file path alone would answer a dirty
 /// buffer with diagnostics computed from the saved version: right words, wrong
-/// offsets. The config, because it decides which engines run and at what
+/// offsets. The language it is read as, because the same file can be opened as
+/// another one, with other prose in it. The config, because it decides which engines run and at what
 /// severity. The dictionary and the ignored set, because both remove
 /// diagnostics after the engines produced them. Whether names are detected,
 /// for the same reason. The loaded SLS schemas, because a schema decides which
@@ -39,6 +40,7 @@ const FILE_HASHES_TABLE: TableDefinition<&str, &[u8]> = TableDefinition::new("fi
 #[must_use]
 pub fn check_fingerprint(
     text: &str,
+    language: &str,
     config: &crate::config::Config,
     _dictionary: &crate::dictionary::Dictionary,
     _ignore_store: &crate::hashing::IgnoreStore,
@@ -71,8 +73,9 @@ pub fn check_fingerprint(
     // longer give. `build.rs` derives the id from this crate's sources, so an
     // unchanged checkout keeps its stored results.
     crate::hashing::stable_hash(&format!(
-        "{}\x1e{}\x1e{}\x1e{}\x1e{}\x1e{}\x1e{}",
+        "{}\x1e{}\x1e{}\x1e{}\x1e{}\x1e{}\x1e{}\x1e{}",
         crate::hashing::stable_hash(text),
+        language,
         crate::hashing::stable_hash(&config_repr),
         names_enabled,
         schemas,
@@ -498,12 +501,28 @@ mod tests {
         let config = crate::config::Config::default();
         let ignores = crate::hashing::IgnoreStore::default();
         let mut dictionary = crate::dictionary::Dictionary::default();
-        let before = check_fingerprint("some prose", &config, &dictionary, &ignores, false, 0);
+        let before = check_fingerprint(
+            "some prose",
+            "markdown",
+            &config,
+            &dictionary,
+            &ignores,
+            false,
+            0,
+        );
 
         //  inserts before it persists; the persist has nowhere to
         // go in a test and its failure is not what is being measured.
         let _ = dictionary.add_word("zorblat");
-        let after = check_fingerprint("some prose", &config, &dictionary, &ignores, false, 0);
+        let after = check_fingerprint(
+            "some prose",
+            "markdown",
+            &config,
+            &dictionary,
+            &ignores,
+            false,
+            0,
+        );
 
         assert_eq!(
             before, after,
@@ -518,28 +537,68 @@ mod tests {
         let config = crate::config::Config::default();
         let ignores = crate::hashing::IgnoreStore::default();
         let dictionary = crate::dictionary::Dictionary::default();
-        let base = check_fingerprint("some prose", &config, &dictionary, &ignores, false, 0);
+        let base = check_fingerprint(
+            "some prose",
+            "markdown",
+            &config,
+            &dictionary,
+            &ignores,
+            false,
+            0,
+        );
 
         assert_ne!(
             base,
-            check_fingerprint("other prose", &config, &dictionary, &ignores, false, 0),
+            check_fingerprint(
+                "other prose",
+                "markdown",
+                &config,
+                &dictionary,
+                &ignores,
+                false,
+                0
+            ),
             "the text"
         );
         let mut other = crate::config::Config::default();
         other.engines.languagetool.enabled = !other.engines.languagetool.enabled;
         assert_ne!(
             base,
-            check_fingerprint("some prose", &other, &dictionary, &ignores, false, 0),
+            check_fingerprint(
+                "some prose",
+                "markdown",
+                &other,
+                &dictionary,
+                &ignores,
+                false,
+                0
+            ),
             "the config"
         );
         assert_ne!(
             base,
-            check_fingerprint("some prose", &config, &dictionary, &ignores, true, 0),
+            check_fingerprint(
+                "some prose",
+                "markdown",
+                &config,
+                &dictionary,
+                &ignores,
+                true,
+                0
+            ),
             "name detection"
         );
         assert_ne!(
             base,
-            check_fingerprint("some prose", &config, &dictionary, &ignores, false, 7),
+            check_fingerprint(
+                "some prose",
+                "markdown",
+                &config,
+                &dictionary,
+                &ignores,
+                false,
+                7
+            ),
             "the schemas"
         );
     }

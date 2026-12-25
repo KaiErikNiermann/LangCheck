@@ -56,11 +56,13 @@ impl WorkspaceState {
             .is_none_or(|root| self.config.checks(path, root))
     }
 
-    /// What a check of `text` depends on, for looking a stored result up.
+    /// What a check of `text`, read as `language`, depends on, for looking a stored
+    /// result up.
     #[must_use]
-    pub fn fingerprint(&self, text: &str) -> u64 {
+    pub fn fingerprint(&self, text: &str, language: &str) -> u64 {
         crate::workspace::check_fingerprint(
             text,
+            language,
             &self.config,
             &self.dictionary,
             &self.ignores,

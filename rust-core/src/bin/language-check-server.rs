@@ -51,9 +51,31 @@ use workspace::{IndexOwner, IndexUnavailable, WorkspaceIndex};
 /// call signature.
 #[derive(Clone)]
 struct IndexingContext {
-    orchestrator: Arc<Mutex<Orchestrator>>,
+    /// `None` where background work must not run the configured engines (see
+    /// [`runs_in_background`]): a file is then read for its insights only.
+    orchestrator: Option<Arc<Mutex<Orchestrator>>>,
     state: Arc<SharedState>,
     workspace_index: Arc<Mutex<Option<WorkspaceIndex>>>,
+}
+
+/// Whether indexing may ask the engines of `config`.
+///
+/// Not `LanguageTool`: a workspace's worth of requests would fill its queue and keep
+/// the document on screen waiting. Nor the other engines without it, since what is
+/// stored is served as the answer of all of them.
+const fn runs_in_background(config: &Config) -> bool {
+    !config.engines.languagetool.enabled
+}
+
+/// Whether no engine failed when it was last asked.
+///
+/// An answer produced while one was failing is incomplete. Stored, it would be served
+/// for as long as the document and config stay the same, and the engine not asked again.
+fn answered_by_all(orchestrator: &Orchestrator) -> bool {
+    orchestrator
+        .engine_health_report()
+        .iter()
+        .all(|health| health.consecutive_failures == 0)
 }
 
 /// Files read and checked at once by background indexing.
@@ -101,29 +123,35 @@ async fn process_file_for_indexing(
         Some(&state.schemas),
         &state.extract_options(),
     )?;
-    let mut all_diagnostics = Vec::new();
 
     // Uses a dedicated indexing orchestrator — no contention with foreground
-    let batch = {
+    let batch = if let Some(orchestrator) = orchestrator {
         let mut orch = orchestrator.lock().await;
         let units = prose::range_units(&ranges, &text, &orch.get_config().engines.spell_language);
-        orch.check_units_in(
-            &units,
-            &lang_check::orchestrator::CheckContext::for_path(Some(file_path.as_path())),
-        )
-        .await
+        let batch = orch
+            .check_units_in(
+                &units,
+                &lang_check::orchestrator::CheckContext::for_path(Some(file_path.as_path())),
+            )
+            .await;
+        // Half an answer is not stored: it would be served as the whole one.
+        let healthy = answered_by_all(&orch);
+        drop(orch);
+        batch
+            .inspect_err(|e| warn!(file = %file_path.display(), "Indexing batch failed: {e}"))
+            .ok()
+            .filter(|_| healthy)
+    } else {
+        None
     };
 
-    let batch = batch.unwrap_or_else(|e| {
-        warn!(file = %file_path.display(), "Indexing batch failed: {e}");
-        Vec::new()
-    });
     // Stored as the engines said it, not as it would be shown: a check
     // answered from the store filters it then, against the dictionary and
     // ignores of that moment.
-    for (range, mut diagnostics) in ranges.iter().zip(batch) {
+    let mut found = batch.is_some().then(Vec::new);
+    for (range, mut diagnostics) in ranges.iter().zip(batch.unwrap_or_default()) {
         range.adopt_diagnostics(&text, &mut diagnostics);
-        all_diagnostics.extend(diagnostics);
+        found.get_or_insert_default().extend(diagnostics);
 
         tokio::task::yield_now().await;
     }
@@ -132,10 +160,12 @@ async fn process_file_for_indexing(
         && let Some(file_path_str) = file_path.to_str()
     {
         let insights = ProseInsights::analyze_ranges(&text, &ranges);
-        idx.store_check(file_path_str, state.fingerprint(&text), &all_diagnostics)
-            .unwrap_or_else(|e| {
-                warn!(file = file_path_str, "Error updating diagnostics: {e}");
-            });
+        if let Some(found) = found {
+            idx.store_check(file_path_str, state.fingerprint(&text, &lang_id), &found)
+                .unwrap_or_else(|e| {
+                    warn!(file = file_path_str, "Error updating diagnostics: {e}");
+                });
+        }
         idx.update_insights(file_path_str, &insights)
             .unwrap_or_else(|e| warn!(file = file_path_str, "Error updating insights: {e}"));
         idx.update_file_hash(file_path_str, &text)
@@ -222,15 +252,9 @@ async fn main() -> Result<()> {
                 if let Some(root) = workspace_root {
                     info!(root = %root.display(), "Starting workspace indexing");
 
-                    // Build a dedicated orchestrator for indexing.  Force Harper-only
-                    // mode so background work never hits the LT HTTP server — this
-                    // avoids flooding LT's request queue and starving foreground
-                    // requests that genuinely need LT.
-                    let mut config = fg_orchestrator.lock().await.get_config().clone();
-                    config.engines.harper.enabled = true;
-                    config.engines.languagetool.enabled = false;
-                    let indexing_orchestrator =
-                        Arc::new(Mutex::new(Orchestrator::new(config.clone())));
+                    let config = fg_orchestrator.lock().await.get_config().clone();
+                    let indexing_orchestrator = runs_in_background(&config)
+                        .then(|| Arc::new(Mutex::new(Orchestrator::new(config.clone()))));
 
                     let mut tasks = JoinSet::new();
                     // A file two patterns match is indexed once.
@@ -665,7 +689,7 @@ async fn main() -> Result<()> {
 
                             // What this check depends on, computed once and used
                             // both to look the answer up and to store it.
-                            let fingerprint = state.fingerprint(&req.text);
+                            let fingerprint = state.fingerprint(&req.text, canonical_lang);
 
                             // The extraction above still ran (or came from the
                             // last one), and has to: the inspector reports it,
@@ -749,19 +773,7 @@ async fn main() -> Result<()> {
                                 );
                             }
 
-                            // An answer produced while an engine was failing is
-                            // an incomplete answer, and storing it would serve
-                            // it back for as long as the document and config
-                            // stay the same -- so a LanguageTool that came back
-                            // up would never contribute again, and its failures
-                            // would never escalate either, because the engines
-                            // stop being asked once there is something to serve.
-                            let engines_healthy = orchestrator_arc
-                                .lock()
-                                .await
-                                .engine_health_report()
-                                .iter()
-                                .all(|health| health.consecutive_failures == 0);
+                            let engines_healthy = answered_by_all(&*orchestrator_arc.lock().await);
 
                             // Stored before the suppression pass, and only
                             // when the answer was freshly computed.
