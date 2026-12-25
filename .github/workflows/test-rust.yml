@@ -20,7 +20,9 @@ on:
 
 concurrency:
   group: test-rust-${{ github.ref }}
-  cancel-in-progress: true
+  # A cancelled job saves no cache. Pushes to main close together kept Windows
+  # from ever saving one, so each run there built every dependency again.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   rust-test:
@@ -47,9 +49,13 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: rust-core
+          shared-key: test
+          # A failing test says nothing about the dependencies built before it.
+          cache-on-failure: true
 
       - name: Build
         run: cargo build
 
       - name: Run tests
-        run: cargo test
+        # Every failure at once: another try takes minutes.
+        run: cargo test --no-fail-fast

@@ -53,6 +53,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           workspaces: rust-core
+          # One release build of the dependencies for every job that needs it.
+          shared-key: release
 
       - name: Install Vale
         # Pinned: `ai-tells` is a rule package, and a Vale that changed how it
