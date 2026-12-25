@@ -4,7 +4,8 @@
  * these and no other command.
  */
 export const COMMAND_KEYS = {
-    // Applies the first suggestion and nothing else, "Add to dictionary" say.
+    // Applies the first suggestion. Where there is none, VS Code opens the menu
+    // instead, on "Add to dictionary": the run closes it (`escapeMenu`).
     fix: { key: 'f4', code: 115, command: 'editor.action.autoFix' },
     otherFile: { key: 'f5', code: 116, command: 'workbench.action.nextEditor' },
     undo: { key: 'f6', code: 117, command: 'undo' },

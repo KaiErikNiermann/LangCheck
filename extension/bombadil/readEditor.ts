@@ -12,6 +12,8 @@ export type EditorView = {
     checking: boolean;
     errors: string[];
     typing: boolean;
+    /** Whether a menu of quick fixes is open, which takes the keys. */
+    menu: boolean;
 };
 
 /**
@@ -85,5 +87,6 @@ export function readEditor(page: Document = document): EditorView {
             .filter(toast => toast.querySelector('.codicon-error') !== null)
             .map(toast => toast.textContent ?? ''),
         typing: page.activeElement?.closest('.monaco-editor') != null,
+        menu: [...page.querySelectorAll('.action-widget')].some(widget => widget.getClientRects().length > 0 && widget.textContent !== ''),
     };
 }

@@ -18,6 +18,13 @@ const SETTLE_MS = 10_000;
 const STEADY_MS = 1000;
 /** How long a key's edit may take to show. An edit seen sooner than this after another key could be either's. */
 const ON_ITS_WAY_MS = 400;
+/**
+ * How long after an edit VS Code may show hints from before it. It asks for new
+ * ones 800 ms after the last change (more where the provider is slow), and does
+ * not hear that they changed while it is waiting for an answer (1.151.1,
+ * `InlayHintsController`). The marks are not held back so.
+ */
+const HINTS_REDRAWN_MS = 1500;
 const LONGEST_LINE = 70;
 const MOST_LINES = 14;
 
@@ -209,7 +216,8 @@ const view = extract(state => {
     // Four spaces at the start of a line make it code, which is not checked.
     const prose = !now.lines.some(line => /^\s{4}/u.test(line));
     const judged = checked && prose;
-    const wrong = judged ? disagreement(now) ?? strayHint(now) : null;
+    const hintsRedrawn = performance.now() - memory.editedAt > HINTS_REDRAWN_MS;
+    const wrong = judged ? disagreement(now) ?? (hintsRedrawn ? strayHint(now) : null) : null;
 
     const elapsed = memory.rest === null ? 0 : performance.now() - memory.rest.since;
     noteRest(memory, now, judged, wrong);
@@ -287,11 +295,15 @@ const typing = actions(() => [{ TypeText: { text: { Regexp: `(${[...TYPOS, ...KN
 const moving = actions(() => [KEY.end, KEY.home, KEY.left, KEY.up, KEY.right, KEY.down].map(code => press(code)));
 const deleting = actions(() => [press(KEY.backspace), press(KEY.delete)]);
 
+// Not while a fix is on its way: it can open a menu, and Enter picks from that.
+const breaking = actions(() => (view.current.settledEdits ? [press(KEY.enter)] : []));
+const escapeMenu = actions(() => (view.current.menu ? [press(KEY.escape)] : []));
+
 const user = weighted([
     [30, typing],
     [12, moving],
     [8, deleting],
-    [6, actions(() => [press(KEY.enter)])],
+    [6, breaking],
     [6, actions(() => targets.current.lines.map(target => ({ Click: target })))],
     [10, actions(() => targets.current.marks.map(target => ({ Click: target })))],
     [10, actions(() => [command('fix')])],
@@ -303,7 +315,7 @@ const user = weighted([
     [1, actions(() => [command('restartCore')])],
     [1, actions(() => [press(KEY.escape)])],
     [6, actions(() => [view.current.trigger === 'onSave' && view.current.unsaved ? command('save') : rest()])],
-]).when(() => !view.current.resting && !view.current.takingBack && view.current.typing && !tooBig());
+]).when(() => !view.current.menu && !view.current.resting && !view.current.takingBack && view.current.typing && !tooBig());
 
 /**
  * What a person does next: wait for the marks after saving, then go through
@@ -311,7 +323,7 @@ const user = weighted([
  * is made while nothing else is changing, which is when it can be judged.
  */
 const followUp = actions(() => {
-    if (view.current.resting || !view.current.typing || tooBig()) return [];
+    if (view.current.menu || view.current.resting || !view.current.typing || tooBig()) return [];
     const quiet = view.current.settledEdits;
     if (view.current.takingBack) return [quiet ? command('undo') : 'Wait' as const];
     switch (view.current.lastDone) {
@@ -324,9 +336,10 @@ const followUp = actions(() => {
 
 /** The one export, so the weights hold: each exported generator would get an equal share. */
 export const run = weighted([
+    [1000, escapeMenu],
     [100, user],
     [200, followUp],
-    [100, actions(() => (view.current.typing && !view.current.resting && tooBig() ? [command('startOver')] : []))],
+    [100, actions(() => (!view.current.menu && view.current.typing && !view.current.resting && tooBig() ? [command('startOver')] : []))],
     [50, actions(() => (view.current.typing || view.current.resting ? [] : targets.current.lines.map(target => ({ Click: target }))))],
     [1, actions(() => ['Wait' as const])],
 ]);
