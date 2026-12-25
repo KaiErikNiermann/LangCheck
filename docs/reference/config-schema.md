@@ -339,12 +339,31 @@ server log.
 | `*Quuxs`         | Never this word, whatever another list says                             |
 
 - Capitals count. `quux` also accepts `Quux` and `QUUX`; `Quux` accepts itself and `QUUX`, and `quux` is reported.
-- The model word after `/` is any known word that behaves the same way. For English, a form is added only when the model has it: `blorpfer/refer` accepts `blorpferred` because `referred` is a word, and still reports `blorpfered`. Irregular forms that no rule builds, such as `wrote`, are not carried over; give them lines of their own.
+- The model word after `/` is any known word that behaves the same way, in its base form.
 - The language says how a model word inflects, and nothing more. The words are accepted in every passage, whatever its language.
 - `*` stops LangCheck from accepting a word. It does not make an engine report a word it knows.
 - A line that cannot work is reported with its line number, on the command line and in the server log.
 
 These are the lines of [Hunspell's personal dictionary](https://github.com/hunspell/hunspell/blob/5c3bd54650936e0546b843f0d99be7fe8033a3a8/man/hunspell.5). *Add to dictionary* never writes to these files.
+
+#### Model words in English
+
+A form is added only when the model has it: `blorpfer/refer` accepts `blorpferred` because `referred` is a word, and still reports `blorpfered`. Irregular forms that no rule builds, such as `wrote`, are not carried over; give them lines of their own.
+
+#### Model words in German and other languages
+
+These need the Hunspell dictionary of the language, which says how the model word inflects. Install it once with `language-check packs install de`, or see [where packs are looked for](../guide/hunspell-setup.md#where-packs-are-looked-for). It is loaded only when a line has a model word, and the Hunspell engine can stay off: it never reports anything because of these lines. Without it, the word is accepted as written, and a warning says what to install.
+
+| Line in `dictionary.de.txt` | Accepts, among others | Still reports |
+|-----------------------------|-----------------------|---------------|
+| `Zorbhaus/Haus`             | `Zorbhäuser`, `Zorbhäusern`, `Zorbhauses`, `Zorbhaustür`, `Glaszorbhaus` | `Zorbhauser`, `zorbhaus` |
+| `zorben/leben`              | `zorbt`, `zorbte`, `zorbend`, `Zorben` | `gezorbt` |
+| `gezorbt/gelebt`            | `gezorbt`, `gezorbte`, `gezorbten` | |
+| `zorbig/billig`             | `zorbige`, `zorbigere`, `zorbigsten` | `zorbigs` |
+| `Zorbfrauen/Frauen`         | `Zorbfrauenhaus`      | |
+
+- A compound is accepted where the model word forms one: with the new word first, in the middle or last.
+- The dictionary has some forms as entries of their own, and each needs its own line: the participle of a verb (`gelebt`, `abgelegt`), the changed stems of a strong one (`fährt`, `fuhr`), and the linked first part of a compound (`Frauen-`, `Kinder-`).
 
 ## Morphology
 

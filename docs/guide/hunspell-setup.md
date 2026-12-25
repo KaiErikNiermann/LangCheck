@@ -20,6 +20,8 @@ their own licenses — the same arrangement VS Code, Firefox and LibreOffice use
 for the same reason. The installer states a dictionary's license and where its
 words came from before fetching anything.
 
+A dictionary is also what tells LangCheck how a word of yours inflects, in a [word list for one language](../reference/config-schema.md#word-lists-for-one-language). That works with the engine switched off.
+
 ## Enabling it
 
 ```yaml

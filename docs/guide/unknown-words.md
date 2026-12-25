@@ -52,3 +52,7 @@ language-check dictionary add - < words.txt
 ```
 
 Without `--bare` the list also has counts, files and suggestions. See [`dictionary unknown`](../reference/cli.md#dictionary-unknown) and [`dictionary add`](../reference/cli.md#dictionary-add).
+
+## Words that inflect
+
+An English word in `dictionary.txt` brings its plural, and that is a guess. When the guess is wrong, or for a German word, put it in the file of its language with a word that inflects the same way: `Zorbhaus/Haus` in `.languagecheck/dictionary.de.txt`. See [word lists for one language](../reference/config-schema.md#word-lists-for-one-language).
