@@ -155,20 +155,19 @@ TODO: but this line is still checked.
 <!-- lang-check-end -->
 ```
 
-#### Type Override (`type:FORMAT`)
+#### One Block (`block`)
 
-Re-parse the region using a different tree-sitter grammar. The content
-inside the region is extracted as if it were a standalone document of the
-specified format:
+Check the region as one continuous text. Without it, the second paragraph here is reported for not starting with a capital letter:
 
-```markdown
-<!-- lang-check-begin type:latex -->
-\emph{This region} uses \textbf{LaTeX} parsing rules.
-<!-- lang-check-end -->
+```latex
+% lang-check-begin block
+The sum of all the parts
+
+is finite.
+% lang-check-end
 ```
 
-The format must be a supported language ID (e.g. `latex`, `html`, `rst`,
-`org`). Unknown formats are skipped with a warning.
+Like `lang:`, it says how the text is read and suppresses nothing.
 
 ### Combining Options
 

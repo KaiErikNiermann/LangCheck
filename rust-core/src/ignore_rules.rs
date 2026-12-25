@@ -24,7 +24,7 @@ pub struct BeginOptions {
     pub rule_ids: Vec<String>,
     /// Override natural language for this region (e.g. "fr", "de").
     pub language: Option<String>,
-    /// Re-parse region as this format (e.g. "latex"). Deferred implementation.
+    /// Re-parse region as this format (e.g. "latex"). Read by nothing yet.
     pub doc_type: Option<String>,
     /// Scope applies to a slice of lines after the directive (no end directive needed).
     /// `(start, end)` in 0-indexed line offsets, like Python slice notation `[start:end]`.
@@ -38,6 +38,17 @@ pub struct BeginOptions {
     /// split across `\p{}`/math boundaries from being flagged as separate
     /// sentences). Set by the `block` token on `lang-check-begin`.
     pub block: bool,
+}
+
+impl BeginOptions {
+    /// Whether the options say how the region's text is read (`lang:`, `type:`, `block`)
+    /// and name nothing to suppress in it.
+    const fn only_reads(&self) -> bool {
+        (self.language.is_some() || self.doc_type.is_some() || self.block)
+            && self.rule_ids.is_empty()
+            && self.match_pattern.is_none()
+            && self.exclude_pattern.is_none()
+    }
 }
 
 /// A parsed inline ignore directive.
@@ -292,8 +303,8 @@ impl IgnoreParser {
 
     /// Check whether a diagnostic should be suppressed by any directive region.
     ///
-    /// Regions with only a `language` override (no `rule_ids`) do NOT suppress;
-    /// they are language-override-only regions.
+    /// A region that only says how its text is read (see [`BeginOptions::only_reads`])
+    /// suppresses nothing.
     #[must_use]
     pub fn should_ignore_by_region(
         diagnostic: &Diagnostic,
@@ -307,12 +318,7 @@ impl IgnoreParser {
                 continue;
             }
 
-            // Language-only regions don't suppress diagnostics
-            if region.options.rule_ids.is_empty()
-                && region.options.language.is_some()
-                && region.options.match_pattern.is_none()
-                && region.options.exclude_pattern.is_none()
-            {
+            if region.options.only_reads() {
                 continue;
             }
 
@@ -976,6 +982,28 @@ mod tests {
             assert!(
                 !IgnoreParser::should_ignore_by_region(&d, &text, &resolved.regions),
                 "{option}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_region_that_says_how_to_read_its_text_suppresses_nothing() {
+        for (options, suppressed) in [
+            ("lang:de", false),
+            ("type:latex", false),
+            ("block", false),
+            ("block spelling.typo", true),
+            ("type:latex match:/line$/", true),
+            ("", true),
+        ] {
+            let text =
+                format!("<!-- lang-check-begin {options} -->\nBad line\n<!-- lang-check-end -->\n");
+            let resolved = IgnoreParser::resolve_all(&text, &IgnoreParser::parse_directives(&text));
+            let d = make_diag(&text, "Bad", "r", "spelling.typo");
+            assert_eq!(
+                IgnoreParser::should_ignore_by_region(&d, &text, &resolved.regions),
+                suppressed,
+                "lang-check-begin {options}"
             );
         }
     }
