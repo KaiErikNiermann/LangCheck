@@ -47,6 +47,10 @@ export async function launchVSCode(fixture: string, open: string): Promise<VSCod
         ],
         timeout: 60_000,
     });
+    // About 27 MB for each window, which the OS's temp directory would keep.
+    app.on('close', () => {
+        for (const dir of [workspace, userData]) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    });
     const page = await app.firstWindow();
     await page.locator('.monaco-workbench').waitFor({ timeout: 60_000 });
     return { app, page, workspace };
