@@ -219,3 +219,4 @@ language-check packs verify <LANGUAGE>
 | 0    | The run finished. For `check`, that says nothing about findings unless `--fail-on` is given |
 | 1    | `check --fail-on` met a finding that severe                                            |
 | 2    | The run could not happen: a wrong option, a path that does not exist, an I/O error     |
+| 141  | Whatever read the output stopped reading, as in `language-check check docs \| head`    |
