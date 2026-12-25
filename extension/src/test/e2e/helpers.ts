@@ -118,23 +118,6 @@ function watchFor(name: string): { reported: () => boolean; dispose: () => void 
 }
 
 /**
- * Do something that writes a workspace file, and wait until VS Code has
- * reported the write to extensions.
- *
- * For a test that then deletes the file: VS Code gathers events for a moment,
- * and a file created and deleted within it is never reported at all.
- */
-export async function untilReported(name: string, act: () => Thenable<unknown>): Promise<void> {
-    const watch = watchFor(name);
-    try {
-        await act();
-        await eventually(`VS Code to report ${name}`, () => watch.reported() || undefined, 45_000);
-    } finally {
-        watch.dispose();
-    }
-}
-
-/**
  * Write a workspace file from outside the editor, and wait until VS Code has
  * reported the change to extensions.
  *

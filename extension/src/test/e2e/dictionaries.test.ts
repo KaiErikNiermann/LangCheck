@@ -18,7 +18,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 
-import { eventually, fixture, openInEditor, ourDiagnostics, untilReported } from './helpers';
+import { eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
 
 const BUDGET_MS = 45_000;
 
@@ -71,10 +71,30 @@ async function settlesTo(
     );
 }
 
+/**
+ * Delete the folder the core created, since the fixture is committed, and wait
+ * until its word is reported again, which the next test starts from.
+ *
+ * VS Code says nothing of a folder created and deleted within a moment, nor of
+ * most changes in the second after startup (see `writeWatched`). So the folder
+ * deleted here is one VS Code has just reported a file in.
+ */
+async function forgetAddedWord(document: vscode.TextDocument): Promise<void> {
+    const remove = () => fs.rm(fixture('.languagecheck').fsPath, { recursive: true, force: true });
+    // First, since the file may be a link out of the workspace.
+    await remove();
+    await writeWatched('.languagecheck/dictionary.txt', 'subxyzzy\n');
+    await remove();
+    await settlesTo(
+        document,
+        'the word to be reported again once its dictionary is gone',
+        found => found.has('subxyzzy'),
+    );
+}
+
 suite('dictionaries and morphology', () => {
     let document: vscode.TextDocument;
     let originalConfigYaml: string;
-    let configUri: vscode.Uri;
 
     suiteSetup(async function () {
         this.timeout(60_000);
@@ -83,9 +103,8 @@ suite('dictionaries and morphology', () => {
         await extension.activate();
 
         document = await openInEditor(fixture('words.md'));
-        configUri = fixture('.languagecheck.yaml');
         originalConfigYaml = Buffer.from(
-            await vscode.workspace.fs.readFile(configUri),
+            await vscode.workspace.fs.readFile(fixture('.languagecheck.yaml')),
         ).toString('utf8');
     });
 
@@ -97,7 +116,7 @@ suite('dictionaries and morphology', () => {
         const config = vscode.workspace.getConfiguration('languageCheck');
         await config.update('dictionaries.bundled', undefined, vscode.ConfigurationTarget.Workspace);
         await config.update('dictionaries.disabled', undefined, vscode.ConfigurationTarget.Workspace);
-        await vscode.workspace.fs.writeFile(configUri, Buffer.from(originalConfigYaml, 'utf8'));
+        await writeWatched('.languagecheck.yaml', originalConfigYaml);
 
         // And waited for. Restoring a setting starts a re-check that the next
         // test would otherwise race: two configurations can share a symptom --
@@ -179,12 +198,9 @@ suite('dictionaries and morphology', () => {
         // No VS Code setting reaches morphology, so this goes through the
         // workspace config -- which also exercises the file watcher that is
         // meant to pick a config edit up.
-        await vscode.workspace.fs.writeFile(
-            configUri,
-            Buffer.from(
-                'engines:\n  harper: true\nmorphology:\n  enabled: false\n  inflections: false\n',
-                'utf8',
-            ),
+        await writeWatched(
+            '.languagecheck.yaml',
+            'engines:\n  harper: true\nmorphology:\n  enabled: false\n  inflections: false\n',
         );
 
         const words = await settlesTo(
@@ -215,10 +231,7 @@ suite('dictionaries and morphology', () => {
         );
 
         try {
-            // Reported before the cleanup below deletes it, or the core never
-            // hears that the word is gone again.
-            await untilReported('.languagecheck/dictionary.txt', () =>
-                vscode.commands.executeCommand('language-check.addToDictionary', 'subxyzzy'));
+            await vscode.commands.executeCommand('language-check.addToDictionary', 'subxyzzy');
 
             await settlesTo(
                 document,
@@ -240,11 +253,7 @@ suite('dictionaries and morphology', () => {
             assert.ok(words.has('quasiblorp'), 'adding one word silenced another');
             assert.ok(words.has(CONTROL), 'adding one word silenced the control');
         } finally {
-            // The fixture is committed, so the directory the core created goes.
-            await vscode.workspace.fs.delete(fixture('.languagecheck'), {
-                recursive: true,
-                useTrash: false,
-            }).then(undefined, () => undefined);
+            await forgetAddedWord(document);
         }
     });
 
@@ -289,10 +298,7 @@ suite('dictionaries and morphology', () => {
                 'the word was not recorded in the workspace dictionary',
             );
         } finally {
-            await vscode.workspace.fs.delete(fixture('.languagecheck'), {
-                recursive: true,
-                useTrash: false,
-            }).then(undefined, () => undefined);
+            await forgetAddedWord(document);
             await fs.rm(outsideDir, { recursive: true, force: true });
         }
     });
@@ -302,9 +308,9 @@ suite('dictionaries and morphology', () => {
         // The hard gate from morphology_precision.rs, where relaxing it is not
         // an option: a real misspelling that stops being reported costs the
         // user their trust in every remaining squiggle.
-        await vscode.workspace.fs.writeFile(
-            configUri,
-            Buffer.from('engines:\n  harper: true\nmorphology:\n  enabled: true\n  inflections: true\n', 'utf8'),
+        await writeWatched(
+            '.languagecheck.yaml',
+            'engines:\n  harper: true\nmorphology:\n  enabled: true\n  inflections: true\n',
         );
 
         const words = await settlesTo(

@@ -55,6 +55,17 @@ const CORE_SETTINGS = ([
 /** Settings that decide which binary runs, so the process has to be replaced. */
 const CORE_PROCESS_SETTINGS = (['core.binaryPath', 'core.channel'] as const).map(key => settingId(key));
 
+/** The folders of the workspace that hold the file at `relative`, innermost first. */
+function foldersAbove(relative: string): string[] {
+    const folders: string[] = [];
+    let at = path.posix.dirname(path.posix.normalize(relative));
+    while (at !== '.' && at !== '/' && !at.startsWith('..')) {
+        folders.push(at);
+        at = path.posix.dirname(at);
+    }
+    return folders;
+}
+
 /**
  * Where SLS schemas live, watched for the same reason as the wordlists.
  *
@@ -298,7 +309,23 @@ export class ConfigWatchers {
             };
             watcher.onDidChange(reload);
             watcher.onDidCreate(reload);
-            watcher.onDidDelete(reload);
+            // Not `reload`: a file written and deleted at once may never have
+            // been read with its words, and comparing contents would then say
+            // that nothing was taken away, while the core has them.
+            const forget = () => {
+                this.wordlistContents.set(key, '');
+                return this.deps.reloader.reinitializeAndRecheck();
+            };
+            watcher.onDidDelete(forget);
+            // VS Code reports the deletion of a folder, and not of what was in it.
+            for (const parent of foldersAbove(relative)) {
+                const folderWatcher = vscode.workspace.createFileSystemWatcher(
+                    new vscode.RelativePattern(folder, parent), true, true, false,
+                );
+                folderWatcher.onDidDelete(forget);
+                this.dictionaryWatchers.push(folderWatcher);
+                this.subscriptions.push(folderWatcher);
+            }
             this.dictionaryWatchers.push(watcher);
             this.subscriptions.push(watcher);
         }
