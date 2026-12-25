@@ -83,9 +83,8 @@ for (const [site, cm] of CASES) {
 
 test('markup is not prose: LaTeX commands and Typst code are not squiggled', async ({ page, context }) => {
     await page.goto(pageUrl('overleaf', 'current', String.raw`\section{Recieve}` + '\n' + String.raw`\tehcommand{x} and Café recieve here.`));
-    // The core reads section titles as headings and leaves `Recieve` there
-    // alone (observed with the CLI too); the command is not prose at all.
-    await expect(marks(page)).toHaveText(['recieve']);
+    // A section's title is prose; the command is not.
+    await expect(marks(page)).toHaveText(['Recieve', 'recieve']);
     const typst = await context.newPage();
     await typst.goto(pageUrl('typst', 'current', '= Recieve\n#let teh = 1\nCafé recieve here.'));
     await expect(marks(typst)).toHaveText(['Recieve', 'recieve']);
