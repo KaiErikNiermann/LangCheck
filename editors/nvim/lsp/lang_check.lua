@@ -7,12 +7,13 @@ return {
   filetypes = {
     "markdown",
     "html",
-    "latex",
+    "tex",
+    "plaintex",
     "typst",
-    "restructuredtext",
+    "rst",
     "org",
-    "bibtex",
-    "sweave",
+    "bib",
+    "rnoweb",
   },
   root_markers = { ".languagecheck.yaml", ".git" },
   settings = {

@@ -24,10 +24,19 @@ const BUILTIN_EXTENSIONS: &[(&str, &str)] = &[
     ("typ", "typst"),
 ];
 
-/// Language ID aliases: VS Code may send these as `language_id`,
+/// Language ID aliases: an editor may send these as `language_id`,
 /// and we resolve them to a canonical ID that has a tree-sitter grammar
-/// and prose extractor.
-const LANGUAGE_ID_ALIASES: &[(&str, &str)] = &[("mdx", "markdown"), ("xhtml", "html")];
+/// and prose extractor. VS Code and the language server protocol say
+/// `restructuredtext`; the TeX and `rnoweb` names are Neovim's filetypes.
+const LANGUAGE_ID_ALIASES: &[(&str, &str)] = &[
+    ("mdx", "markdown"),
+    ("xhtml", "html"),
+    ("restructuredtext", "rst"),
+    ("tex", "latex"),
+    ("plaintex", "latex"),
+    ("bib", "bibtex"),
+    ("rnoweb", "sweave"),
+];
 
 /// The set of canonical language IDs with built-in tree-sitter support.
 pub const SUPPORTED_LANGUAGE_IDS: &[&str] = &[

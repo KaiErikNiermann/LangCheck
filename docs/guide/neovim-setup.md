@@ -43,8 +43,8 @@ extract, and place `language-check-server` somewhere on your `$PATH`.
 ```lua
 {
   "KaiErikNiermann/lang-check.nvim",
-  ft = { "markdown", "html", "latex", "typst", "restructuredtext",
-         "org", "bibtex", "sweave" },
+  ft = { "markdown", "html", "tex", "plaintex", "typst",
+         "rst", "org", "bib", "rnoweb" },
   opts = {},
 }
 ```
@@ -95,8 +95,8 @@ require("lang_check").setup({
   server = {
     cmd = { "language-check-server", "--lsp" },
     filetypes = {
-      "markdown", "html", "latex", "typst",
-      "restructuredtext", "org", "bibtex", "sweave",
+      "markdown", "html", "tex", "plaintex", "typst",
+      "rst", "org", "bib", "rnoweb",
     },
   },
 

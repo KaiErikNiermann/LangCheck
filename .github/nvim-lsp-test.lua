@@ -149,6 +149,36 @@ else
   fail("LaTeX: did not detect article error")
 end
 
+-- Read as Markdown, its comment would be prose.
+if has_diagnostic_matching(tex_diags, "recieve") then
+  fail("LaTeX: a comment was checked, so the file was not read as LaTeX")
+else
+  pass("LaTeX: read as LaTeX")
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+print("\n=== Neovim plugin: filetypes ===")
+
+-- The names Neovim itself gives these files, which the plugin attaches by.
+local plugin = vim.fn.fnamemodify(fixtures, ":h:h") .. "/editors/nvim"
+for _, source in ipairs({ "/lua/lang_check/config.lua", "/lsp/lang_check.lua" }) do
+  local config = dofile(plugin .. source)
+  local filetypes = config.filetypes or config.defaults.server.filetypes
+  for _, name in ipairs({ "a.md", "a.html", "a.tex", "a.typ", "a.rst", "a.org", "a.bib", "a.Rnw" }) do
+    vim.cmd("edit " .. vim.fn.fnameescape(vim.fn.tempname() .. "/" .. name))
+    local filetype = vim.bo.filetype
+    if vim.tbl_contains(filetypes, filetype) then
+      pass(source .. ": attaches to " .. name .. " (" .. filetype .. ")")
+    else
+      fail(source .. ": does not attach to " .. name .. ", a " .. filetype .. " file")
+    end
+    vim.cmd("bdelete!")
+  end
+  if not vim.tbl_contains(filetypes, "tex") then
+    fail(source .. ": does not attach to a .tex file with a \\documentclass")
+  end
+end
+
 -- ══════════════════════════════════════════════════════════════════════
 print("\n=== Neovim LSP: HTML ===")
 

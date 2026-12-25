@@ -15,8 +15,8 @@ Supports **Markdown**, **HTML**, **LaTeX**, **Typst**, **reStructuredText**,
 ```lua
 {
   "KaiErikNiermann/lang-check.nvim",
-  ft = { "markdown", "html", "latex", "typst", "restructuredtext",
-         "org", "bibtex", "sweave" },
+  ft = { "markdown", "html", "tex", "plaintex", "typst",
+         "rst", "org", "bib", "rnoweb" },
   opts = {},
 }
 ```
@@ -56,8 +56,8 @@ The plugin needs the `language-check-server` binary. Install it via:
 require("lang_check").setup({
   server = {
     cmd = { "language-check-server", "--lsp" },
-    filetypes = { "markdown", "html", "latex", "typst",
-                  "restructuredtext", "org", "bibtex", "sweave" },
+    filetypes = { "markdown", "html", "tex", "plaintex", "typst",
+                  "rst", "org", "bib", "rnoweb" },
   },
   autostart = true,
   settings = {

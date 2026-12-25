@@ -38,8 +38,8 @@ Org, BibTeX, Sweave.
 With lazy.nvim: >lua
     {
       "KaiErikNiermann/lang-check.nvim",
-      ft = { "markdown", "html", "latex", "typst", "restructuredtext",
-             "org", "bibtex", "sweave" },
+      ft = { "markdown", "html", "tex", "plaintex", "typst",
+             "rst", "org", "bib", "rnoweb" },
       opts = {},
     }
 <
@@ -75,8 +75,8 @@ Configure via `vim.g.lang_check` or by passing options to `setup()`:
     require("lang_check").setup({
       server = {
         cmd = { "language-check-server", "--lsp" },
-        filetypes = { "markdown", "html", "latex", "typst",
-                      "restructuredtext", "org", "bibtex", "sweave" },
+        filetypes = { "markdown", "html", "tex", "plaintex", "typst",
+                      "rst", "org", "bib", "rnoweb" },
       },
       autostart = true,
       -- "ask" (default), true or false; see |lang-check-trust|.
