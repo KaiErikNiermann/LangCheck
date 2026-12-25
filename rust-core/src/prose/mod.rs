@@ -464,7 +464,8 @@ impl ProseRange {
         // would corrupt the UTF-8 buffer (UB via the `as_bytes_mut` write).
         // Exclusion boundaries originate from tree-sitter node offsets and
         // prose-range boundaries, which are always char-aligned — assert it in
-        // debug builds so a regression fails loudly instead of silently.
+        // debug builds so a regression fails loudly, and widen one that is not
+        // to the whole character below, so that a release stays sound.
         #[cfg(debug_assertions)]
         for &(exc_start, exc_end) in &self.exclusions {
             let s = exc_start.saturating_sub(self.start_byte).min(slice.len());
@@ -483,8 +484,8 @@ impl ProseRange {
         for &(exc_start, exc_end) in &self.exclusions {
             // Convert document-level offsets to slice-local offsets, clamping
             // both ends into range so a stray exclusion can never index OOB.
-            let local_start = exc_start.saturating_sub(self.start_byte).min(bytes.len());
-            let local_end = exc_end.saturating_sub(self.start_byte).min(bytes.len());
+            let local_start = slice.floor_char_boundary(exc_start.saturating_sub(self.start_byte));
+            let local_end = slice.ceil_char_boundary(exc_end.saturating_sub(self.start_byte));
             if local_start < local_end {
                 bytes[local_start..local_end].fill(b' ');
                 blanked.push((local_start, local_end));
