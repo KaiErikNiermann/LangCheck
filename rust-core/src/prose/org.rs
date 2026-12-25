@@ -93,7 +93,7 @@ fn collect_prose(node: Node, text: &str, out: &mut Vec<ProseRange>) {
             out.push(ProseRange {
                 start_byte: start,
                 end_byte: end,
-                exclusions: Vec::new(),
+                exclusions: footnote_labels(&text[start..end], start),
                 language: None,
                 language_span: None,
             });
@@ -118,11 +118,26 @@ fn push_trimmed(node: Node, text: &str, out: &mut Vec<ProseRange>) {
         out.push(ProseRange {
             start_byte: start,
             end_byte: end,
-            exclusions: Vec::new(),
+            exclusions: footnote_labels(&text[start..end], start),
             language: None,
             language_span: None,
         });
     }
+}
+
+/// What is not prose in the footnote references of `prose`, which starts at byte
+/// `base` of the document: all of `[fn:1]`, but of `[fn:1: a note]` or `[fn:: a note]`,
+/// which hold the note itself, only what comes before it.
+fn footnote_labels(prose: &str, base: usize) -> Vec<(usize, usize)> {
+    prose
+        .match_indices("[fn:")
+        .filter_map(|(at, opener)| {
+            let label = at + opener.len();
+            let len = prose[label..].find([':', ']', '[', '\n', ' '])?;
+            let end = label + len;
+            matches!(prose.as_bytes()[end], b':' | b']').then_some((base + at, base + end + 1))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -187,6 +202,27 @@ fn code_here() {}
         let prose = prose_of("| First cell | Second cell |\n")?;
         assert!(prose.contains("First cell"), "{prose:?}");
         assert!(prose.contains("Second cell"), "{prose:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn a_footnote_reference_is_not_prose_and_a_note_written_in_place_is() -> Result<()> {
+        for (org, read) in [
+            (
+                "One[fn:1] two[fn:a-name] three.",
+                "One       two            three.",
+            ),
+            ("One[fn:: a note] two.", "One      a note  two."),
+            ("One[fn:x: a note] two.", "One       a note  two."),
+            ("* One[fn:1]", "One      "),
+            ("One [fn: two.", "One [fn: two."),
+        ] {
+            assert_eq!(
+                prose_of(&format!("{org}\n"))?.trim_end(),
+                read.trim_end(),
+                "{org}"
+            );
+        }
         Ok(())
     }
 

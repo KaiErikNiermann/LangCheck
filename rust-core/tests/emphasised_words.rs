@@ -285,3 +285,26 @@ fn a_misspelling_touching_other_markup_is_reported_and_a_fragment_is_not() {
     let cases: Vec<_> = cases.iter().map(|(text, e)| (text.as_str(), *e)).collect();
     assert_misspellings("latex", "a.tex", &cases);
 }
+
+#[test]
+fn the_label_of_a_footnote_reference_is_not_reported() {
+    assert_misspellings(
+        "org",
+        "a.org",
+        &[
+            ("A word[fn:1] and[fn:name] here.\n", &[]),
+            ("A word[fn:: an inline recieve] here.\n", &["recieve"]),
+        ],
+    );
+    assert_misspellings(
+        "rst",
+        "a.rst",
+        &[
+            ("A word [#f1]_ and [CIT2002]_ here.\n", &[]),
+            (
+                "A recieve [#f1]_ here.\n\n.. [#f1] The recieve note.\n",
+                &["recieve", "recieve"],
+            ),
+        ],
+    );
+}

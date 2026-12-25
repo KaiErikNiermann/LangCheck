@@ -214,7 +214,8 @@ fn opens_non_prose_block(trimmed: &str) -> bool {
 }
 
 /// Byte ranges of inline literals (`` ``code`` ``) and interpreted text
-/// (`` :role:`arg` ``) within `line`, offset to document coordinates.
+/// (`` :role:`arg` ``), and of references to a footnote or citation (`[1]_`),
+/// within `line`, offset to document coordinates.
 fn inline_literals(line: &str, offset: usize) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let bytes = line.as_bytes();
@@ -233,6 +234,14 @@ fn inline_literals(line: &str, offset: usize) -> Vec<(usize, usize)> {
         {
             out.push((offset + i, offset + i + 1 + close + 1));
             i += 1 + close + 1;
+            continue;
+        }
+        if bytes[i] == b'['
+            && let Some(close) = line[i..].find("]_")
+            && !line[i..i + close].contains(char::is_whitespace)
+        {
+            out.push((offset + i, offset + i + close + "]_".len()));
+            i += close + "]_".len();
             continue;
         }
         i += 1;
@@ -256,7 +265,11 @@ fn collect_exclusions(node: Node, out: &mut Vec<(usize, usize)>) {
     let kind = node.kind();
 
     // Inline code: ``code`` — exclude from checking
-    if kind == "literal" || kind == "interpreted_text" {
+    // So is a reference's label: `[CIT2002]_` names a citation, it says nothing.
+    if matches!(
+        kind,
+        "literal" | "interpreted_text" | "footnote_reference" | "citation_reference"
+    ) {
         out.push((node.start_byte(), node.end_byte()));
         return;
     }
@@ -359,6 +372,21 @@ mod tests {
             .map(|r| r.extract_text(text).into_owned())
             .collect::<Vec<_>>()
             .join("\n"))
+    }
+
+    #[test]
+    fn a_reference_to_a_note_or_citation_is_not_prose() -> Result<()> {
+        let prose = prose_of(
+            "One [#f1]_ two [CIT2002]_ three [1]_.\n\n.. note::\n\n   Four [#f2]_ five [six] seven.\n",
+        )?;
+        for label in ["f1", "CIT2002", "1", "f2"] {
+            assert!(!prose.contains(label), "{label} in {prose:?}");
+        }
+        assert!(
+            prose.contains("three") && prose.contains("[six] seven"),
+            "{prose:?}"
+        );
+        Ok(())
     }
 
     #[test]
