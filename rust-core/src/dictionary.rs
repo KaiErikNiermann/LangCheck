@@ -283,12 +283,16 @@ impl Dictionary {
         dict.workspace_path = Some(dict_path.clone());
 
         if dict_path.exists() {
+            // A repository can link its dictionary to a private file, so the
+            // spellings read through a link are not kept: they would be written
+            // into the repository, or offered as suggestions.
+            let linked = std::fs::symlink_metadata(&dict_path)?.is_symlink();
             let content = std::fs::read_to_string(&dict_path)?;
             dict.problem = parse_wordlist_into(
                 &content,
                 &dict_path,
                 &mut dict.user_words,
-                Some(&mut dict.typed),
+                (!linked).then_some(&mut dict.typed),
             );
         }
 
@@ -642,8 +646,8 @@ impl Dictionary {
                 let mut words: Vec<&str> = self
                     .user_words
                     .iter()
-                    .filter(|known| **known != word.to_lowercase())
-                    .map(|known| spelled(&self.typed, known).1)
+                    .map(String::as_str)
+                    .filter(|known| *known != word.to_lowercase())
                     .collect();
                 words.sort_unstable();
                 words.join("\n")
@@ -1467,6 +1471,28 @@ mod tests {
         assert!(!std::fs::symlink_metadata(&file).unwrap().is_symlink());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "zorbix\nblorpus\n");
         assert_eq!(std::fs::read_to_string(&target).unwrap(), text);
+    }
+
+    /// What is read through a linked dictionary may be a private file: its
+    /// capitals are kept neither for the new file nor for suggestions.
+    #[cfg(unix)]
+    #[test]
+    fn the_spellings_read_through_a_linked_dictionary_are_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let private = dir.path().join("private");
+        std::fs::write(&private, "SecretToken123AbC\n").unwrap();
+        std::fs::create_dir(dir.path().join(".languagecheck")).unwrap();
+        let file = dir.path().join(".languagecheck/dictionary.txt");
+        std::os::unix::fs::symlink(&private, &file).unwrap();
+
+        let mut dict = Dictionary::load(dir.path()).unwrap();
+        assert_eq!(dict.near("SecretToken123Abd"), ["secrettoken123abc"]);
+        dict.add_word("Blorpus").unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "secrettoken123abc\nBlorpus\n"
+        );
     }
 
     #[test]
