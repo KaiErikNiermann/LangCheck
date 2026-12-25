@@ -1,0 +1,190 @@
+#![allow(clippy::pedantic)]
+//! `language-check dictionary`, and the flagged text in `check --format json` (issue 128).
+
+use std::io::Write;
+use std::process::{Command, Output, Stdio};
+
+fn workspace(files: &[(&str, &str)]) -> tempfile::TempDir {
+    let dir = tempfile::Builder::new()
+        .prefix("lang_check_cli_dictionary")
+        .tempdir()
+        .expect("a temp workspace");
+    for (name, content) in files {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    dir
+}
+
+fn run(dir: &tempfile::TempDir, args: &[&str], stdin: &str) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_language-check"))
+        .current_dir(dir.path())
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the CLI runs");
+    // Ignored: a run that never reads its input may have closed it already.
+    let _ = child.stdin.take().unwrap().write_all(stdin.as_bytes());
+    child.wait_with_output().unwrap()
+}
+
+fn stdout(output: &Output) -> String {
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout.clone()).unwrap()
+}
+
+fn dictionary(dir: &tempfile::TempDir) -> String {
+    std::fs::read_to_string(dir.path().join(".languagecheck/dictionary.txt")).unwrap_or_default()
+}
+
+const DOC: &str = "The Größenblorp is new.\n\nThe Größenblorp and the quuxterm.\n";
+
+#[test]
+fn json_gives_the_flagged_text_and_where_it_ends() {
+    let dir = workspace(&[("doc.md", DOC)]);
+    let found: Vec<serde_json::Value> =
+        serde_json::from_str(&stdout(&run(&dir, &["check", "doc.md", "-f", "json"], ""))).unwrap();
+    let spans: Vec<_> = found
+        .iter()
+        .map(|d| {
+            let at = |key: &str| d[key].as_u64().unwrap();
+            (
+                d["text"].as_str().unwrap(),
+                (at("line"), at("column")),
+                (at("end_line"), at("end_column")),
+            )
+        })
+        .collect();
+    // Columns count characters: `Größenblorp` is 11 of them and 13 bytes.
+    assert_eq!(
+        spans,
+        [
+            ("Größenblorp", (1, 5), (1, 16)),
+            ("Größenblorp", (3, 5), (3, 16)),
+            ("quuxterm", (3, 25), (3, 33)),
+        ]
+    );
+}
+
+#[test]
+fn unknown_words_can_be_listed_and_piped_back_into_add() {
+    let dir = workspace(&[("a.md", DOC), ("sub/b.md", "One quuxterm, one zzyblat.\n")]);
+    let bare = stdout(&run(&dir, &["dictionary", "unknown", ".", "--bare"], ""));
+    assert_eq!(bare, "Größenblorp\nquuxterm\nzzyblat\n");
+
+    let kept = bare.replace("zzyblat", "# zzyblat is a typo\n");
+    stdout(&run(&dir, &["dictionary", "add", "-"], &kept));
+    assert_eq!(dictionary(&dir), "größenblorp\nquuxterm\n");
+
+    let left = stdout(&run(&dir, &["dictionary", "unknown", ".", "--bare"], ""));
+    assert_eq!(left, "zzyblat\n");
+}
+
+#[test]
+fn unknown_as_json_has_counts_and_files() {
+    let dir = workspace(&[("a.md", DOC), ("b.md", "One quuxterm, one zzyblat.\n")]);
+    let args = [
+        "dictionary",
+        "unknown",
+        ".",
+        "--min-count",
+        "2",
+        "-f",
+        "json",
+    ];
+    let words: serde_json::Value = serde_json::from_str(&stdout(&run(&dir, &args, ""))).unwrap();
+    let summary: Vec<_> = words
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| {
+            (
+                w["word"].as_str().unwrap(),
+                w["count"].as_u64().unwrap(),
+                w["files"].as_array().unwrap().len(),
+            )
+        })
+        .collect();
+    assert_eq!(summary, [("Größenblorp", 2, 1), ("quuxterm", 2, 2)]);
+}
+
+#[test]
+fn a_refused_word_is_named_and_the_others_are_added() {
+    let dir = workspace(&[]);
+    let output = run(
+        &dir,
+        &[
+            "dictionary",
+            "add",
+            "blorp",
+            "two words",
+            "#tag",
+            "quuxterm",
+        ],
+        "",
+    );
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("two words") && stderr.contains("#tag"),
+        "{stderr}"
+    );
+    assert_eq!(dictionary(&dir), "blorp\nquuxterm\n");
+}
+
+#[test]
+fn a_word_accepted_already_is_not_added_again() {
+    let dir = workspace(&[(".languagecheck/dictionary.txt", "blorp\n")]);
+    let said = stdout(&run(&dir, &["dictionary", "add", "Blorp"], ""));
+    assert!(said.contains("accepted already"), "{said}");
+    assert_eq!(dictionary(&dir), "blorp\n");
+}
+
+#[test]
+fn words_go_where_the_config_says() {
+    let config = "dictionaries:\n  add_to: words/project.txt\n";
+    let dir = workspace(&[(".languagecheck.yaml", config)]);
+    stdout(&run(&dir, &["dictionary", "add", "blorp"], ""));
+    let list = std::fs::read_to_string(dir.path().join("words/project.txt")).unwrap();
+    assert_eq!(list, "blorp\n");
+    assert_eq!(dictionary(&dir), "");
+}
+
+#[test]
+fn adding_to_a_sites_dictionary_is_refused() {
+    let dir = workspace(&[(".languagecheck.yaml", "dictionaries:\n  add_to: site\n")]);
+    let output = run(&dir, &["dictionary", "add", "blorp"], "");
+    assert!(!output.status.success(), "{output:?}");
+    assert_eq!(dictionary(&dir), "");
+}
+
+#[test]
+fn a_call_that_could_do_nothing_is_an_error() {
+    let dir = workspace(&[("a.md", DOC)]);
+    for (args, stdin) in [
+        (&["dictionary", "add"][..], ""),
+        (&["dictionary", "add", "-"], "\n# only a comment\n"),
+        (&["dictionary", "add", "-", "blorp"], "quuxterm\n"),
+        (&["dictionary", "unknown", ".", "--min-count", "0"], ""),
+        (&["dictionary", "unknown", "missing.md"], ""),
+        (&["dictionary", "unknown", ".", "--bare", "-f", "json"], ""),
+    ] {
+        let output = run(&dir, args, stdin);
+        assert!(!output.status.success(), "{args:?}: {output:?}");
+    }
+    assert_eq!(dictionary(&dir), "");
+}
+
+#[test]
+fn no_files_to_check_is_said() {
+    let dir = workspace(&[("notes.unknownext", "blorp")]);
+    let output = run(&dir, &["dictionary", "unknown", "."], "");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success() && stderr.contains("no files to check"),
+        "{output:?}"
+    );
+}

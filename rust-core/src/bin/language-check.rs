@@ -11,7 +11,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 use config::Config;
 use console::style;
 use indicatif::{ProgressBar, ProgressStyle};
-use lang_check::dictionary::Dictionary;
+use lang_check::dictionary::{AddError, Added, Dictionary};
 use lang_check::morphology::AffixAnalyzer;
 use lang_check::names::NameFilter;
 use lang_check::orchestrator::CheckContext;
@@ -19,7 +19,8 @@ use lang_check::packs::{self, PackRegistry, catalogue};
 use lang_check::selection::select_files;
 use lang_check::sls::SchemaRegistry;
 use lang_check::suppression::{InlineDirectives, SuppressionContext, retain_visible};
-use lang_check::text_util::snap_range;
+use lang_check::text_util::{safe_slice, snap_range};
+use lang_check::unknown_words::{UnknownWord, UnknownWords};
 use lang_check::{checker::Diagnostic, checker::Severity, config, orchestrator, prose, rules};
 use orchestrator::Orchestrator;
 use serde::Serialize;
@@ -79,6 +80,38 @@ enum Commands {
     Packs {
         #[command(subcommand)]
         action: PackAction,
+    },
+    /// List the words no dictionary knows, and add words to yours
+    Dictionary {
+        #[command(subcommand)]
+        action: DictionaryAction,
+    },
+}
+
+#[derive(Clone, Subcommand)]
+enum DictionaryAction {
+    /// List the unknown words of a file or directory, most frequent first
+    Unknown {
+        /// Path to file or directory
+        path: PathBuf,
+        /// Language ID (auto-detected from extension if omitted)
+        #[arg(short, long)]
+        lang: Option<String>,
+        /// Only words that occur at least this often
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
+        min_count: u32,
+        /// Output format
+        #[arg(short, long, default_value = "pretty")]
+        format: OutputFormat,
+        /// Print words only, one per line, for editing or for `dictionary add -`
+        #[arg(long, conflicts_with = "format")]
+        bare: bool,
+    },
+    /// Add words to the dictionary this workspace adds to
+    Add {
+        /// The words, or `-` to read them from standard input, one per line
+        #[arg(required = true)]
+        words: Vec<String>,
     },
 }
 
@@ -203,12 +236,19 @@ struct JsonDiagnostic {
     unified_id: String,
     message: String,
     severity: String,
+    /// The text the finding is about.
+    text: String,
+    /// Where that text ends: the position just after its last character.
+    end_line: usize,
+    end_column: usize,
     suggestions: Vec<String>,
 }
 
 impl JsonDiagnostic {
-    fn from_diagnostic(d: &Diagnostic, file: &str, text: &str, byte_offset: usize) -> Self {
-        let (line, column) = get_line_col(text, byte_offset);
+    fn from_diagnostic(d: &Diagnostic, file: &str, text: &str) -> Self {
+        let (start, end) = snap_range(text, d.start_byte as usize, d.end_byte as usize);
+        let (line, column) = get_line_col(text, start);
+        let (end_line, end_column) = get_line_col(text, end);
         // Matched on the enum, not on the numbers. Written out by hand these
         // were `1 => "error"` and `3 => "information"`, which is the enum
         // backwards -- SEVERITY_INFORMATION is 1 and SEVERITY_ERROR is 3 --
@@ -225,6 +265,9 @@ impl JsonDiagnostic {
             unified_id: d.unified_id.clone(),
             message: d.message.clone(),
             severity: severity.to_string(),
+            text: safe_slice(text, start, end).to_string(),
+            end_line,
+            end_column,
             suggestions: d.suggestions.clone(),
         }
     }
@@ -298,6 +341,24 @@ async fn main() -> Result<()> {
         Commands::Packs { action } => {
             handle_packs(action, &config).await?;
         }
+        Commands::Dictionary { action } => match action {
+            DictionaryAction::Unknown {
+                path,
+                lang,
+                min_count,
+                format,
+                bare,
+            } => {
+                let schema_registry = SchemaRegistry::from_workspace(&current_dir)?;
+                let suppression = CliSuppression::load(&current_dir, &config);
+                let words =
+                    unknown_words(&path, lang, config, &schema_registry, &suppression).await?;
+                print_unknown_words(words, min_count, &format, bare)?;
+            }
+            DictionaryAction::Add { words } => {
+                add_words(&words_to_add(words)?, &current_dir, &config)?;
+            }
+        },
     }
 
     Ok(())
@@ -396,6 +457,60 @@ fn directory_patterns(path: &Path, pinned_lang: Option<&str>, config: &Config) -
     }
 }
 
+/// The files under `path` this config checks, `path` itself when it is a file.
+///
+/// `exclude` is a statement about which files this project checks, so it
+/// holds here too. It governed the background indexer alone, which meant
+/// `language-check check .` walked straight into `node_modules/**`.
+///
+/// Matched against the directory the config was read from, which is where
+/// the patterns are written relative to. The file's own parent would make
+/// `drafts/**` fail to match `drafts/d.md`, since the path it saw would be
+/// just `d.md`.
+fn files_to_check(path: &Path, pinned_lang: Option<&str>, config: &Config) -> Result<Vec<PathBuf>> {
+    let workspace_root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let mut files: Vec<PathBuf> = Vec::new();
+    if path.is_file() {
+        files.push(path.to_path_buf());
+    } else {
+        for pattern in &directory_patterns(path, pinned_lang, config) {
+            files.extend(glob::glob(pattern)?.flatten());
+        }
+        files.sort_unstable();
+        files.dedup();
+    }
+    files.retain(|file| config.checks(file, &workspace_root));
+    Ok(files)
+}
+
+/// The language to read `file` as: the one `--lang` pinned, or its own.
+///
+/// A file's own extension decides its language. For a single file the
+/// detection is the same answer `--lang` would give when omitted; for a
+/// directory it is the only correct one, because a directory has no
+/// extension of its own.
+fn language_of(file: &Path, pinned_lang: Option<&str>, config: &Config) -> String {
+    pinned_lang.map_or_else(
+        || lang_check::languages::detect_language(file, config),
+        str::to_string,
+    )
+}
+
+/// A progress bar over `files`, drawn on stderr, and only when `shown` and there are several.
+fn progress_bar(files: &[PathBuf], shown: bool) -> ProgressBar {
+    if files.len() < 2 || !shown {
+        return ProgressBar::hidden();
+    }
+    let bar = ProgressBar::new(files.len() as u64);
+    bar.set_style(
+        ProgressStyle::default_bar()
+            .template("{spinner:.green} [{bar:40.cyan/blue}] {pos}/{len} files ({eta})")
+            .expect("valid template")
+            .progress_chars("#>-"),
+    );
+    bar
+}
+
 async fn check_path(
     path: PathBuf,
     // The language `--lang` pinned, or None to take each file's own.
@@ -407,92 +522,31 @@ async fn check_path(
 ) -> Result<Vec<String>> {
     let mut orchestrator = Orchestrator::new(config.clone());
     let mut report = Report::default();
+    let pretty = matches!(format, OutputFormat::Pretty);
 
-    // `exclude` is a statement about which files this project checks, so it
-    // holds here too. It governed the background indexer alone, which meant
-    // `language-check check .` walked straight into `node_modules/**`.
-    //
-    // Matched against the directory the config was read from, which is where
-    // the patterns are written relative to. The file's own parent would make
-    // `drafts/**` fail to match `drafts/d.md`, since the path it saw would be
-    // just `d.md`.
-    let workspace_root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-
-    // A file's own extension decides its language. For a single file the
-    // detection is the same answer `--lang` would give when omitted; for a
-    // directory it is the only correct one, because a directory has no
-    // extension of its own.
-    let language_of = |file: &Path| -> String {
-        pinned_lang
-            .clone()
-            .unwrap_or_else(|| lang_check::languages::detect_language(file, &config))
-    };
-
-    if path.is_file() {
-        if !config.checks(&path, &workspace_root) {
-            if matches!(format, OutputFormat::Pretty) {
-                println!("{} is excluded by the config.", path.display());
-            }
-            return Ok(report.severities);
+    let files = files_to_check(&path, pinned_lang.as_deref(), &config)?;
+    if files.is_empty() && path.is_file() {
+        if pretty {
+            println!("{} is excluded by the config.", path.display());
         }
+        return Ok(report.severities);
+    }
+
+    let bar = progress_bar(&files, pretty);
+    for file in &files {
         check_file(
-            &path,
+            file,
             &mut orchestrator,
-            &language_of(&path),
+            &language_of(file, pinned_lang.as_deref(), &config),
             suppression,
             format,
             &mut report,
             schema_registry,
         )
         .await?;
-    } else {
-        let patterns = directory_patterns(&path, pinned_lang.as_deref(), &config);
-        let mut files: Vec<PathBuf> = Vec::new();
-        for pattern in &patterns {
-            files.extend(glob::glob(pattern)?.flatten());
-        }
-        files.sort_unstable();
-        files.dedup();
-        files.retain(|file| config.checks(file, &workspace_root));
-
-        let pb = if files.len() > 1 && matches!(format, OutputFormat::Pretty) {
-            let bar = ProgressBar::new(files.len() as u64);
-            bar.set_style(
-                ProgressStyle::default_bar()
-                    .template("{spinner:.green} [{bar:40.cyan/blue}] {pos}/{len} files ({eta})")
-                    .expect("valid template")
-                    .progress_chars("#>-"),
-            );
-            Some(bar)
-        } else {
-            None
-        };
-
-        for p in &files {
-            if let Some(ref bar) = pb {
-                bar.set_message(
-                    p.file_name()
-                        .map_or_else(String::new, |n| n.to_string_lossy().to_string()),
-                );
-            }
-            check_file(
-                p,
-                &mut orchestrator,
-                &language_of(p),
-                suppression,
-                format,
-                &mut report,
-                schema_registry,
-            )
-            .await?;
-            if let Some(ref bar) = pb {
-                bar.inc(1);
-            }
-        }
-        if let Some(bar) = pb {
-            bar.finish_and_clear();
-        }
+        bar.inc(1);
     }
+    bar.finish_and_clear();
 
     if matches!(format, OutputFormat::Json) {
         println!("{}", serde_json::to_string_pretty(&report.json)?);
@@ -501,8 +555,46 @@ async fn check_path(
     Ok(report.severities)
 }
 
+/// The prose of the file at `path`, whose content is `text`, and the findings to show in it.
+async fn visible_findings(
+    path: &Path,
+    text: &str,
+    orchestrator: &mut Orchestrator,
+    lang: &str,
+    suppression: &CliSuppression,
+    schema_registry: &SchemaRegistry,
+) -> Result<(Vec<prose::ProseRange>, Vec<Diagnostic>)> {
+    let ranges = prose::extract_with_fallback(
+        text,
+        lang,
+        Some(path),
+        Some(schema_registry),
+        &prose::latex::LatexExtras::default(),
+    )?;
+    let units = prose::range_units(
+        &ranges,
+        text,
+        &orchestrator.get_config().engines.spell_language,
+    );
+    let batch = orchestrator
+        .check_units_in(&units, &CheckContext::for_path(Some(path)))
+        .await?;
+    let directives = InlineDirectives::parse(text);
+
+    let mut found = Vec::new();
+    for (range, mut diagnostics) in ranges.iter().zip(batch) {
+        range.adopt_diagnostics(text, &mut diagnostics);
+        // An unchecked-language report moves onto whatever declared the
+        // language, which the orchestrator cannot see.
+        prose::place_language_reports(range, &mut diagnostics);
+        retain_visible(&mut diagnostics, text, &suppression.context(&directives));
+        found.extend(diagnostics);
+    }
+    Ok((ranges, found))
+}
+
 async fn check_file(
-    path: &PathBuf,
+    path: &Path,
     orchestrator: &mut Orchestrator,
     lang: &str,
     suppression: &CliSuppression,
@@ -517,71 +609,192 @@ async fn check_file(
         println!("Checking {}...", style(&*file_str).cyan());
     }
 
-    let ranges = prose::extract_with_fallback(
+    let (_, found) = visible_findings(
+        path,
         &text,
+        orchestrator,
         lang,
-        Some(path.as_path()),
-        Some(schema_registry),
-        &prose::latex::LatexExtras::default(),
-    )?;
-    let mut found_issues = 0;
+        suppression,
+        schema_registry,
+    )
+    .await?;
 
-    let units = prose::range_units(
-        &ranges,
-        &text,
-        &orchestrator.get_config().engines.spell_language,
-    );
-    let batch = orchestrator
-        .check_units_in(&units, &CheckContext::for_path(Some(path.as_path())))
-        .await?;
-    let directives = InlineDirectives::parse(&text);
-
-    for (range, mut diagnostics) in ranges.iter().zip(batch) {
-        range.adopt_diagnostics(&text, &mut diagnostics);
-        // An unchecked-language report moves onto whatever declared the
-        // language, which the orchestrator cannot see.
-        prose::place_language_reports(range, &mut diagnostics);
-        retain_visible(&mut diagnostics, &text, &suppression.context(&directives));
-
-        for d in diagnostics {
-            found_issues += 1;
-            let byte_offset = d.start_byte as usize;
-
-            report
-                .severities
-                .push(severity_name(d.severity).to_string());
-            match format {
-                OutputFormat::Pretty => {
-                    let (line, col) = get_line_col(&text, byte_offset);
+    for d in &found {
+        report
+            .severities
+            .push(severity_name(d.severity).to_string());
+        match format {
+            OutputFormat::Pretty => {
+                let (line, col) = get_line_col(&text, d.start_byte as usize);
+                println!(
+                    "  [{line}:{col}] {}: {} ({})",
+                    style(&d.unified_id).yellow(),
+                    d.message,
+                    style(&d.rule_id).dim()
+                );
+                if !d.suggestions.is_empty() {
                     println!(
-                        "  [{line}:{col}] {}: {} ({})",
-                        style(&d.unified_id).yellow(),
-                        d.message,
-                        style(&d.rule_id).dim()
+                        "    Suggestions: {}",
+                        style(d.suggestions.join(", ")).green()
                     );
-                    if !d.suggestions.is_empty() {
-                        println!(
-                            "    Suggestions: {}",
-                            style(d.suggestions.join(", ")).green()
-                        );
-                    }
                 }
-                OutputFormat::Json => {
-                    report.json.push(JsonDiagnostic::from_diagnostic(
-                        &d,
-                        &file_str,
-                        &text,
-                        byte_offset,
-                    ));
-                }
+            }
+            OutputFormat::Json => {
+                report
+                    .json
+                    .push(JsonDiagnostic::from_diagnostic(d, &file_str, &text));
             }
         }
     }
 
-    if matches!(format, OutputFormat::Pretty) && found_issues == 0 {
+    if matches!(format, OutputFormat::Pretty) && found.is_empty() {
         println!("  {}", style("No issues found.").green());
     }
 
+    Ok(())
+}
+
+/// The words no engine or dictionary knows in the files under `path`.
+async fn unknown_words(
+    path: &Path,
+    lang: Option<String>,
+    config: Config,
+    schema_registry: &SchemaRegistry,
+    suppression: &CliSuppression,
+) -> Result<Vec<UnknownWord>> {
+    anyhow::ensure!(path.exists(), "{} does not exist", path.display());
+    let pinned = lang.map(|l| lang_check::languages::resolve_language_id(&l).to_string());
+    let files = files_to_check(path, pinned.as_deref(), &config)?;
+    if files.is_empty() {
+        eprintln!(
+            "{} no files to check at {}: none of a known type, or all excluded by the config",
+            style("warning:").yellow(),
+            path.display()
+        );
+    }
+
+    let mut orchestrator = Orchestrator::new(config.clone());
+    let mut words = UnknownWords::default();
+    let bar = progress_bar(&files, true);
+    for file in &files {
+        let text = fs::read_to_string(file)?;
+        let lang = language_of(file, pinned.as_deref(), &config);
+        let (_, found) = visible_findings(
+            file,
+            &text,
+            &mut orchestrator,
+            &lang,
+            suppression,
+            schema_registry,
+        )
+        .await?;
+        words.add_file(&file.to_string_lossy(), &text, &found);
+        bar.inc(1);
+    }
+    bar.finish_and_clear();
+    Ok(words.into_sorted())
+}
+
+fn print_unknown_words(
+    mut words: Vec<UnknownWord>,
+    min_count: u32,
+    format: &OutputFormat,
+    bare: bool,
+) -> Result<()> {
+    let all = words.len();
+    words.retain(|word| word.count >= min_count as usize);
+    if bare {
+        for word in &words {
+            println!("{}", word.word);
+        }
+        return Ok(());
+    }
+    if matches!(format, OutputFormat::Json) {
+        println!("{}", serde_json::to_string_pretty(&words)?);
+        return Ok(());
+    }
+
+    for word in &words {
+        let files = match word.files.as_slice() {
+            [only] => only.clone(),
+            several => format!("{} files", several.len()),
+        };
+        print!("{:>6}  {}  {}", word.count, word.word, style(files).dim());
+        if word.suggestions.is_empty() {
+            println!();
+        } else {
+            println!("  {}", style(word.suggestions.join(", ")).green());
+        }
+    }
+    if words.len() == all {
+        println!("{all} unknown word(s).");
+    } else {
+        println!(
+            "{} of {all} unknown word(s) occur at least {min_count} times.",
+            words.len()
+        );
+    }
+    Ok(())
+}
+
+/// The words `dictionary add` was given: its arguments, or the lines of stdin for `-`.
+///
+/// Blank lines and `#` comments are passed over, as in a dictionary file.
+fn words_to_add(words: Vec<String>) -> Result<Vec<String>> {
+    if !words.iter().any(|word| word == "-") {
+        return Ok(words);
+    }
+    anyhow::ensure!(
+        words.len() == 1,
+        "`-` reads the words from standard input and cannot be combined with other words"
+    );
+    let words: Vec<String> = std::io::read_to_string(std::io::stdin())?
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_string)
+        .collect();
+    anyhow::ensure!(!words.is_empty(), "no words on standard input");
+    Ok(words)
+}
+
+/// Adds `words` where the config says, all that can be, and fails when one could not.
+fn add_words(words: &[String], root: &Path, config: &Config) -> Result<()> {
+    // Not through `CliSuppression`, which goes on with an empty dictionary when the
+    // workspace's cannot be read: words added to that one would be written nowhere.
+    let (mut dictionary, problems) = Dictionary::for_workspace(root, config, &config.dictionaries)?;
+    for problem in problems {
+        eprintln!("{} {problem}", style("warning:").yellow());
+    }
+
+    let mut added = 0;
+    let mut refused = 0;
+    for word in words {
+        if dictionary.contains(word) {
+            println!("{word} is accepted already.");
+            continue;
+        }
+        match dictionary.add_as_configured(word, &config.dictionaries.add_to, Some(root)) {
+            Ok(Added::Own | Added::Wordlist(_)) => added += 1,
+            Ok(Added::OnSite(site)) => anyhow::bail!(
+                "This workspace adds words to the dictionary of {site} (dictionaries.add_to: site), which only the browser extension can write to."
+            ),
+            // The config rules every word out, not this one.
+            Err(e @ AddError::Refused(_)) => return Err(e.into()),
+            Err(e) => {
+                refused += 1;
+                eprintln!("{} {e}", style("error:").red());
+            }
+        }
+    }
+
+    let target = config
+        .dictionaries
+        .add_to
+        .path()
+        .unwrap_or(".languagecheck/dictionary.txt");
+    println!("Added {added} word(s) to {target}.");
+    anyhow::ensure!(refused == 0, "{refused} word(s) could not be added");
     Ok(())
 }
 
@@ -636,34 +849,17 @@ async fn fix_file(
     let mut text = fs::read_to_string(path)?;
     println!("Fixing {}...", style(path.to_string_lossy()).cyan());
 
-    let ranges = prose::extract_with_fallback(
-        &text,
-        lang,
-        Some(path.as_path()),
-        Some(schema_registry),
-        &prose::latex::LatexExtras::default(),
-    )?;
     let mut total_fixes = 0;
 
-    let mut all_diagnostics = Vec::new();
-    let units = prose::range_units(
-        &ranges,
+    let (ranges, mut all_diagnostics) = visible_findings(
+        path,
         &text,
-        &orchestrator.get_config().engines.spell_language,
-    );
-    let batch = orchestrator
-        .check_units_in(&units, &CheckContext::for_path(Some(path.as_path())))
-        .await
-        .unwrap_or_default();
-    let directives = InlineDirectives::parse(&text);
-    for (range, mut diagnostics) in ranges.iter().zip(batch) {
-        range.adopt_diagnostics(&text, &mut diagnostics);
-        // An unchecked-language report moves onto whatever declared the
-        // language, which the orchestrator cannot see.
-        prose::place_language_reports(range, &mut diagnostics);
-        retain_visible(&mut diagnostics, &text, &suppression.context(&directives));
-        all_diagnostics.extend(diagnostics);
-    }
+        orchestrator,
+        lang,
+        suppression,
+        schema_registry,
+    )
+    .await?;
 
     all_diagnostics.sort_by_key(|d| std::cmp::Reverse(d.start_byte));
 
