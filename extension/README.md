@@ -46,40 +46,61 @@ auto_fix:
     replace: "the"
 ```
 
-Or run `Language Check: Config Init` from the command palette to generate a default config.
+Or run `Language Check: Edit Config` from the command palette, which creates the file if there is none.
 
 For completion and validation in `.languagecheck.yaml`, install the [Red Hat YAML](https://marketplace.visualstudio.com/items?itemName=redhat.vscode-yaml) extension. Language Check offers it the first time you open the file. `.languagecheck.json` works without it.
 
 ### Extension Settings
 
+<!-- settings: generated from package.json by documentation.test.ts -->
+
 | Setting | Default | Description |
 |---------|---------|-------------|
-| `languageCheck.check.trigger` | `onSave` | Check on every change or only on save |
-| `languageCheck.check.progressive` | `false` | Run a long document's first check a window at a time, the part in view first |
-| `languageCheck.check.windowBytes` | `16384` | Size of one progressive-check window, in bytes |
-| `languageCheck.check.maxBytes` | `0` | Check only the first this many bytes (`0`: all) |
-| `languageCheck.core.channel` | `stable` | Core binary release channel (stable/canary/dev) |
-| `languageCheck.core.binaryPath` | — | Path to a custom core binary |
-| `languageCheck.dictionaries.bundled` | `true` | Use bundled dictionaries |
-| `languageCheck.dictionaries.disabled` | `[]` | Bundled dictionaries to skip by name |
-| `languageCheck.dictionaries.paths` | `[]` | Additional dictionary file paths |
-| `languageCheck.performance.highPerformanceMode` | `false` | Optimize for large files |
-| `languageCheck.workspace.indexOnOpen` | `false` | Index workspace files on open |
-| `languageCheck.trace.enable` | `false` | Enable protocol tracing for debugging |
+| `languageCheck.core.channel` | `stable` | Which core binary channel to use. |
+| `languageCheck.core.binaryPath` | none | Custom path to the language-check-server binary. Overrides the channel setting. |
+| `languageCheck.trace.enable` | `false` | Enable Protobuf message tracing to the output channel. |
+| `languageCheck.check.trigger` | `onSave` | When to trigger document checks. |
+| `languageCheck.check.progressive` | `false` | Run a long document's first check a window at a time, the part in view first, showing findings as each window is checked. Later checks are whole: the core keeps what it found. |
+| `languageCheck.check.windowBytes` | `16384` | Size of one window of a progressive check, in bytes of text. |
+| `languageCheck.check.maxBytes` | `0` | Check only the first this many bytes of a document (0: all of it). Prose that starts past it is not checked. |
+| `languageCheck.performance.highPerformanceMode` | `false` | Simplify the SpeedFix panel: fewer suggestions and plainer rendering. To check with Harper alone, set `performance.high_performance_mode` in `.languagecheck.yaml`. |
+| `languageCheck.dictionaries.bundled` | `true` | Load bundled domain-specific dictionaries (software terms, TypeScript, companies, jargon, mathematics). Disable to reduce false-negative spelling suggestions. |
+| `languageCheck.dictionaries.disabled` | `[]` | Names of individual bundled dictionaries to skip, for example companies or mathematics. Every bundled dictionary loads unless it is listed here. |
+| `languageCheck.dictionaries.paths` | `[]` | Paths to additional wordlist files (one word per line). Relative paths resolve from the workspace root. |
+| `languageCheck.names.enabled` | `false` | Suppress spelling diagnostics on words detected as human names. Off by default: the risk is hiding a real misspelling, which is harder to notice than a stray squiggle on a surname. Can be overridden per-project in .languagecheck.yaml. |
+| `languageCheck.names.aggressiveness` | `balanced` | How much corroborating evidence a word needs before it is treated as a name. |
+| `languageCheck.workspace.indexOnOpen` | `false` | Run a full workspace index when the project is opened. When disabled (default), only the active document is checked on open/change. Can be overridden per-project in .languagecheck.yaml. |
+| `languageCheck.workspace.dbPath` | none | Custom path for the workspace database file. When empty (default), databases are stored in the user data directory (~/.local/share/language-check/dbs/ on Linux). |
+| `languageCheck.plugins` | `[]` | WASM plugins to load. Each entry needs a `path` to the .wasm file. Optionally set `enabled`, `name`, and `languages`. |
+
+<!-- settings: end -->
 
 ## Commands
 
 | Command | Description |
 |---------|-------------|
-| `Language Check: Check Document` | Run checks on the current file |
+| `Language Check: Check Current Document` | Check the current file |
 | `Language Check: Check Workspace` | Check all supported files in the workspace |
-| `Language Check: Review Unknown Words` | List every word no dictionary knows, and add the right ones to yours |
 | `Language Check: Open SpeedFix` | Open the keyboard-driven fix panel (`Alt+F`) |
-| `Language Check: Select Language` | Override the detected language for the current file |
-| `Language Check: Open Inspector` | Open the debug inspector panel |
-| `Language Check: Switch Core` | Switch between core binary channels |
+| `Language Check: Review Unknown Words` | List every word no dictionary knows, and add the right ones to yours |
+| `Language Check: Ignore All Issues in Selection` | Ignore every finding in the selected text |
+| `Language Check: Select Language` | Set the language the project is checked in |
+| `Language Check: Edit Config` | Open the config file, creating it if there is none |
+| `Language Check: Manage Engines` | Turn checking engines on and off |
+| `Language Check: Manage Plugins` | Turn WASM plugins on and off |
+| `Language Check: Install a Hunspell dictionary pack` | Download the spelling dictionary of a language |
+| `Language Check: Exclude Current File from Checking` | Add the current file to `exclude` |
 | `Language Check: Skip LaTeX Environment` | Add a LaTeX environment to the skip list |
 | `Language Check: Skip LaTeX Command` | Add a LaTeX command to the skip list |
+| `Language Check: Toggle Inlay Hints` | Show or hide the suggestions in the text |
+| `Language Check: Toggle Check on Save / Check on Change` | Switch when a document is checked |
+| `Language Check: Restart Language Server` | Restart the core process |
+| `Language Check: Restart LanguageTool Docker` | Restart the LanguageTool container |
+| `Language Check: Download Core Binary` | Download the core for this version of the extension |
+| `Language Check: Switch Core Binary` | Choose the release core, or a local debug build in a development window |
+| `Language Check: Open Inspector` | Show the syntax tree, the prose found and how long each step took |
+| `Language Check: Toggle Protobuf Trace` | Log the messages between the extension and the core |
+| `Language Check: Show Protobuf Trace` | Open that log |
 
 ## CLI
 
