@@ -7,6 +7,8 @@ on:
       - "extension/**"
       # A unit test holds the extension's language table to this one.
       - "rust-core/src/languages.rs"
+      # The tests import the code generated from it.
+      - "proto/**"
       - ".github/workflows/test-ts.yml"
   pull_request:
     branches: [main]
@@ -14,6 +16,8 @@ on:
       - "extension/**"
       # A unit test holds the extension's language table to this one.
       - "rust-core/src/languages.rs"
+      # The tests import the code generated from it.
+      - "proto/**"
       - ".github/workflows/test-ts.yml"
 
 concurrency:

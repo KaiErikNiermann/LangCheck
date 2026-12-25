@@ -9,6 +9,9 @@ on:
       - ".github/workflows/test-rust.yml"
       - "extension/schemas/**"
       - ".gitattributes"
+      # Tests read the shipped examples and every config in the repository.
+      - "examples/**"
+      - ".languagecheck.yaml"
   pull_request:
     branches: [main]
     paths:
@@ -17,6 +20,9 @@ on:
       - ".github/workflows/test-rust.yml"
       - "extension/schemas/**"
       - ".gitattributes"
+      # Tests read the shipped examples and every config in the repository.
+      - "examples/**"
+      - ".languagecheck.yaml"
 
 concurrency:
   group: test-rust-${{ github.ref }}

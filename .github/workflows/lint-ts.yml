@@ -6,12 +6,14 @@ on:
     paths:
       - "extension/**"
       - "proto/**"
+      - "scripts/check-l10n-keys.sh"
       - ".github/workflows/lint-ts.yml"
   pull_request:
     branches: [main]
     paths:
       - "extension/**"
       - "proto/**"
+      - "scripts/check-l10n-keys.sh"
       - ".github/workflows/lint-ts.yml"
 
 concurrency:

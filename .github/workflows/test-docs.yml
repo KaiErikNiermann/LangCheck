@@ -10,6 +10,7 @@ on:
       - "README.md"
       - "CONTRIBUTING.md"
       - "web/README.md"
+      - "extension/README.md"
       - "editors/nvim/README.md"
       - "examples/README.md"
       - "plugins/wordiness-check/README.md"
