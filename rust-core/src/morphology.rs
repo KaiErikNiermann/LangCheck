@@ -424,6 +424,12 @@ fn is_known(word: &str, dictionary: Option<&Dictionary>) -> bool {
     dictionary.is_some_and(|d| d.contains(word)) || CURATED.contains_word_str(word)
 }
 
+/// Whether `c`, lower case, is one of the five vowel letters.
+const fn is_vowel(c: char) -> bool {
+    matches!(c, 'a' | 'e' | 'i' | 'o' | 'u')
+}
+
+pub mod analogy;
 pub mod inflection;
 
 #[cfg(test)]
