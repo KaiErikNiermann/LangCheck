@@ -32,6 +32,13 @@ function flagged(document: vscode.TextDocument): Set<string> {
     );
 }
 
+/** The lightbulb on the misspelling in `document` has its correction. */
+async function offersFix(document: vscode.TextDocument): Promise<void> {
+    const at = document.positionAt(document.getText().indexOf(IN_PROSE) + 1);
+    const actions = await codeActions(document.uri, new vscode.Range(at, at));
+    assert.ok(actions.some(action => action.title.includes('receive')), JSON.stringify(actions.map(a => a.title)));
+}
+
 suite('SLS schemas', () => {
     let document: vscode.TextDocument;
     let schemaUri: vscode.Uri;
@@ -109,6 +116,7 @@ suite('SLS schemas', () => {
             'the prose line to be checked',
             words => words.has(IN_PROSE),
         );
+        await offersFix(document);
     });
 
     test('the schema decides which lines are prose', async function () {
@@ -152,9 +160,7 @@ suite('a format VS Code has no language for', () => {
         assert.strictEqual(typst.languageId, 'plaintext', 'VS Code knows Typst now, so this no longer tests the fallback');
         await eventually('the open file to be checked', () => (flagged(typst).has('recieve') ? true : undefined), BUDGET_MS);
 
-        const at = typst.positionAt(typst.getText().indexOf('recieve') + 1);
-        const actions = await codeActions(typst.uri, new vscode.Range(at, at));
-        assert.ok(actions.some(action => action.title.includes('receive')), JSON.stringify(actions.map(a => a.title)));
+        await offersFix(typst);
 
         const editor = await vscode.window.showTextDocument(typst, { preview: false });
         const end = typst.positionAt(typst.getText().length);

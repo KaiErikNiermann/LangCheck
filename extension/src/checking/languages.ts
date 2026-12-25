@@ -45,15 +45,14 @@ export function checkableFilesGlob(schemaExtensions: ReadonlySet<string>): strin
 }
 
 /**
- * The document selector the providers register for: each language, and each
- * file extension for a file VS Code has under another id. A fresh array each
- * call, as registration takes one.
+ * The document selector the providers register for: every file. They answer
+ * from the findings kept for a document, so one that is not checked gets
+ * nothing, and a file only a schema handles gets its fixes, also when the
+ * schema is written later. The languages are named for the browser extension,
+ * where a document has no file. A fresh array each call, as registration takes one.
  */
 export function supportedLanguageSelector(): { language?: string; pattern?: string }[] {
-    return [
-        ...SUPPORTED_LANGUAGES.map(language => ({ language })),
-        { pattern: `**/*.{${[...LANGUAGE_OF_EXTENSION.keys(), 'Rnw'].join(',')}}` },
-    ];
+    return [...SUPPORTED_LANGUAGES.map(language => ({ language })), { pattern: '**' }];
 }
 
 /**
