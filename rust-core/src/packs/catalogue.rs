@@ -75,12 +75,12 @@ pub const CATALOGUE: &[CataloguePack] = &[
         language: "he",
         stem: "he_IL",
         aff: RemoteFile {
-            url: "https://raw.githubusercontent.com/LibreOffice/dictionaries/master/he_IL/he_IL.aff",
+            url: "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/he_IL/he_IL.aff",
             sha256: "6caf86b3a545be5614f135d33a48baa244a59aca43f051dda6173d5d9cbc7700",
             bytes: 78_883,
         },
         dic: RemoteFile {
-            url: "https://raw.githubusercontent.com/LibreOffice/dictionaries/master/he_IL/he_IL.dic",
+            url: "https://raw.githubusercontent.com/LibreOffice/dictionaries/79195b017e6d70151337856c59e7d13d311d6630/he_IL/he_IL.dic",
             sha256: "5f5331f90ed775bd527f6fb7ad1ead9a1b7d8ce46ad640c2387d9d1dc91d3058",
             bytes: 7_796_259,
         },
@@ -165,6 +165,20 @@ mod tests {
         for pack in CATALOGUE {
             assert!(!pack.licence.is_empty(), "{}", pack.language);
             assert!(!pack.provenance.is_empty(), "{}", pack.language);
+        }
+    }
+
+    #[test]
+    fn every_file_is_named_at_a_commit() {
+        // At a branch, one change there would refuse the pack to everyone.
+        for pack in CATALOGUE {
+            for file in [&pack.aff, &pack.dic] {
+                let at_commit = file
+                    .url
+                    .split('/')
+                    .any(|part| part.len() == 40 && part.bytes().all(|b| b.is_ascii_hexdigit()));
+                assert!(at_commit, "{}", file.url);
+            }
         }
     }
 
