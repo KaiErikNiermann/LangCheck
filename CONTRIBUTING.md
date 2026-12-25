@@ -59,6 +59,15 @@ The Lefthook pre-push hooks run `cargo test`, the type check and the linters. Th
 
 The end-to-end suites (`pnpm run test:e2e`, `pnpm run test:ui`, `pnpm run bench:e2e`) launch real VS Code windows. On Linux they run on a virtual X display through `xvfb-run`, so nothing opens on your desktop; install Xvfb (`xorg-server-xvfb` on Arch, `xvfb` on Debian/Ubuntu) first. Set `LANGCHECK_E2E_HEADED=1` to watch the windows instead.
 
+Before a release, also run `just explore-vscode`. It lets [Bombadil](https://github.com/antithesishq/bombadil) act at random in two real VS Code windows for ten minutes and checks what must always hold:
+
+- The misspellings it types are marked soon after the text stops changing, the correct words are not, and the marks stay that way.
+- The text changes only when the user acts, a quick fix replaces only the marked text, and undo gives that text back.
+- No error is shown, and checking ends.
+- At the end, each file is marked as `language-check check` reports it.
+
+It is not part of CI. `just explore-vscode 60` is a quick look. Turn what it finds into an ordinary regression test.
+
 ### Commit Messages
 
 Use [Conventional Commits](https://www.conventionalcommits.org/):

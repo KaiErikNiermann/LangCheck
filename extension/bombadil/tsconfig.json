@@ -1,0 +1,17 @@
+{
+  // The runner imports the UI tests' window helpers, and TypeScript itself,
+  // from the extension's own packages one directory up.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": "..",
+    "noEmit": true,
+    // Bombadil's own bundler finds a relative import only by its full name.
+    "allowImportingTsExtensions": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "types": ["node"]
+  },
+  "include": ["*.ts"],
+  "exclude": ["node_modules"]
+}

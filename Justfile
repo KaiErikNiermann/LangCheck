@@ -98,6 +98,17 @@ check-web: install-ts
 # Run all TypeScript checks
 check-ts: typecheck-ts lint-ts lint-dup-ts build-ts check-l10n check-web
 
+# Bombadil types, clicks, fixes and undoes at random in two real VS Code
+# windows, one per check trigger, and stops at the first broken invariant
+# (extension/bombadil/editor.spec.ts lists them). Run before a release; it is
+# not part of `check` or CI. A failure names its log under
+# extension/.vscode-test/explore-logs/.
+#
+# Random user behaviour against real VS Code windows, for SECONDS each, side by side
+explore-vscode seconds="600": build-rust-release build-ts
+    cd extension && pnpm --dir bombadil install --ignore-workspace --frozen-lockfile && pnpm exec tsc --noEmit -p bombadil
+    cd extension && EXPLORE_SECONDS={{ quote(seconds) }} node scripts/virtual-display.mjs pnpm exec playwright test --config bombadil/playwright.config.ts
+
 # --- Docs ---
 
 # Create docs/.venv if missing and install requirements into it. The venv is

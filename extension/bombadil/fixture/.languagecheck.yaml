@@ -1,0 +1,6 @@
+# A grammar rule that marks words the run treats as known.
+engines:
+  harper: true
+rules:
+  grammar.agreement:
+    severity: "off"
