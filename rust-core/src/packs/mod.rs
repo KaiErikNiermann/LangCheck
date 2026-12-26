@@ -303,13 +303,27 @@ impl PackRegistry {
         crate::hashing::stable_hash(&parts.join("\x1e"))
     }
 
+    /// The dictionary named for `tag`, or else for its language: one named for `de` is
+    /// for `de_DE` too, and the other way round.
+    fn override_for(&self, tag: &str) -> Option<&Path> {
+        let primary = tag.split('_').next().unwrap_or(tag);
+        let named = |wanted: &str| self.overrides.iter().find(|(lang, _)| lang == wanted);
+        named(tag)
+            .or_else(|| named(primary))
+            .or_else(|| {
+                // Sorted, so the choice among regions is the same every run.
+                self.overrides
+                    .iter()
+                    .filter(|(lang, _)| tag == primary && lang.split('_').next() == Some(primary))
+                    .min_by(|a, b| a.0.cmp(&b.0))
+            })
+            .map(|(_, path)| path.as_path())
+    }
+
     pub fn resolve(&self, language: &str) -> Result<ResolvedPack, PackError> {
         let tag = normalise_tag(language);
 
-        for (over_lang, path) in &self.overrides {
-            if over_lang != &tag {
-                continue;
-            }
+        if let Some(path) = self.override_for(&tag) {
             return resolve_override(language, path);
         }
 
@@ -841,6 +855,30 @@ mod tests {
             .unwrap();
         assert_eq!(pack.source, PackSource::Configured);
         assert!(pack.aff.starts_with(preferred.path()), "{:?}", pack.aff);
+    }
+
+    #[test]
+    fn an_override_for_a_language_is_for_its_regions_too() {
+        let dir = pack_dir(&["de_DE", "de_AT"], &[]);
+        let named = |keys: &[&str]| {
+            let start = PackRegistry::new().with_only_search_paths(Vec::new());
+            keys.iter().fold(start, |registry, key| {
+                registry.with_override(key, dir.path().join(key.replace('-', "_") + "_x"))
+            })
+        };
+        // The files do not exist, so the error says which override was taken.
+        let taken = |keys: &[&str], wanted: &str| match named(keys).resolve(wanted) {
+            Err(PackError::Incomplete { missing, .. }) => {
+                missing.file_stem().unwrap().to_str().unwrap().to_string()
+            }
+            other => format!("{other:?}").chars().take(8).collect(),
+        };
+        assert_eq!(taken(&["de"], "de-DE"), "de_x");
+        assert_eq!(taken(&["de-DE", "de-AT"], "de"), "de_AT_x");
+        assert_eq!(taken(&["de", "de-DE"], "de-DE"), "de_DE_x");
+        // Austrian is not checked with a dictionary named for Germany.
+        assert_eq!(taken(&["de-DE"], "de-AT"), "Err(NotF");
+        assert_eq!(taken(&["de"], "fr"), "Err(NotF");
     }
 
     #[test]
