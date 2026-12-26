@@ -1,15 +1,19 @@
 //! Values that change when a file does, for what depends on files beside the document: a
 //! checker's own config, a dictionary pack, a word list.
 
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use crate::config::Config;
 use crate::packs::PackRegistry;
 
-/// How many files of one folder are looked at. A Vale styles folder with every published
-/// style in it has fewer.
-const MAX_FILES: usize = 5_000;
+/// How many files and folders under one folder are looked at. A Vale styles folder with
+/// every published style in it has fewer, and a config may name `/`.
+const MAX_ENTRIES: usize = 5_000;
+
+/// How much of a Vale config is read for its `StylesPath`, which stands at its top.
+const MAX_INI: u64 = 1 << 20;
 
 /// The names Vale looks for, in the folder it runs in and every one above it.
 const VALE_CONFIGS: &[&str] = &[".vale.ini", "_vale.ini", "vale.ini"];
@@ -35,13 +39,18 @@ pub fn of_file(path: &Path) -> String {
 pub fn of_folder(dir: &Path, deep: bool) -> Vec<String> {
     let mut stamps = Vec::new();
     let mut folders = vec![dir.to_path_buf()];
+    let mut left = MAX_ENTRIES;
     while let Some(folder) = folders.pop() {
         for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            if left == 0 {
+                break;
+            }
+            left -= 1;
             // Not following a link, which may lead back up.
             let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
             if is_folder && deep {
                 folders.push(entry.path());
-            } else if !is_folder && stamps.len() < MAX_FILES {
+            } else if !is_folder {
                 let path = entry.path();
                 stamps.push(format!("{}={}", path.display(), of_file(&path)));
             }
@@ -127,7 +136,8 @@ pub fn of_workspace(root: &Path, config: &Config) -> u64 {
 /// The config Vale will use: the one named, or the nearest above the workspace.
 fn vale_config(config: &Config) -> Option<PathBuf> {
     if let Some(path) = &config.engines.vale.config {
-        return Some(PathBuf::from(path));
+        // A config may name a pipe or a device, which would be waited on.
+        return Some(PathBuf::from(path)).filter(|path| path.is_file());
     }
     config
         .root
@@ -139,7 +149,10 @@ fn vale_config(config: &Config) -> Option<PathBuf> {
 
 /// The `StylesPath` of the Vale config at `ini`, which is relative to it.
 fn styles_path(ini: &Path) -> Option<PathBuf> {
-    let text = std::fs::read_to_string(ini).ok()?;
+    let mut text = Vec::new();
+    let file = std::fs::File::open(ini).ok()?;
+    file.take(MAX_INI).read_to_end(&mut text).ok()?;
+    let text = String::from_utf8_lossy(&text);
     let value = text.lines().find_map(|line| {
         let (key, value) = line.split_once('=')?;
         (key.trim() == "StylesPath").then(|| value.trim().to_string())
@@ -195,6 +208,27 @@ mod tests {
         assert!(notices(provider, &files, "r.txt"));
         let plugin = "  wasm_plugins: [{name: a, path: a.wasm}]\n";
         assert!(notices(plugin, &[("a.wasm", "")], "a.wasm"));
+    }
+
+    #[test]
+    fn a_folder_of_any_size_is_looked_at_in_part() {
+        let dir = tempfile::tempdir().unwrap();
+        for n in 0..MAX_ENTRIES + 10 {
+            std::fs::create_dir(dir.path().join(n.to_string())).unwrap();
+            std::fs::write(dir.path().join(format!("{n}/a")), "").unwrap();
+        }
+        // Every entry looked at was a folder, and none was left for what is in them.
+        assert_eq!(of_folder(dir.path(), true), [] as [String; 0]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_config_that_is_no_file_is_not_waited_on() {
+        let config = config(
+            Path::new("/"),
+            "  vale: {enabled: true, config: /dev/zero}\n",
+        );
+        assert_eq!(vale_config(&config), None);
     }
 
     #[test]
