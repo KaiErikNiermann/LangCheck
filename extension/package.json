@@ -44,7 +44,11 @@
     "onLanguage:bibtex",
     "onLanguage:org",
     "onLanguage:typst",
-    "workspaceContains:.languagecheck.{yaml,yml,json}"
+    "onLanguage:restructuredtext",
+    "workspaceContains:.languagecheck.yaml",
+    "workspaceContains:.languagecheck.yml",
+    "workspaceContains:.languagecheck.json",
+    "workspaceContains:**/*.{typ,tree,tiny,org,rst,rest,mdx,bib,Rnw,rnw}"
   ],
   "main": "./out/extension.js",
   "l10n": "./l10n",

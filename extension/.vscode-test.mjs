@@ -187,6 +187,13 @@ export default defineConfig([
         mocha: { ui: 'tdd', timeout: 150_000 },
     },
     {
+        label: 'markup',
+        files: 'out/test/e2e/markup.test.js',
+        workspaceFolder: './src/test/fixtures/markup',
+        launchArgs,
+        mocha: { ui: 'tdd', timeout: 150_000 },
+    },
+    {
         label: 'exclude',
         files: 'out/test/e2e/exclude.test.js',
         workspaceFolder: './src/test/fixtures/exclude',
