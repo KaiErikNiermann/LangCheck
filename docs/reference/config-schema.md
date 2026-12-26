@@ -148,6 +148,8 @@ Spelling for the languages the other engines do not read. See
 | `search_paths`     | `string[]`           | `[]`    | Extra directories, searched before the platform's own      |
 | `auto_install`     | `bool`               | `false` | Fetch a missing pack without asking                        |
 
+A relative path in `dictionary_paths` or `search_paths` is read from the workspace root.
+
 ```yaml
 engines:
   hunspell:

@@ -1336,3 +1336,45 @@ fn a_stored_result_is_not_served_for_the_file_read_as_another_language() {
     assert!(read_as(12, "latex").served_from_cache);
     child.kill().ok();
 }
+
+/// The editor starts the server wherever the editor itself was started, so a
+/// relative path to a pack has to mean the workspace's directory and not the
+/// server's. Each of the two keys that can name one is tried alone.
+#[test]
+fn a_relative_path_to_a_pack_is_read_from_the_workspace() {
+    for setting in [
+        "search_paths: [packs]",
+        "dictionary_paths: { de: packs, de-DE: packs }",
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write(
+            ".languagecheck.yaml",
+            &format!(
+                "engines:\n  spell_language: de-DE\n  harper: false\n  languagetool: false\n  \
+                 hunspell:\n    enabled: true\n    languages: [de]\n    {setting}\n"
+            ),
+        );
+        write("packs/de_DE.aff", "SET UTF-8\n\nSFX S Y 1\nSFX S 0 es .\n");
+        write("packs/de_DE.dic", "1\nHaus/S\n");
+        write(".languagecheck/dictionary.de.txt", "Zorbhaus/Haus\n");
+
+        let mut child = server();
+        initialize(&mut child, dir.path(), &dir.path().join("index.db"));
+        let text = "Haus Zorbhaus Zorbhauses Hauss\n";
+        let answer = check(&mut child, 2, text, None, None);
+        let marked: Vec<&str> = answer
+            .diagnostics
+            .iter()
+            .map(|d| &text[d.start_byte as usize..d.end_byte as usize])
+            .collect();
+        child.kill().ok();
+        child.wait().ok();
+
+        assert_eq!(marked, ["Hauss"], "with {setting}");
+    }
+}

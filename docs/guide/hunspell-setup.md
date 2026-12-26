@@ -110,6 +110,8 @@ in.
 | `search_paths`     | `string[]`          | `[]`    | Extra directories, searched before the platform's own            |
 | `auto_install`     | `bool`              | `false` | Fetch a missing pack without asking                              |
 
+A relative path in `dictionary_paths` or `search_paths` is read from the workspace root.
+
 `auto_install` is off because a dictionary is a third-party download under its
 own license, and that is a decision to put to you rather than make for you.
 

@@ -1116,6 +1116,14 @@ impl Config {
         if let Some(proselint_config) = &self.engines.proselint.config {
             self.engines.proselint.config = Some(absolute(proselint_config));
         }
+        let hunspell = &mut self.engines.hunspell;
+        for path in hunspell
+            .search_paths
+            .iter_mut()
+            .chain(hunspell.dictionary_paths.values_mut())
+        {
+            *path = absolute(path);
+        }
         for plugin in &mut self.engines.wasm_plugins {
             plugin.path = absolute(&plugin.path);
         }
