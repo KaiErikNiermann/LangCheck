@@ -415,6 +415,7 @@ A misspelling of one of your words is offered that word first, in the case you t
 - When the engine has a word closer to the typo than any of yours, that one stays first and yours come after it. `fix` applies the first suggestion.
 - At most three of your words are offered, closest first. Words longer than 64 letters are left out.
 - Only the word itself is offered, not the forms accepted with it (see [Morphology](#morphology)). A possessive keeps its ending.
+- In a hyphenated word of yours the misspelled part is corrected: with `Zorblat-Fizz` listed, the `Fiz` in `Zorblat-Fiz` suggests `Fizz`.
 - A word that differs from yours in its capitals alone, which only a list for one language reports, gets your spelling. A word ruled out with `*` is never offered.
 
 ## Morphology

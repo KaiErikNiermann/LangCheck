@@ -296,6 +296,22 @@ fn a_byte_order_mark_is_no_part_of_the_first_word() {
     ));
     assert_eq!(dictionary(&dir), "Zorbblat\n");
 }
+/// Harper reports the parts of a compound, and has no word for either.
+#[test]
+fn a_slip_in_a_listed_compound_is_offered_the_listed_part() {
+    let dir = workspace(&[
+        (".languagecheck/dictionary.txt", "Zorblat-Fizz\n"),
+        ("doc.md", "We saw Zorblat-Fiz and Zorbalt-Fizz here.\n"),
+    ]);
+    let found = suggestions(&dir);
+    for (part, right) in [("Fiz", "Fizz"), ("Zorbalt", "Zorblat")] {
+        let offered = &found.iter().find(|(text, _)| text == part).expect(part).1;
+        assert_eq!(offered[0], right, "{found:?}");
+    }
+    let listed = found.iter().filter(|(text, _)| text == "Zorblat");
+    assert!(listed.into_iter().all(|(_, offered)| offered.is_empty()));
+}
+
 /// As some programs on macOS write it: the letter, and then its accent.
 #[test]
 fn a_word_with_its_accents_apart_is_one_word() {

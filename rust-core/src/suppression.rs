@@ -358,12 +358,22 @@ pub fn retain_visible(
 fn suggest_own_words(diagnostics: &mut [Diagnostic], text: &str, dictionary: &Dictionary) {
     for diagnostic in diagnostics {
         if is_spelling_category(&diagnostic.unified_id) {
-            let word = safe_slice(
-                text,
-                diagnostic.start_byte as usize,
-                diagnostic.end_byte as usize,
-            );
-            add_own(&mut diagnostic.suggestions, dictionary.near(word), word);
+            let start = diagnostic.start_byte as usize;
+            let end = diagnostic.end_byte as usize;
+            match dictionary.near_in_compound(text, start, end) {
+                // As listed: what the engine has instead would make a new slip of it.
+                Some(own) if own.is_empty() => diagnostic.suggestions.clear(),
+                // The rest of the compound says which word is meant, however near the
+                // engine's is.
+                Some(own) => {
+                    diagnostic.suggestions.retain(|s| !own.contains(s));
+                    diagnostic.suggestions.splice(0..0, own);
+                }
+                None => {
+                    let word = safe_slice(text, start, end);
+                    add_own(&mut diagnostic.suggestions, dictionary.near(word), word);
+                }
+            }
         }
     }
 }

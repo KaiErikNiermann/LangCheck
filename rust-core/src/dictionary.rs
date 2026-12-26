@@ -566,6 +566,39 @@ impl Dictionary {
         })
     }
 
+    /// What the word at `start..end` of `text` should be, when it is one part of a compound
+    /// that is a slip of one of the user's: `Fizz` for the `Fiz` of `Zorblat-Fiz`.
+    ///
+    /// `None` when no listed compound is near. An empty list when the slip is in another
+    /// part: this one is written as listed.
+    #[must_use]
+    pub fn near_in_compound(&self, text: &str, start: usize, end: usize) -> Option<Vec<String>> {
+        let whole = widened(text, start, end, |c| HYPHENS.contains(&c))?;
+        let before = text[whole.start..start].matches(HYPHENS).count();
+        let compound = composed(&text[whole]).replace(HYPHENS, "-");
+        let parts = compound.split('-').count();
+        let part = composed(&text[start..end]);
+        if parts < 2 || compound.split('-').nth(before) != Some(&*part) {
+            return None;
+        }
+        let near: Vec<String> = self
+            .near(&compound)
+            .iter()
+            .filter(|own| own.split(HYPHENS).count() == parts)
+            .filter_map(|own| own.split(HYPHENS).nth(before).map(str::to_string))
+            .collect();
+        if near.first()? == &*part {
+            return Some(Vec::new());
+        }
+        let mut offered = Vec::new();
+        for own in near {
+            if own != part && !offered.contains(&own) {
+                offered.push(own);
+            }
+        }
+        Some(offered)
+    }
+
     /// The words of the user's own lists, their wordlists and the site's
     /// dictionary that are close to `word`, closest first, as they were typed.
     #[must_use]
@@ -886,6 +919,31 @@ mod tests {
         dict.add_word("Krözlig-Blorp").unwrap();
         assert!(dict.contains_around("Die Kro\u{308}zlig-Blorp.", 14, 19));
         assert_eq!(dict.near("Kro\u{308}zlig-Blorb"), ["Krözlig-Blorp"]);
+    }
+
+    #[test]
+    fn a_slip_in_one_part_of_a_compound_is_put_right_in_that_part() {
+        let mut dict = Dictionary::new();
+        dict.add_word("Zorblat-Fizz").unwrap();
+        let near = |text: &str, part: &str| {
+            let start = text.find(part).unwrap();
+            dict.near_in_compound(text, start, start + part.len())
+        };
+        let fizz = Some(vec!["Fizz".to_string()]);
+        assert_eq!(near("We saw Zorblat-Fiz here.", "Fiz"), fizz);
+        assert_eq!(near("We saw Zorblat\u{2011}Fiz here.", "Fiz"), fizz);
+        assert_eq!(near("We saw Zorblat-Fiz here.", "Zorblat"), Some(vec![]));
+        assert_eq!(
+            near("Zorbalt-Fizz", "Zorbalt"),
+            Some(vec!["Zorblat".into()])
+        );
+        for (text, part) in [
+            ("We saw Fiz here.", "Fiz"),
+            ("We saw Quux-Fiz here.", "Fiz"),
+            ("We saw Zorblat-Fiz-Quux here.", "Fiz"),
+        ] {
+            assert_eq!(near(text, part), None, "{text}");
+        }
     }
 
     #[test]
