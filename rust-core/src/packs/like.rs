@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 use super::{PackError, ResolvedPack};
+use crate::languages::primary_subtag;
 
 /// The words of a user in a Hunspell dictionary.
 pub struct WordsLike {
@@ -44,16 +45,29 @@ impl WordsLike {
             |dic: &str| spellbook::Dictionary::new(&aff, dic).map_err(|e| malformed(e.to_string()));
         let without = parse(&dic)?;
 
+        let plurals: Vec<(String, String)> = if primary_subtag(&pack.language) == "de" {
+            pairs
+                .iter()
+                .flat_map(|(word, model)| umlaut_plurals(word, model))
+                // `Läufer` is no plural of `Lauf`: it has a genitive, as a noun of its own.
+                .filter(|(_, plural)| !without.check(&format!("{plural}s")))
+                .collect()
+        } else {
+            Vec::new()
+        };
         let models = pairs
             .iter()
+            .chain(&plurals)
             .flat_map(|(_, model)| [Some(model.clone()), with_other_first_case(model)])
             .flatten();
         let flags = flags_of(&dic, models);
         let mut lines = Vec::new();
         let mut unknown = Vec::new();
-        for (index, (word, model)) in pairs.iter().enumerate() {
+        for (index, (word, model)) in pairs.iter().chain(&plurals).enumerate() {
             let Some(own) = flags.get(model).filter(|entries| !entries.is_empty()) else {
-                unknown.push(index);
+                if index < pairs.len() {
+                    unknown.push(index);
+                }
                 continue;
             };
             lines.extend(own.iter().map(|flags| format!("{word}/{flags}")));
@@ -88,6 +102,66 @@ impl WordsLike {
     #[must_use]
     pub fn accepts(&self, word: &str) -> bool {
         self.alone.check(word) || (self.with.check(word) && !self.without.check(word))
+    }
+}
+
+/// The plurals with an umlaut that `model` could have, each after the same one of `word`:
+/// `Zorbmänner` and `Männer` for `Zorbmann/Mann`.
+///
+/// The German dictionary has most of them as entries of their own, and only that says
+/// which one is right: `Höfe`, and not `Höfer`. `word` has to end like `model` from the
+/// vowel on, as it does for the other forms.
+fn umlaut_plurals(word: &str, model: &str) -> Vec<(String, String)> {
+    let is_noun = |word: &str| word.chars().next().is_some_and(char::is_uppercase);
+    if !is_noun(word) || !is_noun(model) {
+        return Vec::new();
+    }
+    // `Vogel`, `Hammer` and `Garten` change their vowel alone.
+    let stem = ["el", "er", "en"]
+        .iter()
+        .find_map(|ending| model.strip_suffix(ending));
+    let endings: &[&str] = if stem.is_some() { &[""] } else { &["e", "er"] };
+    let Some((at, umlaut, vowels)) = last_umlaut(stem.unwrap_or(model)) else {
+        return Vec::new();
+    };
+    let tail = &model[at..];
+    let Some(cut) = word.len().checked_sub(tail.len()) else {
+        return Vec::new();
+    };
+    if word.get(cut..).map(str::to_lowercase) != Some(tail.to_lowercase()) {
+        return Vec::new();
+    }
+    let changed = |word: &str, at: usize| {
+        let umlaut = if word[at..].starts_with(char::is_uppercase) {
+            umlaut.to_uppercase().to_string()
+        } else {
+            umlaut.to_string()
+        };
+        format!("{}{umlaut}{}", &word[..at], &word[at + vowels..])
+    };
+    let (word, model) = (changed(word, cut), changed(model, at));
+    endings
+        .iter()
+        .map(|ending| (format!("{word}{ending}"), format!("{model}{ending}")))
+        .collect()
+}
+
+/// The last vowel of `stem` if it can take an umlaut: where it is, what it becomes, and
+/// how many letters that replaces (`Saal`, `Säle`).
+fn last_umlaut(stem: &str) -> Option<(usize, char, usize)> {
+    let is_vowel = |c: char| "aeiouyäöü".contains(c);
+    let lower = |c: char| c.to_lowercase().next().unwrap_or(c);
+    let (last, vowel) = stem.char_indices().rfind(|(_, c)| is_vowel(lower(*c)))?;
+    let vowel = lower(vowel);
+    let before = stem[..last].char_indices().next_back();
+    match (before.map(|(at, c)| (at, lower(c))), vowel) {
+        (Some((at, 'a')), 'u') => Some((at, 'ä', 1)),
+        (Some((at, 'a')), 'a') => Some((at, 'ä', 2)),
+        (Some((_, 'e')), 'u') => None,
+        (_, 'a') => Some((last, 'ä', 1)),
+        (_, 'o') => Some((last, 'ö', 1)),
+        (_, 'u') => Some((last, 'ü', 1)),
+        _ => None,
     }
 }
 
@@ -128,7 +202,9 @@ mod tests {
         COMPOUNDEND z\nONLYINCOMPOUND o\n\
         SFX S Y 1\nSFX S 0 es .\n\
         SFX P Y 1\nSFX P aus äuser aus\n";
-    const DIC: &str = "7\nHaus/SPx\nhaus/SPoz\nTür/x\ntür/oz\nArm/Sx\narm/P\nalt\n";
+    const DIC: &str = "7\nHaus/SPx\nhaus/SPoz\nTür/x\ntür/oz\nArm/Sx\narm/P\nalt\n\
+        Mann/Sx\nMänner/x\nmänner/oz\nHof/S\nHöfe\nVogel\nVögel\nSaal\nSäle\nArzt\nÄrzte\n\
+        Lauf\nLäufe\nLäufer\nLäufers\nBar\nBär\nBaum\nBäume\nFreund\nFreunde\n";
 
     fn like(pairs: &[(&str, &str)]) -> (WordsLike, Vec<usize>) {
         let dir = tempfile::tempdir().unwrap();
@@ -146,6 +222,43 @@ mod tests {
             .map(|(word, model)| ((*word).to_string(), (*model).to_string()))
             .collect();
         WordsLike::new(&pack, &pairs).unwrap()
+    }
+
+    #[test]
+    fn a_plural_the_dictionary_lists_by_itself_is_a_form_too() {
+        for (word, model, forms) in [
+            (
+                "Zorbmann",
+                "Mann",
+                &["Zorbmänner", "Zorbmännertür", "Türzorbmänner"][..],
+            ),
+            ("Glorphof", "Hof", &["Glorphöfe"]),
+            ("Vlarzt", "Arzt", &["Vlärzte"]),
+            ("Zorbvogel", "Vogel", &["Zorbvögel"]),
+            ("Zorbsaal", "Saal", &["Zorbsäle"]),
+            ("Quaum", "Baum", &["Quäume"]),
+            ("Zorblauf", "Lauf", &["Zorbläufe"]),
+        ] {
+            let (words, unknown) = like(&[(word, model)]);
+            assert_eq!(unknown, [0usize; 0], "{word}");
+            for form in forms {
+                assert!(words.accepts(form), "{form}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_noun_of_its_own_is_no_plural() {
+        for (word, model, other) in [
+            ("Zorblauf", "Lauf", "Zorbläufer"),
+            ("Zorbbar", "Bar", "Zorbbär"),
+            ("Zorbmann", "Mann", "Zorbmänn"),
+            ("Zorbfreund", "Freund", "Zorbfreünde"),
+            // It does not end like its model, so there is no telling.
+            ("Zorbix", "Mann", "Zorbixer"),
+        ] {
+            assert!(!like(&[(word, model)]).0.accepts(other), "{other}");
+        }
     }
 
     #[test]

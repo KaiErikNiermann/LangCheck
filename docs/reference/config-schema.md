@@ -394,12 +394,14 @@ These need the Hunspell dictionary of the language, which says how the model wor
 | Line in `dictionary.de.txt` | Accepts, among others | Still reports |
 |-----------------------------|-----------------------|---------------|
 | `Zorbhaus/Haus`             | `Zorbhäuser`, `Zorbhäusern`, `Zorbhauses`, `Zorbhaustür`, `Glaszorbhaus` | `Zorbhauser`, `zorbhaus` |
+| `Zorbmann/Mann`             | `Zorbmänner`, `Zorbmännern`, `Zorbmanns` | `Zorbmanner` |
 | `zorben/leben`              | `zorbt`, `zorbte`, `zorbend`, `Zorben` | `gezorbt` |
 | `gezorbt/gelebt`            | `gezorbt`, `gezorbte`, `gezorbten` | |
 | `zorbig/billig`             | `zorbige`, `zorbigere`, `zorbigsten` | `zorbigs` |
 | `Zorbfrauen/Frauen`         | `Zorbfrauenhaus`      | |
 
 - A compound is accepted where the model word forms one: with the new word first, in the middle or last.
+- A German plural with an umlaut is found where the dictionary lists the model's by itself: `Männer`, `Höfe`, `Vögel`. The new word has to end like its model from that vowel on.
 - The dictionary has some forms as entries of their own, and each needs its own line: the participle of a verb (`gelebt`, `abgelegt`), the changed stems of a strong one (`fährt`, `fuhr`), and the linked first part of a compound (`Frauen-`, `Kinder-`).
 
 ### Suggestions from your words
