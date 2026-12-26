@@ -82,10 +82,15 @@ pub(super) fn parts_words(markup: &str) -> bool {
         || markup == "]["
         || SPACES.iter().any(|space| markup.contains(space))
         || has_tie(markup)
+        // By its name alone: looking for the end of every `<` takes quadratic time on a
+        // text full of them.
         || markup
-            .match_indices(['<', '&'])
-            .filter_map(|(at, _)| split_first(&markup[at..]))
-            .any(|(first, _)| matches!(edge_of(first), Edge::Separates))
+            .match_indices('<')
+            .any(|(at, _)| tag_name(&markup[at..]).is_some_and(is_line_break))
+        || markup.match_indices('&').any(|(at, _)| {
+            let rest = &markup[at..];
+            reference_len(rest).is_some_and(|len| matches!(edge_of(&rest[..len]), Edge::Separates))
+        })
 }
 
 /// Whether LaTeX takes the space after `markup` as the end of a command: `Stra\ss e` is one
@@ -125,10 +130,14 @@ fn edge_of(markup: &str) -> Edge {
         return edge_of_reference(reference.trim_end_matches(';'));
     }
     match tag_name(markup) {
-        Some(name) if name.eq_ignore_ascii_case("br") => Edge::Separates,
+        Some(name) if is_line_break(name) => Edge::Separates,
         Some(name) if SHOWN_AS_IS.iter().any(|tag| name.eq_ignore_ascii_case(tag)) => Edge::Joins,
         _ => Edge::Transparent,
     }
+}
+
+const fn is_line_break(tag: &str) -> bool {
+    tag.eq_ignore_ascii_case("br")
 }
 
 fn edge_of_reference(name: &str) -> Edge {
@@ -297,6 +306,15 @@ mod tests {
         ] {
             assert!(!parts_words(markup), "{markup}");
         }
+    }
+
+    #[test]
+    fn unclosed_tags_take_no_quadratic_time() {
+        let markup = "<b &a".repeat(200_000);
+        let started = std::time::Instant::now();
+        assert!(!parts_words(&markup));
+        // A few milliseconds; minutes when each `<` is followed to the end.
+        assert!(started.elapsed().as_secs() < 5);
     }
 
     #[test]
