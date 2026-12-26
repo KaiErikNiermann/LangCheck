@@ -1,4 +1,5 @@
 mod bibtex;
+mod composed;
 mod forester;
 pub mod gap;
 mod html;

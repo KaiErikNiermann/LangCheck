@@ -262,8 +262,36 @@ impl Orchestrator {
     }
 
     /// [`Self::check_batch`], told what document the prose came from.
-    #[allow(clippy::too_many_lines)]
     pub async fn check_batch_in(
+        &mut self,
+        texts: &[Passage],
+        language: &str,
+        context: &CheckContext,
+    ) -> Result<Vec<Vec<Diagnostic>>> {
+        let composed: Vec<_> = texts.iter().map(Passage::composed).collect();
+        if composed.iter().all(Option::is_none) {
+            return self.check_passages(texts, language, context).await;
+        }
+        let (read, letters): (Vec<Passage>, Vec<_>) = composed
+            .into_iter()
+            .zip(texts)
+            .map(|(composed, typed)| match composed {
+                Some((read, letters)) => (read, Some(letters)),
+                None => (typed.clone(), None),
+            })
+            .unzip();
+        let mut checked = self.check_passages(&read, language, context).await?;
+        for (found, letters) in checked.iter_mut().zip(letters) {
+            if let Some(letters) = letters {
+                letters.put_back(found);
+            }
+        }
+        Ok(checked)
+    }
+
+    /// Check `texts`, whose letters are composed.
+    #[allow(clippy::too_many_lines)]
+    async fn check_passages(
         &mut self,
         texts: &[Passage],
         language: &str,

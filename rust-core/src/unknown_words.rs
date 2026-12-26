@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::checker::Diagnostic;
 use crate::dictionary::is_one_word;
-use crate::text_util::safe_slice;
+use crate::text_util::{composed, safe_slice};
 
 /// How many suggestions are kept for a word.
 const SUGGESTIONS: usize = 3;
@@ -51,7 +51,7 @@ impl UnknownWords {
         let mut found: Vec<&Diagnostic> = diagnostics
             .iter()
             .filter(|d| d.unified_id.starts_with("spelling."))
-            .filter(|d| is_one_word(flagged(text, d)))
+            .filter(|d| is_one_word(&composed(flagged(text, d))))
             .collect();
         found.sort_by_key(|d| (d.start_byte, Reverse(d.end_byte)));
 
@@ -61,7 +61,7 @@ impl UnknownWords {
                 continue;
             }
             counted_to = d.end_byte;
-            self.count(file, flagged(text, d), &d.suggestions);
+            self.count(file, &composed(flagged(text, d)), &d.suggestions);
         }
     }
 

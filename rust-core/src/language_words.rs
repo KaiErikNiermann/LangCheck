@@ -23,6 +23,7 @@ use crate::languages::primary_subtag;
 use crate::morphology::{analogy, is_english};
 use crate::packs::like::WordsLike;
 use crate::packs::{PackError, PackRegistry, catalogue};
+use crate::text_util::{composed, without_bom};
 
 /// What the language files of a workspace say.
 #[derive(Debug, Clone, Default)]
@@ -167,7 +168,7 @@ impl LanguageWords {
         const BOTH: &str =
             "one line accepts this word and another rules it out with `*`; it is not accepted";
         let mut waiting = Vec::new();
-        for (index, line) in crate::text_util::without_bom(content).lines().enumerate() {
+        for (index, line) in composed(without_bom(content)).lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;

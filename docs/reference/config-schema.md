@@ -358,6 +358,8 @@ Each added word goes on a new line at the end, written as it was typed, and your
 comments (lines starting with `#`) and the order of the lines stay as they are.
 Matching ignores case.
 
+An accent typed as a character of its own (`o` and then `¨`) is the same letter as `ö`, in the lists and in the text.
+
 In this file and in every wordlist, each word goes on its own line. A line with
 several words never matches, and is warned about on the command line and in the
 server log.

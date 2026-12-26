@@ -296,3 +296,15 @@ fn a_byte_order_mark_is_no_part_of_the_first_word() {
     ));
     assert_eq!(dictionary(&dir), "Zorbblat\n");
 }
+/// As some programs on macOS write it: the letter, and then its accent.
+#[test]
+fn a_word_with_its_accents_apart_is_one_word() {
+    let text = "We saw Kro\u{308}zlig and a nai\u{308}ve recieve here.\n";
+    let dir = workspace(&[("doc.md", text)]);
+    let unknown = ["dictionary", "unknown", ".", "--bare"];
+    assert_eq!(stdout(&run(&dir, &unknown, "")), "Krözlig\nrecieve\n");
+    stdout(&run(&dir, &["dictionary", "add", "Krözlig"], ""));
+    let found = suggestions(&dir);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].0, "recieve");
+}

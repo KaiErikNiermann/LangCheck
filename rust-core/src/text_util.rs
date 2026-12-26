@@ -1,6 +1,10 @@
 //! Small shared text utilities: byte-offset–safe string handling, and the shared
 //! reading of an engine's `suggestions` list.
 
+use std::borrow::Cow;
+
+use unicode_normalization::UnicodeNormalization as _;
+
 /// `text` without the byte order mark some Windows programs start a file with. It is no
 /// whitespace to `trim`, and would be the first letter of the first word.
 #[must_use]
@@ -68,6 +72,19 @@ pub fn min_suggestion_distance(token: &str, suggestions: &[String]) -> Option<us
         .filter(|s| !s.chars().any(char::is_whitespace))
         .map(|s| strsim::damerau_levenshtein(&lowered, &s.to_lowercase()))
         .min()
+}
+
+/// `text` with each letter and its accents as one character where there is one (NFC).
+///
+/// `ö` can also be written as an `o` and a combining mark, which some programs on macOS
+/// do. Both look alike, and word lists are compared by character.
+#[must_use]
+pub fn composed(text: &str) -> Cow<'_, str> {
+    if unicode_normalization::is_nfc(text) {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(text.nfc().collect())
+    }
 }
 
 #[cfg(test)]

@@ -3685,6 +3685,7 @@ dependencies = [
  "tree-sitter-language",
  "tree-sitter-md",
  "tree-sitter-rst",
+ "unicode-normalization",
  "whatlang",
 ]
 

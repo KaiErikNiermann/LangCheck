@@ -12,6 +12,7 @@ use crate::morphology::{self, HYPHENS};
 use crate::near_words::NearWords;
 use crate::packs::PackRegistry;
 use crate::site_dictionary::SiteWords;
+use crate::text_util::{composed, without_bom};
 
 /// An apostrophe as it stands in a word, `d'Quaz`, typed or typeset.
 const APOSTROPHES: [char; 2] = ['\'', '\u{2019}'];
@@ -255,9 +256,10 @@ impl Dictionary {
 
     /// Replaces the site's words.
     pub fn set_site_words(&mut self, words: &[String]) {
+        let words: Vec<_> = words.iter().map(|word| composed(word)).collect();
         self.site_words = words.iter().map(|w| w.to_lowercase()).collect();
         self.site_typed.clear();
-        for word in words {
+        for word in &words {
             note_spelling(&mut self.site_typed, word);
         }
         self.near.take();
@@ -268,6 +270,7 @@ impl Dictionary {
     /// replaces them all: the word a user just asked to add to the site's
     /// dictionary, applied before the site has it.
     fn add_site_word(&mut self, word: &str) {
+        let word = &*composed(word);
         let lower = word.to_lowercase();
         let forms = self.forms_of([&lower], Origin::Chosen);
         self.site_derived.extend(forms);
@@ -390,7 +393,7 @@ impl Dictionary {
     /// file linked out of the workspace is refused, and a new file is created
     /// without following anything already at its path.
     pub fn add_to_wordlist(&mut self, path: &Path, base: &Path, word: &str) -> Result<()> {
-        let word = single_word(word)?;
+        let word = &*composed(single_word(word)?);
         let resolved = Self::writable_wordlist(path, base)?;
         append_word(&resolved, std::fs::read_to_string(&resolved)?, word)?;
         let lower = word.to_lowercase();
@@ -491,7 +494,7 @@ impl Dictionary {
     /// When `word` is not a single word, which could never match, or the file cannot
     /// be written.
     pub fn add_word(&mut self, word: &str) -> Result<()> {
-        let word = single_word(word)?;
+        let word = &*composed(single_word(word)?);
         let lower = word.to_lowercase();
         if self.user_words.insert(lower.clone()) {
             let forms = self.forms_of([&lower], Origin::Chosen);
@@ -527,6 +530,7 @@ impl Dictionary {
     /// as one word, others split it.
     #[must_use]
     pub fn contains(&self, word: &str) -> bool {
+        let word = &*composed(word);
         let known = |word: &str| self.is_known(word) || self.is_known_compound(word);
         !self.refuses(word)
             && (known(word)
@@ -539,25 +543,20 @@ impl Dictionary {
     /// Whether the user ruled `word` out, so that no list or guess may accept it.
     #[must_use]
     pub fn refuses(&self, word: &str) -> bool {
-        self.use_own && self.language_words.refuses(word)
+        self.use_own && self.language_words.refuses(&composed(word))
     }
 
     /// Whether the word at `start..end` of `text` is part of an entry with a hyphen or an
     /// apostrophe in it.
     ///
     /// Engines that split there report the `blorv` of `quasi-blorv`, or the `Quaz` of
-    /// `d'Quaz`, which an entry for the whole does not match. Only that entry counts: `blorv` alone, or in
-    /// another compound, is still unknown.
+    /// `d'Quaz`, which an entry for the whole does not match. Only that entry counts:
+    /// `blorv` alone, or in another compound, is still unknown.
     #[must_use]
     pub fn contains_around(&self, text: &str, start: usize, end: usize) -> bool {
-        let (Some(before), Some(after)) = (text.get(..start), text.get(end..)) else {
-            return false;
-        };
-        let part =
-            |c: char| c.is_alphanumeric() || HYPHENS.contains(&c) || APOSTROPHES.contains(&c);
-        let from = before.trim_end_matches(part).len();
-        let to = text.len() - after.trim_start_matches(part).len();
-        text.get(from..to).is_some_and(|whole| {
+        let joins = |c: char| HYPHENS.contains(&c) || APOSTROPHES.contains(&c);
+        widened(text, start, end, joins).is_some_and(|whole| {
+            let whole = composed(&text[whole]);
             let whole = whole.trim_matches(APOSTROPHES).replace(HYPHENS, "-");
             whole.len() > end - start
                 && whole.contains(|c: char| c == '-' || APOSTROPHES.contains(&c))
@@ -589,7 +588,7 @@ impl Dictionary {
                     .map(String::as_str),
             )
         });
-        index.closest(word)
+        index.closest(&composed(word))
     }
 
     /// Look a single token up in every list. Only the files named for a language
@@ -682,6 +681,22 @@ impl Dictionary {
         let content = std::fs::read_to_string(&path)?;
         append_word(&path, content, word)
     }
+}
+
+/// The word at `start..end` of `text` with what stands against it, over the signs that
+/// `joins` holds of.
+fn widened(
+    text: &str,
+    start: usize,
+    end: usize,
+    joins: impl Fn(char) -> bool,
+) -> Option<std::ops::Range<usize>> {
+    let part = |c: char| {
+        c.is_alphanumeric() || joins(c) || unicode_normalization::char::is_combining_mark(c)
+    };
+    let from = text.get(..start)?.trim_end_matches(part).len();
+    let to = text.len() - text.get(end..)?.trim_start_matches(part).len();
+    (from <= to).then_some(from..to)
 }
 
 /// Whether an accepted word brings its inflections under `config`.
@@ -781,7 +796,7 @@ fn parse_wordlist_into(
 ) -> Option<String> {
     let mut first = None;
     let mut unusable = 0;
-    for (index, line) in crate::text_util::without_bom(content).lines().enumerate() {
+    for (index, line) in composed(without_bom(content)).lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -854,6 +869,24 @@ pub mod bundled {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_letter_with_its_accent_apart_is_the_same_letter() {
+        let (typed, one) = ("Kro\u{308}zlig", "Krözlig");
+        for (listed, looked_up) in [(typed, one), (one, typed)] {
+            let mut dict = Dictionary::new();
+            dict.add_word(listed).unwrap();
+            assert!(dict.contains(looked_up));
+            assert_eq!(dict.words().collect::<Vec<_>>(), ["krözlig"]);
+            let mut dict = Dictionary::new();
+            dict.set_site_words(&[listed.to_string()]);
+            assert!(dict.contains(looked_up));
+        }
+        let mut dict = Dictionary::new();
+        dict.add_word("Krözlig-Blorp").unwrap();
+        assert!(dict.contains_around("Die Kro\u{308}zlig-Blorp.", 14, 19));
+        assert_eq!(dict.near("Kro\u{308}zlig-Blorb"), ["Krözlig-Blorp"]);
+    }
 
     #[test]
     fn a_part_beside_an_apostrophe_is_known_by_the_whole() {
