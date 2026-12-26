@@ -52,9 +52,13 @@ export async function activate(context: vscode.ExtensionContext) {
 
     // Parts that call each other do so through these closures, which only
     // run once activation has built everything they name.
+    // A panel checks whatever editor it was opened over, which can be a file
+    // of any kind: the core would read one it has no grammar for as Markdown.
+    const checkFromPanel = (document: vscode.TextDocument): Promise<number> =>
+        isCheckable(document) ? checker.check(document) : Promise.resolve(0);
     const speedFix: SpeedFixPanel = new SpeedFixPanel({
         context, store, fixTarget,
-        actions: speedFixActions(() => actions, () => checker),
+        actions: speedFixActions(() => actions, () => ({ check: checkFromPanel })),
     });
     // What every diagnostics change refreshes, in this order.
     store.onChange(() => inlayHintEmitter.fire());
@@ -67,7 +71,7 @@ export async function activate(context: vscode.ExtensionContext) {
     store.onChange(() => words.update());
     const inspector = new InspectorPanel({
         context, store, results, fixTarget, inspectorLog,
-        check: document => checker.check(document),
+        check: checkFromPanel,
         listConfigFiles: async () => {
             const listing = await core.listConfigFiles();
             return listing && { listing };

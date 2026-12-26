@@ -99,6 +99,43 @@ suite('excluded paths', () => {
         }
     });
 
+    // Opening a panel checks the document in front of it, and did so without
+    // asking whether that is a kind of file this extension checks: the core
+    // read any YAML as Markdown, the config included.
+    for (const [panel, command] of [
+        ['the Inspector', 'language-check.openInspector'],
+        ['SpeedFix', 'language-check.openSpeedFix'],
+    ] as const) {
+        for (const name of ['.languagecheck.yaml', 'other.yaml']) {
+            test(`opening ${panel} over ${name} does not check it`, async function () {
+                this.timeout(BUDGET_MS + 30_000);
+                const kept = fixture('kept.md');
+                await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+                await openInEditor(kept);
+                await eventually(
+                    'the ordinary document to be checked first, so the core is known to be up',
+                    () => (ourDiagnostics(kept).length > 0 ? true : undefined),
+                    BUDGET_MS,
+                );
+
+                const uri = fixture(name);
+                await openInEditor(uri);
+                await vscode.commands.executeCommand(command);
+                await new Promise(resolve => setTimeout(resolve, 5_000));
+
+                assert.deepStrictEqual(ourDiagnostics(uri).map(d => d.message), []);
+            });
+        }
+    }
+
+    test('the config is not checked when asked to either', async function () {
+        this.timeout(BUDGET_MS);
+        const uri = fixture('.languagecheck.yaml');
+        await openInEditor(uri);
+        await vscode.commands.executeCommand('language-check.checkDocument');
+        assert.deepStrictEqual(ourDiagnostics(uri).map(d => d.message), []);
+    });
+
     test('Exclude Current File has reloaded by the time the command returns', async function () {
         this.timeout(BUDGET_MS + 30_000);
         // The command announced the reload and returned without waiting for
