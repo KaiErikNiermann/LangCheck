@@ -170,7 +170,7 @@ naming an existing pair under `dictionary_paths`.
 |-------------|------------|----------|--------------------------------------|
 | `name`      | `string`   | Yes      | Display name                         |
 | `command`   | `string`   | Yes      | Path to executable                   |
-| `args`      | `string[]` | No       | Command-line arguments               |
+| `args`      | `string[]` | No       | Command-line arguments; the checker runs in the workspace root, so a relative path starts there |
 | `extensions`| `string[]` | No       | File extensions to check (empty=all) |
 | `languages` | `string[]` | No       | BCP-47 tags to check (empty=all)     |
 

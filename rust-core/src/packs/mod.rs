@@ -268,38 +268,23 @@ impl PackRegistry {
     pub fn fingerprint(&self, languages: &[String]) -> u64 {
         let mut parts: Vec<String> = Vec::new();
 
-        let describe = |path: &Path| -> String {
-            std::fs::metadata(path).map_or_else(
-                |_| "missing".to_string(),
-                |meta| {
-                    let modified = meta
-                        .modified()
-                        .ok()
-                        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                        .map_or(0, |d| d.as_secs());
-                    format!("{}:{modified}", meta.len())
-                },
-            )
-        };
-
         if languages.is_empty() {
-            // Discovery mode: any pack in the managed directory may be used,
-            // so the directory's contents are what matters.
-            if let Some(dir) = managed_dir()
-                && let Ok(entries) = std::fs::read_dir(&dir)
+            // Discovery mode: any pack in any of the folders may be used, so what they hold
+            // is what matters. An override may be a stem, which stands beside its files.
+            let overrides = self.overrides.iter().filter_map(|(_, path)| {
+                if path.is_dir() {
+                    Some(path.as_path())
+                } else {
+                    path.parent()
+                }
+            });
+            for dir in self
+                .search_paths
+                .iter()
+                .map(PathBuf::as_path)
+                .chain(overrides)
             {
-                let mut listed: Vec<String> = entries
-                    .flatten()
-                    .map(|entry| {
-                        format!(
-                            "{}={}",
-                            entry.file_name().to_string_lossy(),
-                            describe(&entry.path())
-                        )
-                    })
-                    .collect();
-                listed.sort_unstable();
-                parts.extend(listed);
+                parts.extend(crate::file_stamp::of_folder(dir, false));
             }
         } else {
             for language in languages {
@@ -307,8 +292,8 @@ impl PackRegistry {
                     Ok(pack) => parts.push(format!(
                         "{language}={}|{}|{}",
                         pack.stem,
-                        describe(&pack.aff),
-                        describe(&pack.dic),
+                        crate::file_stamp::of_file(&pack.aff),
+                        crate::file_stamp::of_file(&pack.dic),
                     )),
                     Err(_) => parts.push(format!("{language}=none")),
                 }

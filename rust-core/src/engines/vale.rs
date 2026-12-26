@@ -2,18 +2,24 @@ use crate::checker::{Diagnostic, Severity};
 use anyhow::{Result, bail};
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use tracing::debug;
 
 use super::{Engine, subprocess};
 
 pub struct ValeEngine {
     config_path: Option<String>,
+    /// The workspace, where it runs.
+    folder: Option<PathBuf>,
 }
 
 impl ValeEngine {
     #[must_use]
-    pub const fn new(config_path: Option<String>) -> Self {
-        Self { config_path }
+    pub const fn new(config_path: Option<String>, folder: Option<PathBuf>) -> Self {
+        Self {
+            config_path,
+            folder,
+        }
     }
 }
 
@@ -129,7 +135,7 @@ impl Engine for ValeEngine {
 
         // Failures are errors, not empty answers: an empty answer is cached
         // and reads as clean prose. The orchestrator logs and reports them.
-        let output = subprocess::run(&mut cmd, text.as_bytes()).await?;
+        let output = subprocess::run(&mut cmd, self.folder.as_deref(), text.as_bytes()).await?;
 
         // Vale exit code 2 = runtime error; 0 or 1 = normal
         if output.status.code() == Some(2) {
@@ -347,7 +353,7 @@ The word naïve here";
     #[tokio::test]
     #[ignore]
     async fn vale_engine_live() -> Result<()> {
-        let mut engine = ValeEngine::new(Some("/tmp/vale-test/.vale.ini".to_string()));
+        let mut engine = ValeEngine::new(Some("/tmp/vale-test/.vale.ini".to_string()), None);
         let text = "We would like to utilize this.";
         let diagnostics = engine.check(text, "en-US").await?;
 

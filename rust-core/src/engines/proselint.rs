@@ -2,18 +2,24 @@ use crate::checker::{Diagnostic, Severity};
 use anyhow::{Result, bail};
 use serde::Deserialize;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use tracing::{debug, warn};
 
 use super::{Engine, subprocess};
 
 pub struct ProselintEngine {
     config_path: Option<String>,
+    /// The workspace, where it runs.
+    folder: Option<PathBuf>,
 }
 
 impl ProselintEngine {
     #[must_use]
-    pub const fn new(config_path: Option<String>) -> Self {
-        Self { config_path }
+    pub const fn new(config_path: Option<String>, folder: Option<PathBuf>) -> Self {
+        Self {
+            config_path,
+            folder,
+        }
     }
 }
 
@@ -100,7 +106,7 @@ impl Engine for ProselintEngine {
 
         // Failures are errors, not empty answers: an empty answer is cached
         // and reads as clean prose. The orchestrator logs and reports them.
-        let output = subprocess::run(&mut cmd, text.as_bytes()).await?;
+        let output = subprocess::run(&mut cmd, self.folder.as_deref(), text.as_bytes()).await?;
 
         // Exit code 0 = clean, 1 = found errors (both normal)
         // Exit code >= 2 = actual error
@@ -283,7 +289,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn proselint_engine_live() -> Result<()> {
-        let mut engine = ProselintEngine::new(None);
+        let mut engine = ProselintEngine::new(None, None);
         let text = "This is very unique and extremely obvious.";
         let diagnostics = engine.check(text, "en-US").await?;
 

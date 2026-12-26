@@ -5,6 +5,7 @@
 //! reading stdin; none of that may stall the orchestrator, which holds its
 //! lock across the call.
 
+use std::path::Path;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
@@ -26,13 +27,20 @@ pub struct ProcessOutput {
     pub stderr: String,
 }
 
-/// Run `cmd` with `input` on stdin, bounded by [`TIMEOUT`] and [`MAX_STDOUT`].
+/// Run `cmd` in `folder` with `input` on stdin, bounded by [`TIMEOUT`] and [`MAX_STDOUT`].
+///
+/// `folder` is the workspace. A checker looks for its config from where it runs, and an
+/// argument such as `tools/check.py` is read from there, while an editor starts this
+/// program wherever it was itself started.
 ///
 /// stdin is written while stdout and stderr are read, not before: a checker
 /// that answers before it has read everything would otherwise fill its
 /// stdout pipe and wait on us while we wait on its stdin. The process is
 /// killed when the call times out or fails.
-pub async fn run(cmd: &mut Command, input: &[u8]) -> Result<ProcessOutput> {
+pub async fn run(cmd: &mut Command, folder: Option<&Path>, input: &[u8]) -> Result<ProcessOutput> {
+    if let Some(folder) = folder {
+        cmd.current_dir(folder);
+    }
     run_bounded(cmd, input, TIMEOUT, MAX_STDOUT).await
 }
 
@@ -125,7 +133,7 @@ mod tests {
 
     #[tokio::test]
     async fn echoes_stdin_and_reports_the_status() {
-        let out = run(&mut sh("cat; exit 3"), b"hello").await.unwrap();
+        let out = run(&mut sh("cat; exit 3"), None, b"hello").await.unwrap();
         assert_eq!(out.stdout, "hello");
         assert_eq!(out.status.code(), Some(3));
     }
@@ -165,7 +173,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_missing_program_is_an_error() {
-        let err = run(&mut Command::new("lang-check-no-such-checker"), b"")
+        let err = run(&mut Command::new("lang-check-no-such-checker"), None, b"")
             .await
             .err()
             .unwrap();

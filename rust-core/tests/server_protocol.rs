@@ -1378,3 +1378,48 @@ fn a_relative_path_to_a_pack_is_read_from_the_workspace() {
         assert_eq!(marked, ["Hauss"], "with {setting}");
     }
 }
+
+/// A provider named as in the documentation, with a script of the workspace's as its
+/// argument. Editing the script has to show at the next check, in the same server and in
+/// one started later on the index the first left.
+#[cfg(unix)]
+#[test]
+fn a_provider_runs_in_the_workspace_and_its_script_is_followed() {
+    let dir = tempfile::tempdir().unwrap();
+    let says = |message: &str| {
+        let finding = format!(r#"[{{"start_byte":0,"end_byte":4,"message":"{message}"}}]"#);
+        let script = format!("cat > /dev/null\necho '{finding}'\n");
+        std::fs::create_dir_all(dir.path().join("tools")).unwrap();
+        std::fs::write(dir.path().join("tools/check.sh"), script).unwrap();
+    };
+    std::fs::write(
+        dir.path().join(".languagecheck.yaml"),
+        "engines:\n  harper: false\n  languagetool: false\n  external:\n    \
+         - { name: house, command: sh, args: [tools/check.sh] }\n",
+    )
+    .unwrap();
+    let file = dir.path().join("a.md");
+    std::fs::write(&file, "Some text.\n").unwrap();
+    let db = dir.path().join("index.db");
+    let checked = |child: &mut Child, id: u64| -> Vec<String> {
+        let path = file.to_string_lossy();
+        let answer = check(child, id, "Some text.\n", None, Some(&path));
+        answer.diagnostics.into_iter().map(|d| d.message).collect()
+    };
+
+    says("first");
+    let mut child = server();
+    initialize(&mut child, dir.path(), &db);
+    assert_eq!(checked(&mut child, 2), ["first"]);
+    says("second one");
+    assert_eq!(checked(&mut child, 3), ["second one"]);
+    child.kill().ok();
+    child.wait().ok();
+
+    says("the third one");
+    let mut child = server();
+    initialize(&mut child, dir.path(), &db);
+    assert_eq!(checked(&mut child, 2), ["the third one"]);
+    child.kill().ok();
+    child.wait().ok();
+}

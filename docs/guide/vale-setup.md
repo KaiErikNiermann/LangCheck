@@ -83,8 +83,8 @@ engines:
     config: "config/.vale.ini"
 ```
 
-When omitted, Vale uses its own config search logic (current directory
-upward, then the global config).
+A relative path starts at the workspace root. When omitted, Vale uses its own
+config search logic (the workspace root upward, then the global config).
 
 ## Style Packages
 

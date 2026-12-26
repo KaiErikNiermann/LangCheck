@@ -7,6 +7,10 @@ use tracing::warn;
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema, Clone)]
 pub struct Config {
+    /// The workspace this is the config of. Not a key of the file: it is where the engines'
+    /// programs run, which look for their own files from there.
+    #[serde(skip)]
+    pub root: Option<PathBuf>,
     #[serde(default)]
     pub engines: EngineConfig,
     #[serde(default)]
@@ -991,8 +995,16 @@ impl Config {
                 root = %workspace_root.display(),
                 "Ignoring unreadable workspace config, using defaults: {e}"
             );
-            Self::default()
+            Self::default_in(workspace_root)
         })
+    }
+
+    /// The config of a workspace that has none.
+    fn default_in(workspace_root: &Path) -> Self {
+        Self {
+            root: Some(workspace_root.to_path_buf()),
+            ..Self::default()
+        }
     }
 
     /// Whether `exclude` covers this path.
@@ -1101,6 +1113,7 @@ impl Config {
     /// workspace-relative would break the one spelling that has no reason to
     /// be.
     fn resolve_paths(&mut self, workspace_root: &Path) {
+        self.root = Some(workspace_root.to_path_buf());
         let absolute = |value: &str| -> String {
             let path = Path::new(value);
             if path.is_absolute() {
@@ -1397,7 +1410,7 @@ impl Config {
 
     pub fn load(workspace_root: &Path) -> Result<Self> {
         let Some(path) = Self::file_in(workspace_root) else {
-            return Ok(Self::default());
+            return Ok(Self::default_in(workspace_root));
         };
         let content = std::fs::read_to_string(&path)?;
         let mut config: Self = if path.extension().is_some_and(|ext| ext == "json") {
@@ -1573,6 +1586,7 @@ fn warn_duplicate_rule_keys(content: &str) {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            root: None,
             engines: EngineConfig::default(),
             rules: HashMap::new(),
             // Empty: a config that never mentions `include` checks

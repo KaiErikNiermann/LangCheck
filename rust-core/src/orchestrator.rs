@@ -51,6 +51,9 @@ pub struct Orchestrator {
     config: Config,
     engine_health: HashMap<String, EngineHealthTracker>,
     results: ResultCache,
+    /// The files the engines read, as they were when the engines were started, see
+    /// [`crate::file_stamp::of_engine_files`].
+    engine_files: u64,
 }
 
 impl Orchestrator {
@@ -60,6 +63,7 @@ impl Orchestrator {
             engines: Vec::new(),
             normalizer: RuleNormalizer::new(),
             results: ResultCache::new(config.performance.result_cache_entries),
+            engine_files: crate::file_stamp::of_engine_files(&config),
             config,
             engine_health: HashMap::new(),
         };
@@ -88,12 +92,14 @@ impl Orchestrator {
             if self.config.engines.vale.enabled {
                 self.engines.push(Box::new(ValeEngine::new(
                     self.config.engines.vale.config.clone(),
+                    self.config.root.clone(),
                 )));
             }
 
             if self.config.engines.proselint.enabled {
                 self.engines.push(Box::new(ProselintEngine::new(
                     self.config.engines.proselint.config.clone(),
+                    self.config.root.clone(),
                 )));
             }
 
@@ -106,13 +112,15 @@ impl Orchestrator {
             }
 
             for provider in &self.config.engines.external {
-                self.engines.push(Box::new(ExternalEngine::new(
+                let engine = ExternalEngine::new(
                     provider.name.clone(),
                     provider.command.clone(),
                     provider.args.clone(),
                     provider.extensions.clone(),
                     provider.languages.clone(),
-                )));
+                );
+                self.engines
+                    .push(Box::new(engine.in_folder(self.config.root.clone())));
             }
 
             for wasm_plugin in &self.config.engines.wasm_plugins {
@@ -138,8 +146,18 @@ impl Orchestrator {
         // rebuilt, under settings that may have just changed.
         self.results = ResultCache::new(config.performance.result_cache_entries);
         self.config = config;
+        self.engine_files = crate::file_stamp::of_engine_files(&self.config);
         self.initialize_engines();
         // Preserve health state across config changes — don't clear engine_health
+    }
+
+    /// Start the engines anew when a file one of them reads has changed: a style of Vale's, a
+    /// provider's script, a pack. The answers kept are of the file as it was.
+    fn follow_engine_files(&mut self) {
+        if self.engine_files != crate::file_stamp::of_engine_files(&self.config) {
+            debug!("A file an engine reads has changed, starting the engines anew");
+            self.update_config(self.config.clone());
+        }
     }
 
     #[must_use]
@@ -202,6 +220,7 @@ impl Orchestrator {
         units: &[ProseUnit],
         context: &CheckContext,
     ) -> Result<Vec<Vec<Diagnostic>>> {
+        self.follow_engine_files();
         // First-seen order, so a single-language document keeps its one batch
         // and the common case is unchanged.
         let mut groups: Vec<(&str, Vec<usize>)> = Vec::new();

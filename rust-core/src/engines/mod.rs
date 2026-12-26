@@ -759,6 +759,8 @@ pub struct ExternalEngine {
     extensions: Vec<String>,
     /// BCP-47 tags it checks; empty means every one.
     languages: Vec<String>,
+    /// The workspace, where it runs.
+    folder: Option<PathBuf>,
 }
 
 impl ExternalEngine {
@@ -776,7 +778,15 @@ impl ExternalEngine {
             args,
             extensions,
             languages,
+            folder: None,
         }
+    }
+
+    /// Run in `folder`, the workspace, which its arguments may name files of.
+    #[must_use]
+    pub fn in_folder(mut self, folder: Option<PathBuf>) -> Self {
+        self.folder = folder;
+        self
     }
 
     /// Whether this provider parses the markup of the document being checked.
@@ -877,7 +887,7 @@ impl Engine for ExternalEngine {
         cmd.args(&self.args);
         // Failures are errors, not empty answers: an empty answer is cached
         // and reads as clean prose. The orchestrator logs and reports them.
-        let output = subprocess::run(&mut cmd, input.as_bytes()).await?;
+        let output = subprocess::run(&mut cmd, self.folder.as_deref(), input.as_bytes()).await?;
         if !output.status.success() {
             anyhow::bail!(
                 "{} exited with {}: {}",
