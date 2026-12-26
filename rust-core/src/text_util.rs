@@ -1,6 +1,13 @@
 //! Small shared text utilities: byte-offset–safe string handling, and the shared
 //! reading of an engine's `suggestions` list.
 
+/// `text` without the byte order mark some Windows programs start a file with. It is no
+/// whitespace to `trim`, and would be the first letter of the first word.
+#[must_use]
+pub fn without_bom(text: &str) -> &str {
+    text.strip_prefix('\u{feff}').unwrap_or(text)
+}
+
 /// Slice a `&str` at byte offsets, snapping each bound to the nearest char
 /// boundary so the operation never panics on multi-byte UTF-8.
 ///

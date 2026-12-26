@@ -167,7 +167,7 @@ impl LanguageWords {
         const BOTH: &str =
             "one line accepts this word and another rules it out with `*`; it is not accepted";
         let mut waiting = Vec::new();
-        for (index, line) in content.lines().enumerate() {
+        for (index, line) in crate::text_util::without_bom(content).lines().enumerate() {
             let line = line.trim();
             if line.is_empty() || line.starts_with('#') {
                 continue;

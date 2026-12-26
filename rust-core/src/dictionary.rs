@@ -773,7 +773,7 @@ fn parse_wordlist_into(
 ) -> Option<String> {
     let mut first = None;
     let mut unusable = 0;
-    for (index, line) in content.lines().enumerate() {
+    for (index, line) in crate::text_util::without_bom(content).lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;

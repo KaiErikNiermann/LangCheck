@@ -266,3 +266,33 @@ fn a_typo_of_a_dictionary_word_suggests_that_word_first() {
     // A dictionary word that is not close is not offered.
     assert!(!found[0].1.contains(&"blorpword".to_string()), "{found:?}");
 }
+
+/// Some Windows editors begin a file with a byte order mark.
+#[test]
+fn a_byte_order_mark_is_no_part_of_the_first_word() {
+    for name in [
+        ".languagecheck/dictionary.txt",
+        ".languagecheck/dictionary.en.txt",
+        "words.txt",
+    ] {
+        let dir = workspace(&[
+            (
+                ".languagecheck.yaml",
+                "dictionaries: { paths: [words.txt] }\n",
+            ),
+            ("a.md", "I see a Zorbblat here.\n"),
+            ("words.txt", ""),
+            (name, "\u{feff}Zorbblat\n"),
+        ]);
+        let left = stdout(&run(&dir, &["dictionary", "unknown", ".", "--bare"], ""));
+        assert_eq!(left, "", "{name}");
+    }
+
+    let dir = workspace(&[]);
+    stdout(&run(
+        &dir,
+        &["dictionary", "add", "-"],
+        "\u{feff}Zorbblat\n",
+    ));
+    assert_eq!(dictionary(&dir), "Zorbblat\n");
+}

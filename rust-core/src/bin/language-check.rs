@@ -19,7 +19,7 @@ use lang_check::packs::{self, PackRegistry, catalogue};
 use lang_check::selection::select_files;
 use lang_check::sls::SchemaRegistry;
 use lang_check::suppression::{InlineDirectives, SuppressionContext, retain_visible};
-use lang_check::text_util::{safe_slice, snap_range};
+use lang_check::text_util::{safe_slice, snap_range, without_bom};
 use lang_check::unknown_words::{UnknownWord, UnknownWords};
 use lang_check::{checker::Diagnostic, checker::Severity, config, orchestrator, prose, rules};
 use orchestrator::Orchestrator;
@@ -801,7 +801,7 @@ fn words_to_add(words: Vec<String>) -> Result<Vec<String>> {
         words.len() == 1,
         "`-` reads the words from standard input and cannot be combined with other words"
     );
-    let words: Vec<String> = std::io::read_to_string(std::io::stdin())?
+    let words: Vec<String> = without_bom(&std::io::read_to_string(std::io::stdin())?)
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
