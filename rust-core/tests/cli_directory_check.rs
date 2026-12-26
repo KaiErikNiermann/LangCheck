@@ -148,3 +148,25 @@ fn an_explicit_lang_still_applies_to_every_file_in_a_directory() {
         serde_json::from_slice(&output.stdout).expect("valid JSON array");
     assert!(diagnostics.len() >= 2, "{diagnostics:?}");
 }
+
+/// The config was read as Markdown when named, and its keys reported as typos.
+#[test]
+fn the_config_file_is_not_checked_when_named() {
+    let workspace = temp_workspace("lang_check_cli_config");
+    write(
+        workspace.path(),
+        ".languagecheck.yaml",
+        "engines:\n  harper: true # a mispeling\n",
+    );
+
+    let output = Command::new(env!("CARGO_BIN_EXE_language-check"))
+        .current_dir(workspace.path())
+        .args(["check", ".languagecheck.yaml"])
+        .output()
+        .expect("the CLI runs");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        ".languagecheck.yaml is a config file, never checked."
+    );
+}

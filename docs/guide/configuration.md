@@ -130,6 +130,8 @@ exclude:
 
 `include` is a list of workspace-relative globs. `file_types` takes extensions without the leading dot, matched case-insensitively, and a leading dot is accepted and ignored. The built-in `exclude` list stays in force, and the patterns you write are added to it.
 
+The config file itself (`.languagecheck.yaml`, `.languagecheck.yml` or `.languagecheck.json`, in any folder) is never checked, whatever these keys say.
+
 In the browser extension a site's documents have no files on disk. Each check carries the document's place in its project instead, such as `chapters/intro.tex` on Overleaf, and these three keys match that path as they match a file in VS Code. See [the sites](../web/sites.md).
 
 ## Auto-Fix Rules

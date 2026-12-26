@@ -143,6 +143,10 @@ impl Selection {
     /// Put `path` with the files `config` checks, or with those it turned
     /// away (when they are wanted), naming the list that did it.
     fn sort_in(&mut self, config: &Config, root: &Path, path: PathBuf, with_rejected: bool) {
+        if Config::is_config_file(&path) {
+            // No list turned it away, so there is no key to name.
+            return;
+        }
         if config.checks(&path, root) {
             self.selected.push(path);
         } else if with_rejected {
@@ -191,6 +195,18 @@ mod tests {
                     .replace('\\', "/")
             })
             .collect()
+    }
+
+    #[test]
+    fn a_config_file_is_neither_selected_nor_reported_as_rejected() {
+        let dir = workspace(
+            &["a.md"],
+            "languages:\n  extensions:\n    markdown: [yaml]\n",
+        );
+        let config = Config::load(dir.path()).unwrap();
+        let selection = select_files(&config, dir.path(), dir.path(), true);
+        assert_eq!(relative(dir.path(), selection.selected), ["a.md"]);
+        assert!(selection.rejected.is_empty(), "{:?}", selection.rejected);
     }
 
     #[test]

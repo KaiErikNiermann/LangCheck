@@ -1037,10 +1037,12 @@ impl Config {
     /// answer the same way: a file the editor still checks after the indexer
     /// skipped it is the inconsistency this exists to avoid. `include`
     /// selects and `exclude` subtracts, so an excluded path stays excluded
-    /// however explicitly `include` names it.
+    /// however explicitly `include` names it. A config file is never checked,
+    /// whatever the lists say.
     #[must_use]
     pub fn checks(&self, path: &Path, workspace_root: &Path) -> bool {
-        self.admits_type(path)
+        !Self::is_config_file(path)
+            && self.admits_type(path)
             && self.includes(path, workspace_root)
             && !self.excludes(path, workspace_root)
     }
@@ -1307,6 +1309,16 @@ impl Config {
         ".languagecheck.yml",
         ".languagecheck.json",
     ];
+
+    /// Whether `path` is a workspace config, of this workspace or of one
+    /// nested in it. Its keys and values are not prose, and a correction
+    /// applied to one breaks the config.
+    #[must_use]
+    pub fn is_config_file(path: &Path) -> bool {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| Self::FILE_NAMES.contains(&name))
+    }
 
     /// The config file in force for `workspace_root`, if there is one.
     #[must_use]
@@ -2057,6 +2069,24 @@ dictionaries:
         let root = Path::new("/ws");
         assert!(config.checks(&root.join("docs/index.md"), root));
         assert!(!config.checks(&root.join("docs/_build/html/index.md"), root));
+    }
+
+    #[test]
+    fn a_config_file_is_never_checked_whatever_the_lists_say() {
+        let config = Config {
+            include: vec!["**".to_string()],
+            file_types: vec!["yaml".to_string(), "yml".to_string(), "json".to_string()],
+            exclude: Vec::new(),
+            ..Config::default()
+        };
+        let root = Path::new("/ws");
+        for name in Config::FILE_NAMES {
+            assert!(!config.checks(&root.join(name), root), "{name}");
+            assert!(!config.checks(&root.join("nested").join(name), root));
+            assert!(!config.checks(Path::new(name), root));
+        }
+        // Only the config: another YAML file is the lists' to decide.
+        assert!(config.checks(&root.join("notes.yaml"), root));
     }
 
     #[test]

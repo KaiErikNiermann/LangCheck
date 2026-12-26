@@ -578,7 +578,11 @@ async fn check_path(
     let files = files_to_check(&path, pinned_lang.as_deref(), &config)?;
     if files.is_empty() && path.is_file() {
         if pretty {
-            println!("{} is excluded by the config.", path.display());
+            if Config::is_config_file(&path) {
+                println!("{} is a config file, never checked.", path.display());
+            } else {
+                println!("{} is excluded by the config.", path.display());
+            }
         }
         return Ok(report.severities);
     }
