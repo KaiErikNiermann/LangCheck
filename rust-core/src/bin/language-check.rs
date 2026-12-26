@@ -578,11 +578,7 @@ async fn check_path(
     let files = files_to_check(&path, pinned_lang.as_deref(), &config)?;
     if files.is_empty() && path.is_file() {
         if pretty {
-            if Config::is_config_file(&path) {
-                println!("{} is a config file, never checked.", path.display());
-            } else {
-                println!("{} is excluded by the config.", path.display());
-            }
+            println!("{}", why_not_checked(&path));
         }
         return Ok(report.severities);
     }
@@ -608,6 +604,15 @@ async fn check_path(
     }
 
     Ok(report.severities)
+}
+
+/// Why the config leaves the file at `path` alone.
+fn why_not_checked(path: &Path) -> String {
+    if Config::is_config_file(path) {
+        format!("{} is a config file, never checked.", path.display())
+    } else {
+        format!("{} is excluded by the config.", path.display())
+    }
 }
 
 /// The prose of the file at `path`, whose content is `text`, and the findings to show in it.
@@ -869,6 +874,10 @@ async fn fix_path(
         "{} is not a file: `fix` takes one file at a time",
         path.display()
     );
+    if files_to_check(&path, Some(&lang), &config)?.is_empty() {
+        println!("{}", why_not_checked(&path));
+        return Ok(());
+    }
     let mut orchestrator = Orchestrator::new(config);
     fix_file(
         &path,
@@ -950,6 +959,11 @@ async fn fix_file(
         let original = &text[lo..hi];
         let replacement = &d.suggestions[0];
         if original == replacement {
+            continue;
+        }
+        // A run of blanks may be what lines a table up, or sets an option apart from its
+        // description. Reported, but not for a program to take out.
+        if !original.is_empty() && original.trim().is_empty() {
             continue;
         }
 

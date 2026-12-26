@@ -78,7 +78,7 @@ language-check fix [OPTIONS] <PATH>
 |-----------------------|----------------------------------------------------------------------------------------------------|---------|
 | `-l`, `--lang <LANG>` | The file format, as for [`check`](#check)                                                          | From the file extension |
 
-It takes one file, not a directory.
+It takes one file, not a directory. A file the config excludes is left alone, and so is a config file.
 
 ### `list-rules`
 

@@ -196,3 +196,32 @@ fn a_finding_that_ends_before_it_starts_is_skipped() {
         "some plain words\n"
     );
 }
+
+const HARPER: &str = "engines:\n  harper: true\n  languagetool: false\n";
+
+#[test]
+fn a_file_the_config_excludes_is_not_fixed() {
+    let workspace = temp_workspace("lang_check_autofix_excluded");
+    write(
+        workspace.path(),
+        ".languagecheck.yaml",
+        &format!("{HARPER}exclude: ['vendor.md']\n"),
+    );
+    let text = "This is an test.\n";
+    write(workspace.path(), "vendor.md", text);
+    write(workspace.path(), "own.md", text);
+    assert_eq!(fix(workspace.path(), "vendor.md"), text);
+    assert_eq!(fix(workspace.path(), "own.md"), "This is a test.\n");
+    let config = std::fs::read_to_string(workspace.path().join(".languagecheck.yaml")).unwrap();
+    assert_eq!(fix(workspace.path(), ".languagecheck.yaml"), config);
+}
+
+#[test]
+fn the_blanks_that_line_up_a_table_are_kept() {
+    let workspace = temp_workspace("lang_check_autofix_table");
+    write(workspace.path(), ".languagecheck.yaml", HARPER);
+    let table = "Text.\n\n===========  =====\nName         Many\n===========  =====\n\
+                 Apple        two\n===========  =====\n\n-h          Show help.\n";
+    write(workspace.path(), "doc.rst", table);
+    assert_eq!(fix(workspace.path(), "doc.rst"), table);
+}

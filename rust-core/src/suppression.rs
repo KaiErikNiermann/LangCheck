@@ -25,6 +25,8 @@ use crate::near_words::add_own;
 use crate::prose::is_spelling_category;
 use crate::text_util::{min_suggestion_distance, safe_slice};
 
+/// The category of a run of spaces, among others.
+const FORMATTING: &str = "typography.formatting";
 /// The category of a word written twice in a row.
 const REPEATED_WORD: &str = "typography.repeated_word";
 
@@ -171,6 +173,10 @@ fn classify(diagnostic: &Diagnostic, text: &str, ctx: &SuppressionContext<'_>) -
         return Outcome::Drop;
     }
 
+    if diagnostic.unified_id == FORMATTING && is_indentation(diagnostic, text) {
+        return Outcome::Drop;
+    }
+
     if diagnostic.unified_id == REPEATED_WORD && is_repeated_initial(diagnostic, text) {
         return Outcome::Drop;
     }
@@ -228,6 +234,17 @@ fn classify(diagnostic: &Diagnostic, text: &str, ctx: &SuppressionContext<'_>) -
     } else {
         Outcome::Keep
     }
+}
+
+/// Whether the blanks reported are the indentation of a line: `- An item\n  going on.`
+fn is_indentation(diagnostic: &Diagnostic, text: &str) -> bool {
+    let start = diagnostic.start_byte as usize;
+    let blanks = safe_slice(text, start, diagnostic.end_byte as usize);
+    blanks.trim().is_empty()
+        && (blanks.contains('\n')
+            || safe_slice(text, 0, start)
+                .trim_end_matches([' ', '\t'])
+                .ends_with('\n'))
 }
 
 /// Whether what is repeated is a person's initial, as in `J. R. R. Tolkien`.
@@ -530,6 +547,19 @@ mod tests {
         dict.add_word("Ackermann").unwrap();
         let ctx = SuppressionContext::new().with_dictionary(&dict);
         assert!(should_suppress(&spelling_diagnostic(0, 9), text, &ctx));
+    }
+
+    #[test]
+    fn the_indentation_of_a_line_is_no_double_space() {
+        let reported = |text: &str, blanks: std::ops::Range<u32>| {
+            let mut d = spelling_diagnostic(blanks.start, blanks.end);
+            d.unified_id = FORMATTING.to_string();
+            should_suppress(&d, text, &SuppressionContext::new())
+        };
+        assert!(reported("- One\n  two.", 6..8));
+        assert!(reported("- One\n  two.", 5..8));
+        assert!(!reported("One  two.", 3..5));
+        assert!(!reported("One\ntwo  three.", 7..9));
     }
 
     #[test]
