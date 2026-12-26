@@ -72,6 +72,50 @@ pub fn starts_word(text: &str, pos: usize) -> Option<bool> {
     met.then(|| !rest.ends_with(continues_word))
 }
 
+/// Whether skipped markup is a space, or a break, where it is shown.
+///
+/// The text on both sides is one word if not: `un<b>believ</b>able`.
+pub(super) fn parts_words(markup: &str) -> bool {
+    markup.starts_with(char::is_whitespace)
+        || (markup.ends_with(char::is_whitespace) && !ends_in_command(markup.trim_end()))
+        // Between two content blocks of a Typst call.
+        || markup == "]["
+        || SPACES.iter().any(|space| markup.contains(space))
+        || has_tie(markup)
+        || markup
+            .match_indices(['<', '&'])
+            .filter_map(|(at, _)| split_first(&markup[at..]))
+            .any(|(first, _)| matches!(edge_of(first), Edge::Separates))
+}
+
+/// Whether LaTeX takes the space after `markup` as the end of a command: `Stra\ss e` is one
+/// word.
+fn ends_in_command(markup: &str) -> bool {
+    let name = markup.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    name.len() < markup.len() && name.ends_with('\\')
+}
+
+/// Whether there is a `~` that is a space, as LaTeX and Typst have it: not Markdown's `~~`,
+/// and not in an address, `/~name`.
+fn has_tie(markup: &str) -> bool {
+    markup
+        .match_indices('~')
+        .any(|(at, _)| !markup[..at].ends_with(['~', '/']) && !markup[at + 1..].starts_with('~'))
+}
+
+/// What LaTeX sets as a space or a new line. `\!` takes space away, and `\-` is a hyphen
+/// that is mostly not there.
+const SPACES: &[&str] = &[
+    "\\\\",
+    "\\ ",
+    "\\,",
+    "\\:",
+    "\\;",
+    "\\quad",
+    "\\qquad",
+    "\\newline",
+];
+
 fn continues_word(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '\'' | '\u{2019}')
 }
@@ -201,7 +245,7 @@ pub(super) fn follows_code(text: &str, pos: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{ends_word, starts_word};
+    use super::{ends_word, parts_words, starts_word};
 
     /// Whether `wrd` in `text` is whole, by what is before it and after it.
     fn sides(text: &str) -> (Option<bool>, Option<bool>) {
@@ -225,6 +269,33 @@ mod tests {
             "<img src=x>wrd<sup>2</sup>",
         ] {
             assert_eq!(sides(text), (Some(true), Some(true)), "{text}");
+        }
+    }
+
+    #[test]
+    fn markup_shown_as_a_space_parts_words() {
+        for markup in [
+            "<br>", "<br/>", "</b><br>", "&nbsp;", "&#160;", "~", "}~", r"\\", r"\,", r"\quad ",
+            "][", " #f[", "// c\n",
+        ] {
+            assert!(parts_words(markup), "{markup}");
+        }
+        for markup in [
+            "<b>",
+            "</em>",
+            "&shy;",
+            "<!-- c -->",
+            "~~",
+            "**",
+            r"\-",
+            r"\ss ",
+            "](x.org/~a)",
+            r"\emph{",
+            "}",
+            "]",
+            "",
+        ] {
+            assert!(!parts_words(markup), "{markup}");
         }
     }
 
