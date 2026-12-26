@@ -13,6 +13,9 @@ use crate::near_words::NearWords;
 use crate::packs::PackRegistry;
 use crate::site_dictionary::SiteWords;
 
+/// An apostrophe as it stands in a word, `d'Quaz`, typed or typeset.
+const APOSTROPHES: [char; 2] = ['\'', '\u{2019}'];
+
 /// The user's own list, in the workspace.
 const OWN_LIST: &str = ".languagecheck/dictionary.txt";
 
@@ -539,23 +542,28 @@ impl Dictionary {
         self.use_own && self.language_words.refuses(word)
     }
 
-    /// Whether the word at `start..end` of `text` is part of a hyphenated entry.
+    /// Whether the word at `start..end` of `text` is part of an entry with a hyphen or an
+    /// apostrophe in it.
     ///
-    /// Engines that split on the hyphen report the `blorv` of `quasi-blorv`, which an
-    /// entry for the whole does not match. Only that entry counts: `blorv` alone, or in
+    /// Engines that split there report the `blorv` of `quasi-blorv`, or the `Quaz` of
+    /// `d'Quaz`, which an entry for the whole does not match. Only that entry counts: `blorv` alone, or in
     /// another compound, is still unknown.
     #[must_use]
     pub fn contains_around(&self, text: &str, start: usize, end: usize) -> bool {
         let (Some(before), Some(after)) = (text.get(..start), text.get(end..)) else {
             return false;
         };
-        let part = |c: char| c.is_alphanumeric() || HYPHENS.contains(&c);
+        let part =
+            |c: char| c.is_alphanumeric() || HYPHENS.contains(&c) || APOSTROPHES.contains(&c);
         let from = before.trim_end_matches(part).len();
         let to = text.len() - after.trim_start_matches(part).len();
         text.get(from..to).is_some_and(|whole| {
+            let whole = whole.trim_matches(APOSTROPHES).replace(HYPHENS, "-");
             whole.len() > end - start
-                && whole.contains(HYPHENS)
-                && self.is_known(&whole.replace(HYPHENS, "-"))
+                && whole.contains(|c: char| c == '-' || APOSTROPHES.contains(&c))
+                && (self.is_known(&whole)
+                    || self.is_known(&whole.replace(APOSTROPHES, "'"))
+                    || self.is_known(&whole.replace(APOSTROPHES, "\u{2019}")))
         })
     }
 
@@ -846,6 +854,23 @@ pub mod bundled {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_beside_an_apostrophe_is_known_by_the_whole() {
+        let mut dict = Dictionary::new();
+        dict.add_word("d'Quaz").unwrap();
+        dict.add_word("qux\u{2019}s").unwrap();
+        let known = |text: &str, part: &str| {
+            let start = text.find(part).unwrap();
+            dict.contains_around(text, start, start + part.len())
+        };
+        assert!(known("We saw d'Quaz here.", "Quaz"));
+        assert!(known("We saw d\u{2019}Quaz here.", "Quaz"));
+        assert!(known("We saw 'd'Quaz' here.", "Quaz"));
+        assert!(known("See qux's here.", "qux"));
+        assert!(!known("We saw l'Quaz here.", "Quaz"));
+        assert!(!known("We saw 'Quaz' here.", "Quaz"));
+    }
 
     #[test]
     fn new_dictionary_is_empty() {
