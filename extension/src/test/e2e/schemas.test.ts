@@ -32,11 +32,22 @@ function flagged(document: vscode.TextDocument): Set<string> {
     );
 }
 
-/** The lightbulb on the misspelling in `document` has its correction. */
+/**
+ * The lightbulb on the misspelling in `document` has its correction.
+ *
+ * Asked for until it does: a reload clears every finding before it checks
+ * again, and the write that puts the schema back can set off two of them.
+ */
 async function offersFix(document: vscode.TextDocument): Promise<void> {
-    const at = document.positionAt(document.getText().indexOf(IN_PROSE) + 1);
-    const actions = await codeActions(document.uri, new vscode.Range(at, at));
-    assert.ok(actions.some(action => action.title.includes('receive')), JSON.stringify(actions.map(a => a.title)));
+    let offered: string[] = [];
+    await eventually('the correction to be offered', async () => {
+        const at = document.positionAt(document.getText().indexOf(IN_PROSE) + 1);
+        const actions = await codeActions(document.uri, new vscode.Range(at, at));
+        offered = actions.map(action => action.title);
+        return offered.some(title => title.includes('receive')) ? true : undefined;
+    }, BUDGET_MS).catch((error: unknown) => {
+        throw new Error(`last offered: ${JSON.stringify(offered)}`, { cause: error });
+    });
 }
 
 suite('SLS schemas', () => {
