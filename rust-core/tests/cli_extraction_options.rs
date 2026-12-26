@@ -67,3 +67,17 @@ fn a_typst_name_that_cannot_be_meant_is_warned_about() {
     let (_, warnings) = check("typst:\n  inline_functions: [gls]\n", "doc.typ", "Text.\n");
     assert!(!warnings.contains("typst."), "{warnings}");
 }
+
+#[test]
+fn the_range_size_limit_is_applied() {
+    // Split at 30 bytes, `a an` stands across a split and no range has both words.
+    let text = "We went to the market and there we bought a an apple for the way home.\n";
+    let count = |config: &str| {
+        let found: Vec<serde_json::Value> =
+            serde_json::from_str(&check(config, "doc.md", text).0).unwrap();
+        found.len()
+    };
+    let whole = count("");
+    let split = count("performance: { max_range_bytes: 30 }\n");
+    assert_ne!(whole, split, "the limit changed nothing");
+}

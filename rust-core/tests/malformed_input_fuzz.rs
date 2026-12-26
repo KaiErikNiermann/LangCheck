@@ -6,7 +6,7 @@
 //! parser was meant to read: token soup from each language's own syntax,
 //! absurdly long runs of one token (nesting a thousand deep), text cut off
 //! mid-construct, and characters that trip byte arithmetic. Each document
-//! goes through `extract_with_range_limit` at several split sizes, and a
+//! goes through `extract_reporting_syntax` at several split sizes, and a
 //! share of them on through Harper, and every range, exclusion and
 //! diagnostic has to land in bounds and on a character boundary.
 //!
@@ -32,7 +32,7 @@ use std::path::PathBuf;
 
 use cpu_time::ThreadTime;
 use lang_check::engines::{Engine, HarperEngine};
-use lang_check::prose::{ExtractOptions, ProseRange, extract_with_range_limit};
+use lang_check::prose::{ExtractOptions, ProseRange, extract_reporting_syntax};
 use rand::rngs::SmallRng;
 use rand::{Rng, SeedableRng};
 
@@ -397,9 +397,16 @@ fn fuzz_extraction(lang: &str) {
             let context = format!("{lang} seed {seed} limit {limit}");
             // A parse that fails is an error the caller handles; only a panic
             // or a broken range is a bug.
-            if let Ok(extraction) =
-                extract_with_range_limit(&text, lang, None, None, &extras, limit)
-            {
+            if let Ok(extraction) = extract_reporting_syntax(
+                &text,
+                lang,
+                None,
+                None,
+                &ExtractOptions {
+                    max_range_bytes: limit,
+                    ..extras
+                },
+            ) {
                 check_ranges(&text, &extraction.ranges, &context);
             }
         }
@@ -455,8 +462,16 @@ async fn harper_diagnostics_stay_in_bounds_on_malformed_prose() {
             .ok();
             let mut rng = SmallRng::seed_from_u64(seed);
             let text = document(&mut rng, lang);
-            let Ok(extraction) = extract_with_range_limit(&text, lang, None, None, &extras, 4096)
-            else {
+            let Ok(extraction) = extract_reporting_syntax(
+                &text,
+                lang,
+                None,
+                None,
+                &ExtractOptions {
+                    max_range_bytes: 4096,
+                    ..extras
+                },
+            ) else {
                 continue;
             };
             for range in &extraction.ranges {

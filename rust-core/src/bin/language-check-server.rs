@@ -632,13 +632,12 @@ async fn main() -> Result<()> {
                             .lock()
                             .await
                             .get_or_extract(&req.text, inputs, || {
-                                prose::extract_with_range_limit(
+                                prose::extract_reporting_syntax(
                                     &req.text,
                                     canonical_lang,
                                     file_path,
                                     Some(&state.schemas),
                                     &state.extract_options(),
-                                    max_range_bytes,
                                 )
                             });
 

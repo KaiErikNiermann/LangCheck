@@ -35,16 +35,31 @@ use crate::scoping::{ScopeParser, ScopedRegion};
 use crate::sls::SchemaRegistry;
 
 /// What the workspace config changes about how a document is read.
-#[derive(Default, Clone, Copy)]
+#[derive(Clone, Copy)]
 pub struct ExtractOptions<'a> {
     pub latex: latex::LatexExtras<'a>,
     pub typst: typst_calls::TypstExtras<'a>,
+    /// The size a range is split at, `performance.max_range_bytes`; zero for never.
+    pub max_range_bytes: usize,
+}
+
+impl Default for ExtractOptions<'_> {
+    fn default() -> Self {
+        Self {
+            latex: latex::LatexExtras::default(),
+            typst: typst_calls::TypstExtras::default(),
+            max_range_bytes: crate::config::PerformanceConfig::default().max_range_bytes,
+        }
+    }
 }
 
 impl<'a> ExtractOptions<'a> {
     #[must_use]
     pub fn from_config(config: &'a Config) -> Self {
-        Self::new(&config.languages.latex, &config.typst)
+        Self {
+            max_range_bytes: config.performance.max_range_bytes,
+            ..Self::new(&config.languages.latex, &config.typst)
+        }
     }
 
     #[must_use]
@@ -58,6 +73,7 @@ impl<'a> ExtractOptions<'a> {
                 inline_functions: &typst.inline_functions,
                 aside_functions: &typst.aside_functions,
             },
+            ..Self::default()
         }
     }
 }
@@ -181,25 +197,6 @@ pub fn extract_reporting_syntax(
     schema_registry: Option<&SchemaRegistry>,
     options: &ExtractOptions,
 ) -> Result<Extraction> {
-    extract_with_range_limit(
-        text,
-        lang_id,
-        path,
-        schema_registry,
-        options,
-        crate::config::PerformanceConfig::default().max_range_bytes,
-    )
-}
-
-/// [`extract_reporting_syntax`], with the range size limit supplied.
-pub fn extract_with_range_limit(
-    text: &str,
-    lang_id: &str,
-    path: Option<&Path>,
-    schema_registry: Option<&SchemaRegistry>,
-    options: &ExtractOptions,
-    max_range_bytes: usize,
-) -> Result<Extraction> {
     if let Some(ext) = path
         .and_then(|value| value.extension())
         .and_then(|value| value.to_str())
@@ -207,7 +204,7 @@ pub fn extract_with_range_limit(
         && let Some(schema) = schema_registry.and_then(|registry| registry.find_by_extension(ext))
     {
         return Ok(Extraction {
-            ranges: shared::split_oversized(schema.extract(text), text, max_range_bytes),
+            ranges: shared::split_oversized(schema.extract(text), text, options.max_range_bytes),
             syntax: schema.name.clone(),
         });
     }
@@ -243,7 +240,7 @@ pub fn extract_with_range_limit(
     // Last, so a chunk inherits the language of the range it came from and a
     // split never lands inside an exclusion the extractors just installed.
     Ok(Extraction {
-        ranges: shared::split_oversized(ranges, text, max_range_bytes),
+        ranges: shared::split_oversized(ranges, text, options.max_range_bytes),
         syntax: canonical_lang.to_string(),
     })
 }
