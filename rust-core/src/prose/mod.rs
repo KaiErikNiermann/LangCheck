@@ -577,10 +577,15 @@ impl ProseRange {
         if self.is_about_a_sentence(text, local_start, local_end, unified_id) {
             return false;
         }
-        // The first word after code or a formula, which the range was trimmed of.
+        // The first word after code, a formula or a citation, which the range was trimmed of.
         if local_start == 0
             && unified_id == "typography.capitalization"
-            && markup_edge::follows_code(text, self.start_byte)
+            && markup_edge::follows_inline(text, self.start_byte)
+        {
+            return true;
+        }
+        if is_spelling_category(unified_id)
+            && markup_edge::is_in_key(text, self.start_byte + local_start as usize)
         {
             return true;
         }

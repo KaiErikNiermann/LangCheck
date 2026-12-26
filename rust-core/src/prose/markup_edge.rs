@@ -252,6 +252,91 @@ pub(super) fn follows_code(text: &str, pos: usize) -> bool {
     })
 }
 
+/// Whether what stands before `pos` on its line is shown as part of the sentence, so
+/// that the word at `pos` does not begin one: code or a formula, a citation, a
+/// reference, or a call.
+pub(super) fn follows_inline(text: &str, pos: usize) -> bool {
+    follows_code(text, pos) || follows_reference(text, pos)
+}
+
+/// Whether `pos` is in a name after an `@`: a citation key of Pandoc's, or an account.
+///
+/// Nobody spells those by a dictionary. An address (`me@example.org`) is not one.
+pub(super) fn is_in_key(text: &str, pos: usize) -> bool {
+    let Some(before) = text.get(..pos) else {
+        return false;
+    };
+    let head = before.trim_end_matches(|c: char| c.is_alphanumeric() || "_-:.+/".contains(c));
+    head.strip_suffix('@')
+        .is_some_and(|outside| !outside.ends_with(char::is_alphanumeric))
+}
+
+fn follows_reference(text: &str, pos: usize) -> bool {
+    let before = text[..pos].trim_end_matches([' ', '\t']);
+    let line = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
+    let last = line.rsplit([' ', '\t']).next().unwrap_or_default();
+    // Typst's `@key`.
+    if last.len() > 1 && last.starts_with('@') {
+        return true;
+    }
+    match line.chars().next_back() {
+        // Typst's `#cite(<key>)`, and any other call: `#gls("x")`.
+        Some(')') => before_group(line, '(', ')').is_some_and(|call| {
+            let name = call.trim_end_matches(|c: char| c.is_alphanumeric() || "-_.".contains(c));
+            name.len() < call.len() && name.ends_with('#')
+        }),
+        // `\citet[p.~3]{key}`.
+        Some('}') => {
+            let mut rest = line;
+            while let Some(before) =
+                before_group(rest, '{', '}').or_else(|| before_group(rest, '[', ']'))
+            {
+                rest = before;
+            }
+            let rest = rest.trim_end_matches('*');
+            let name = rest.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+            name.ends_with('\\') && is_reference(&rest[name.len()..])
+        }
+        // A footnote `[^1]`, and the citations of Pandoc and Org.
+        Some(']') => before_group(line, '[', ']').is_some_and(|before| {
+            let inside = &line[before.len() + 1..];
+            ["^", "@", "-@", "cite:", "cite/"]
+                .iter()
+                .any(|sign| inside.starts_with(sign))
+        }),
+        _ => false,
+    }
+}
+
+/// Whether the LaTeX command `name` shows something that stands in the sentence.
+fn is_reference(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name != "nocite"
+        && (name.contains("cite")
+            || name.ends_with("ref")
+            || name.starts_with("gls")
+            || ["ac", "acs", "acl", "acf", "acp", "url", "nolinkurl"].contains(&name.as_str()))
+}
+
+/// What is before the group in brackets that `text` ends with.
+fn before_group(text: &str, open: char, close: char) -> Option<&str> {
+    if !text.ends_with(close) {
+        return None;
+    }
+    let mut depth = 0usize;
+    for (at, sign) in text.char_indices().rev() {
+        if sign == close {
+            depth += 1;
+        } else if sign == open {
+            depth -= 1;
+            if depth == 0 {
+                return Some(&text[..at]);
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ends_word, parts_words, starts_word};
@@ -260,6 +345,55 @@ mod tests {
     fn sides(text: &str) -> (Option<bool>, Option<bool>) {
         let at = text.find("wrd").unwrap();
         (starts_word(text, at), ends_word(text, at + 3))
+    }
+
+    #[test]
+    fn a_name_after_an_at_sign_is_a_key() {
+        for (text, word, expected) in [
+            ("As in [@smith2020] we", "smith2020", true),
+            ("As in [-@doe:some-book] we", "book", true),
+            ("Thanks to @zorblat for", "zorblat", true),
+            ("Write to me@zorblat.org now", "zorblat", false),
+            ("As in [@doe] zorblat", "zorblat", false),
+            ("zorblat", "zorblat", false),
+        ] {
+            let pos = text.find(word).unwrap();
+            assert_eq!(super::is_in_key(text, pos), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_word_after_a_citation_does_not_begin_the_sentence() {
+        for (before, follows) in [
+            ("@doe ", true),
+            ("#cite(<doe>, form: \"prose\") ", true),
+            ("#link(\"http://x.io\") ", true),
+            ("- #gls(\"x\") ", true),
+            ("\\citet{doe} ", true),
+            ("\\Citep*[see][p.~3]{doe} ", true),
+            ("\\cref{a} ", true),
+            ("\\Gls{x} ", true),
+            ("[@doe] ", true),
+            ("[^1] ", true),
+            ("[cite/t:@doe] ", true),
+            ("\\nocite{doe} ", false),
+            ("\\label{a} ", false),
+            ("\\section{", false),
+            ("\\begin{quote} ", false),
+            ("- [ ] ", false),
+            ("(a) ", false),
+            ("f(x) ", false),
+            ("@ ", false),
+            ("@doe\n", false),
+            ("} ", false),
+            ("}{} ", false),
+        ] {
+            assert_eq!(
+                super::follows_inline(before, before.len()),
+                follows,
+                "{before:?}"
+            );
+        }
     }
 
     #[test]
