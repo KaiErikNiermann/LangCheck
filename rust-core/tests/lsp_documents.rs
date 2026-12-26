@@ -63,6 +63,84 @@ fn open(server: &mut Server, path: &Path, language: &str, text: &str) -> Vec<Str
     published(server, path, text)
 }
 
+/// The server checks the document again after a notification, which `published` waits for.
+fn save(server: &mut Server, path: &Path, text: &str) -> Vec<String> {
+    server.send(
+        &json!({"jsonrpc": "2.0", "method": "textDocument/didSave", "params": {
+            "textDocument": { "uri": file_uri(path) },
+        }}),
+    );
+    published(server, path, text)
+}
+
+#[test]
+fn a_changed_dictionary_or_config_is_read_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = serve(dir.path(), "");
+    let (path, text) = (dir.path().join("a.md"), "I recieve a zorblat.\n");
+    assert_eq!(
+        open(&mut server, &path, "markdown", text),
+        ["recieve", "zorblat"]
+    );
+    std::fs::create_dir_all(dir.path().join(".languagecheck")).unwrap();
+    std::fs::write(
+        dir.path().join(".languagecheck/dictionary.txt"),
+        "zorblat\n",
+    )
+    .unwrap();
+    assert_eq!(save(&mut server, &path, text), ["recieve"]);
+    std::fs::write(
+        dir.path().join(".languagecheck.yaml"),
+        format!("{HARPER_ALONE}exclude: ['a.md']\n"),
+    )
+    .unwrap();
+    assert!(save(&mut server, &path, text).is_empty());
+}
+
+#[test]
+fn the_clients_word_lists_go_with_the_workspaces() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("own.txt"), "zorblat\n").unwrap();
+    std::fs::write(dir.path().join("theirs.txt"), "quuxterm\n").unwrap();
+    let mut server = serve(dir.path(), "dictionaries: { paths: [own.txt] }\n");
+    let (path, text) = (dir.path().join("a.md"), "A zorblat and a quuxterm.\n");
+    assert_eq!(open(&mut server, &path, "markdown", text), ["quuxterm"]);
+    for (paths, left) in [
+        (json!(["theirs.txt"]), &[][..]),
+        (json!([]), &["quuxterm"][..]),
+    ] {
+        server.send(&json!({
+            "jsonrpc": "2.0", "method": "workspace/didChangeConfiguration", "params": {
+                "settings": { "langCheck": { "dictionaries": {
+                    "bundled": true, "disabled": [], "paths": paths,
+                }}},
+            },
+        }));
+        assert_eq!(published(&server, &path, text), left);
+    }
+}
+
+#[test]
+fn a_client_may_name_the_workspace_by_its_folders_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join(".languagecheck.yaml"),
+        format!("{HARPER_ALONE}exclude: ['a.md']\n"),
+    )
+    .unwrap();
+    let mut server = Server::start();
+    server.send(
+        &json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "processId": null, "rootUri": null, "capabilities": {},
+            "workspaceFolders": [{ "uri": file_uri(dir.path()), "name": "here" }],
+        }}),
+    );
+    server.until(|m| m["id"] == 1);
+    server.send(&json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
+    let path = dir.path().join("a.md");
+    assert!(open(&mut server, &path, "markdown", "I recieve it.\n").is_empty());
+}
+
 #[test]
 fn a_file_the_config_excludes_has_no_findings() {
     let dir = tempfile::tempdir().unwrap();

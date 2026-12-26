@@ -6,8 +6,9 @@
 #![allow(clippy::cast_possible_truncation)]
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use dashmap::DashMap;
 use tokio::sync::Mutex;
@@ -15,11 +16,12 @@ use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::{
     CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams,
     CodeActionProviderCapability, CodeActionResponse, Command, Diagnostic, DiagnosticSeverity,
-    DidChangeConfigurationParams, DidChangeTextDocumentParams, DidCloseTextDocumentParams,
-    DidOpenTextDocumentParams, DidSaveTextDocumentParams, ExecuteCommandOptions,
-    ExecuteCommandParams, InitializeParams, InitializeResult, InitializedParams, MessageType,
-    NumberOrString, Position, Range, ServerCapabilities, ServerInfo, TextDocumentSyncCapability,
-    TextDocumentSyncKind, TextEdit, Url, WorkspaceEdit,
+    DidChangeConfigurationParams, DidChangeTextDocumentParams, DidChangeWatchedFilesParams,
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
+    ExecuteCommandOptions, ExecuteCommandParams, InitializeParams, InitializeResult,
+    InitializedParams, MessageType, NumberOrString, Position, Range, Registration,
+    ServerCapabilities, ServerInfo, TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit,
+    Url, WorkspaceEdit,
 };
 use tower_lsp::{Client, LanguageServer, LspService, Server};
 use tracing::{debug, info, warn};
@@ -47,7 +49,7 @@ struct LspSettings {
     lang_check: LangCheckSettings,
 }
 
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, Default, Clone, serde::Deserialize)]
 #[serde(default)]
 struct LangCheckSettings {
     engines: Option<EngineSettings>,
@@ -56,7 +58,7 @@ struct LangCheckSettings {
     dictionaries: Option<DictionarySettings>,
 }
 
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, Default, Clone, serde::Deserialize)]
 #[serde(default)]
 struct DictionarySettings {
     bundled: Option<bool>,
@@ -64,14 +66,14 @@ struct DictionarySettings {
     paths: Option<Vec<String>>,
 }
 
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, Default, Clone, serde::Deserialize)]
 #[serde(default)]
 struct NameSettings {
     enabled: Option<bool>,
     aggressiveness: Option<crate::names::Aggressiveness>,
 }
 
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, Default, Clone, serde::Deserialize)]
 #[serde(default)]
 struct EngineSettings {
     harper: Option<bool>,
@@ -82,13 +84,21 @@ struct EngineSettings {
     spell_language: Option<String>,
 }
 
-#[derive(Debug, Default, serde::Deserialize)]
+#[derive(Debug, Default, Clone, serde::Deserialize)]
 #[serde(default)]
 struct PerformanceSettings {
     high_performance_mode: Option<bool>,
     debounce_ms: Option<u64>,
     max_file_size: Option<usize>,
 }
+
+/// The files the client is asked to report changes to. The word lists a config names are
+/// looked at with every check.
+const WATCHED: &[&str] = &[
+    "**/.languagecheck.{yaml,yml,json}",
+    "**/.languagecheck/dictionary*.txt",
+    "**/.langcheck/schemas/*",
+];
 
 // ── Document store ──────────────────────────────────────────────────────────
 
@@ -98,6 +108,18 @@ type DocumentStore = DashMap<String, (String, String)>;
 
 // ── Backend ─────────────────────────────────────────────────────────────────
 
+/// What the state was made from, for making it anew.
+#[derive(Default)]
+struct Session {
+    root: Option<PathBuf>,
+    trusted: bool,
+    /// The client's settings, which go on top of the config.
+    settings: LangCheckSettings,
+    /// The config, the word lists and the schemas as they were read last, see
+    /// [`crate::file_stamp::of_workspace`].
+    files: u64,
+}
+
 pub struct Backend {
     client: Client,
     orchestrator: Arc<Mutex<Orchestrator>>,
@@ -105,6 +127,9 @@ pub struct Backend {
     /// as one value (see [`crate::workspace_state`]).
     state: SharedState,
     documents: DocumentStore,
+    session: Mutex<Session>,
+    /// Whether the client can be asked to report changes to files.
+    watches_files: AtomicBool,
     /// A warning held from `initialize` until `initialized`, when the client
     /// is ready to show it.
     pending_warning: Mutex<Option<String>>,
@@ -150,7 +175,61 @@ impl Backend {
             orchestrator: Arc::new(Mutex::new(Orchestrator::new(Config::default()))),
             state: SharedState::default(),
             documents: DashMap::new(),
+            session: Mutex::new(Session::default()),
+            watches_files: AtomicBool::new(false),
             pending_warning: Mutex::new(None),
+        }
+    }
+
+    /// Make the state from the files of the workspace and the client's settings, after
+    /// `change` to what is known of them.
+    ///
+    /// Always from both: applied on top of what the last settings left, a word list taken
+    /// out of them would stay.
+    async fn load(&self, change: impl FnOnce(&mut Session) + Send) {
+        let mut session = self.session.lock().await;
+        change(&mut session);
+        if let Some(root) = &session.root {
+            self.init_workspace(root, session.trusted).await;
+        } else {
+            let writing = self.state.writer().await;
+            let mut next = (*writing.current()).clone();
+            next.config = Arc::new(Config::default());
+            writing.publish(next);
+        }
+        self.apply_settings(&session.settings).await;
+        session.files = self.workspace_files(&session);
+        drop(session);
+    }
+
+    fn workspace_files(&self, session: &Session) -> u64 {
+        session.root.as_deref().map_or(0, |root| {
+            crate::file_stamp::of_workspace(root, &self.state.snapshot().config)
+        })
+    }
+
+    /// Read the config, the word lists and the schemas again if one has changed, and say
+    /// whether so. Not every client reports changes to files, so it is looked for at every
+    /// check too.
+    async fn follow_workspace_files(&self) -> bool {
+        let changed = {
+            let session = self.session.lock().await;
+            session.files != self.workspace_files(&session)
+        };
+        if changed {
+            info!("LSP: the workspace's config or word lists changed, reading them again");
+            self.load(|_| {}).await;
+        }
+        changed
+    }
+
+    /// Check a document that was opened, edited or saved, and every open one if what they
+    /// are checked against has changed.
+    async fn check_document(&self, uri: &Url, text: &str, lang_id: &str) {
+        if self.follow_workspace_files().await {
+            self.rediagnose_all().await;
+        } else {
+            self.diagnose(uri, text, lang_id).await;
         }
     }
 
@@ -243,15 +322,13 @@ impl Backend {
             }
         }
         if let Some(ref dicts) = settings.dictionaries {
-            if let Some(v) = dicts.bundled {
-                config.dictionaries.bundled = v;
-            }
-            if let Some(ref v) = dicts.disabled {
-                config.dictionaries.disabled.clone_from(v);
-            }
-            if let Some(ref v) = dicts.paths {
-                config.dictionaries.paths.clone_from(v);
-            }
+            // Added to the workspace's own, as the VS Code extension's are: either side may
+            // switch lists off, and neither drops the other's.
+            config.dictionaries.bundled &= dicts.bundled.unwrap_or(true);
+            let own = &mut config.dictionaries;
+            own.disabled
+                .extend(dicts.disabled.iter().flatten().cloned());
+            own.paths.extend(dicts.paths.iter().flatten().cloned());
         }
         if let Some(ref perf) = settings.performance {
             if let Some(v) = perf.high_performance_mode {
@@ -397,10 +474,25 @@ impl Backend {
 impl LanguageServer for Backend {
     async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
         let trusted = trusts_workspace(params.initialization_options.as_ref());
-        if let Some(root_uri) = params.root_uri
-            && let Ok(path) = root_uri.to_file_path()
-        {
-            self.init_workspace(&path, trusted).await;
+        // `rootUri` is deprecated, and a client may send its folders alone.
+        #[allow(deprecated)]
+        let root = params.root_uri.or_else(|| {
+            let folders = params.workspace_folders?;
+            Some(folders.into_iter().next()?.uri)
+        });
+        let watches = params
+            .capabilities
+            .workspace
+            .and_then(|workspace| workspace.did_change_watched_files)
+            .and_then(|files| files.dynamic_registration)
+            .unwrap_or(false);
+        self.watches_files.store(watches, Ordering::Relaxed);
+        if let Some(path) = root.and_then(|uri| uri.to_file_path().ok()) {
+            self.load(|session| {
+                session.root = Some(path);
+                session.trusted = trusted;
+            })
+            .await;
         }
 
         Ok(InitializeResult {
@@ -427,6 +519,20 @@ impl LanguageServer for Backend {
 
     async fn initialized(&self, _: InitializedParams) {
         info!("LSP client initialized");
+        if self.watches_files.load(Ordering::Relaxed) {
+            let watchers: Vec<_> = WATCHED
+                .iter()
+                .map(|glob| serde_json::json!({ "globPattern": glob }))
+                .collect();
+            let registration = Registration {
+                id: "lang-check-files".into(),
+                method: "workspace/didChangeWatchedFiles".into(),
+                register_options: Some(serde_json::json!({ "watchers": watchers })),
+            };
+            if let Err(e) = self.client.register_capability(vec![registration]).await {
+                debug!("The client does not report changes to files: {e}");
+            }
+        }
         let warning = self.pending_warning.lock().await.take();
         if let Some(warning) = warning {
             self.client
@@ -445,7 +551,7 @@ impl LanguageServer for Backend {
         let lang_id = params.text_document.language_id.clone();
         self.documents
             .insert(uri.to_string(), (text.clone(), lang_id.clone()));
-        self.diagnose(&uri, &text, &lang_id).await;
+        self.check_document(&uri, &text, &lang_id).await;
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
@@ -459,7 +565,7 @@ impl LanguageServer for Backend {
                 .map_or_else(|| guess_lang_id(&uri), |entry| entry.1.clone());
             self.documents
                 .insert(uri.to_string(), (change.text.clone(), lang_id.clone()));
-            self.diagnose(&uri, &change.text, &lang_id).await;
+            self.check_document(&uri, &change.text, &lang_id).await;
         }
     }
 
@@ -468,7 +574,7 @@ impl LanguageServer for Backend {
         let key = uri.to_string();
         let entry = self.documents.get(&key).map(|r| r.value().clone());
         if let Some((text, lang_id)) = entry {
-            self.diagnose(&uri, &text, &lang_id).await;
+            self.check_document(&uri, &text, &lang_id).await;
         }
     }
 
@@ -478,8 +584,15 @@ impl LanguageServer for Backend {
 
     async fn did_change_configuration(&self, params: DidChangeConfigurationParams) {
         let settings: LspSettings = serde_json::from_value(params.settings).unwrap_or_default();
-        self.apply_settings(&settings.lang_check).await;
+        self.load(|session| session.settings = settings.lang_check)
+            .await;
         self.rediagnose_all().await;
+    }
+
+    async fn did_change_watched_files(&self, _: DidChangeWatchedFilesParams) {
+        if self.follow_workspace_files().await {
+            self.rediagnose_all().await;
+        }
     }
 
     async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {

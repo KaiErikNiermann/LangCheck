@@ -87,7 +87,7 @@ git clone https://github.com/KaiErikNiermann/lang-check.nvim \
 ## Configuration
 
 Pass options to `setup()` to override defaults. Here is a full example
-with the keys it takes. A key you leave out keeps the value of the project's `.languagecheck.yaml`, or the default; one you set overrides the file, so copy only what you mean to change:
+with the keys it takes. A key you leave out keeps the value of the project's `.languagecheck.yaml`, or the default; one you set overrides the file, so copy only what you mean to change. The word lists under `dictionaries` are added to the file's instead:
 
 ```lua
 require("lang_check").setup({
@@ -201,7 +201,8 @@ In addition to LSP settings above, Language Check reads a
 configuration (rule overrides, exclude patterns, auto-fix rules, etc.).
 See [Configuration](configuration.md) for the full schema.
 
-A setting passed to `setup()` overrides the same key of the YAML file. Keep
+A setting passed to `setup()` overrides the same key of the YAML file, except
+under `dictionaries`, where both sides' `paths` and `disabled` lists count. Keep
 what belongs to the project in the file, and use `setup()` for what is
 personal to your editor.
 
