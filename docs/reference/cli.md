@@ -133,7 +133,7 @@ Add words to the dictionary this workspace adds to, which is `.languagecheck/dic
 language-check dictionary add <WORDS>...
 ```
 
-With `-` the words are read from standard input, one per line. Blank lines and lines that start with `#` are passed over. A word that cannot be added is named, the others are added, and the exit code is not 0.
+With `-` the words are read from standard input, one per line. Blank lines and lines that start with `#` are passed over. A word that cannot be added is named, the others are added, and the exit code is not 0. That goes for one no text could match as well: one without a letter (`123`), one that ends in punctuation (`foo,`), and one that begins with `*`, which has a meaning only in [`dictionary.<language>.txt`](config-schema.md#word-lists-for-one-language).
 
 ## Configuration
 

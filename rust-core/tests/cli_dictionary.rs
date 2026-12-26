@@ -296,6 +296,36 @@ fn a_byte_order_mark_is_no_part_of_the_first_word() {
     ));
     assert_eq!(dictionary(&dir), "Zorbblat\n");
 }
+
+#[test]
+fn an_entry_that_could_never_match_is_refused_with_the_reason() {
+    let dir = workspace(&[]);
+    let words = [
+        "dictionary",
+        "add",
+        "*nope",
+        "...",
+        "123",
+        "foo,",
+        "C++",
+        "word/model",
+    ];
+    let output = run(&dir, &words, "");
+    assert!(!output.status.success());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    for said in [
+        "\"*nope\" begins",
+        "\"...\" has no",
+        "\"123\" has no",
+        "\"foo,\" ends",
+    ] {
+        assert!(stderr.contains(said), "{said}: {stderr}");
+    }
+    assert!(stderr.contains("warning: \"word/model\""), "{stderr}");
+    assert!(!stderr.contains("C++"), "{stderr}");
+    assert_eq!(dictionary(&dir), "C++\nword/model\n");
+}
+
 /// Harper reports the parts of a compound, and has no word for either.
 #[test]
 fn a_slip_in_a_listed_compound_is_offered_the_listed_part() {

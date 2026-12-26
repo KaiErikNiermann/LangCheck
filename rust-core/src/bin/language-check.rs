@@ -818,6 +818,21 @@ fn words_to_add(words: Vec<String>) -> Result<Vec<String>> {
 }
 
 /// Adds `words` where the config says, all that can be, and fails when one could not.
+/// Why `word` in `dictionary.txt` could never match a word of a text.
+fn why_never_matches(word: &str) -> Option<&'static str> {
+    if word.starts_with('*') {
+        Some(
+            "begins with `*`, which rules a word out only in .languagecheck/dictionary.<language>.txt",
+        )
+    } else if !word.contains(char::is_alphabetic) {
+        Some("has no letter, so it is never reported as misspelled")
+    } else if word.ends_with([',', ';', ':', '!', '?']) {
+        Some("ends in a punctuation mark, which is no part of a word")
+    } else {
+        None
+    }
+}
+
 fn add_words(words: &[String], root: &Path, config: &Config) -> Result<()> {
     // Not through `CliSuppression`, which goes on with an empty dictionary when the
     // workspace's cannot be read: words added to that one would be written nowhere.
@@ -831,6 +846,17 @@ fn add_words(words: &[String], root: &Path, config: &Config) -> Result<()> {
     // Told at the end: a reader that has gone ends the run.
     let mut accepted = Vec::new();
     for word in words {
+        if let Some(reason) = why_never_matches(word) {
+            refused += 1;
+            eprintln!("{} {word:?} {reason}", style("error:").red());
+            continue;
+        }
+        if word.contains('/') {
+            eprintln!(
+                "{} {word:?} has a `/`, and a model word after one works only in .languagecheck/dictionary.<language>.txt; here it matches as written, if at all",
+                style("warning:").yellow()
+            );
+        }
         if dictionary.contains(word) {
             accepted.push(word);
             continue;
