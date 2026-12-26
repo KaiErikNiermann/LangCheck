@@ -759,3 +759,17 @@ rules:
     pattern-either:
       - pattern: $TAG.split('-').next()
       - pattern: $TAG.split(['-', '_']).next()
+
+  - id: use-pack-registry-for-hunspell
+    languages: [rust]
+    severity: WARNING
+    message: >-
+      `PackRegistry::for_hunspell` is the registry of the folders and dictionaries a config
+      names. The CLI and the config probe each built it by hand, and a relative path then meant
+      something else in each. Matched 2 sites on the pre-refactor revision.
+    paths:
+      include:
+        - "**/rust-core/src/"
+      exclude:
+        - "**/rust-core/src/packs/mod.rs"
+    pattern: $REGISTRY.with_search_path(...)

@@ -126,7 +126,7 @@ pub async fn probe_config(config: &Config, workspace_root: &Path) -> Vec<Probe> 
         probe_languagetool(config),
         probe_vale(config),
         probe_proselint(config),
-        probe_spell_language(config, workspace_root),
+        probe_spell_language(config),
     );
 
     let mut out = Vec::new();
@@ -575,7 +575,7 @@ async fn probe_cli_engine(
 /// Harper reads English only, so a workspace set to `de-DE` with Harper alone
 /// is configured to check nothing -- which today produces a clean document
 /// and no explanation.
-async fn probe_spell_language(config: &Config, workspace_root: &Path) -> Vec<Probe> {
+async fn probe_spell_language(config: &Config) -> Vec<Probe> {
     let written = &config.engines.spell_language;
     // Probed as the engines receive it, so a bare `en` is asked about as
     // `en-US` -- the tag LanguageTool and Hunspell are actually handed.
@@ -599,19 +599,12 @@ async fn probe_spell_language(config: &Config, workspace_root: &Path) -> Vec<Pro
     }
 
     if config.engines.hunspell.enabled {
-        let search = config.engines.hunspell.search_paths.clone();
-        let overrides = config.engines.hunspell.dictionary_paths.clone();
+        let hunspell = config.engines.hunspell.clone();
         let wanted = tag.clone();
-        let root = workspace_root.to_path_buf();
         let resolved = tokio::task::spawn_blocking(move || {
-            let mut registry = crate::packs::PackRegistry::new();
-            for path in &search {
-                registry = registry.with_search_path(absolute_against(&root, path));
-            }
-            for (language, path) in &overrides {
-                registry = registry.with_override(language, absolute_against(&root, path));
-            }
-            registry.resolve(&wanted).is_ok()
+            crate::packs::PackRegistry::for_hunspell(&hunspell)
+                .resolve(&wanted)
+                .is_ok()
         })
         .await
         .unwrap_or(false);
@@ -1139,7 +1132,7 @@ mod tests {
     #[tokio::test]
     async fn harper_alone_cannot_serve_a_language_it_does_not_read() {
         let config = config_from("engines:\n  harper: true\n  spell_language: \"de-DE\"\n");
-        let probes = probe_spell_language(&config, Path::new("/tmp")).await;
+        let probes = probe_spell_language(&config).await;
         let probe = find(&probes, "engines.spell_language").expect("reported");
         assert_eq!(probe.status, ProbeStatus::Down);
         assert!(probe.detail.contains("de-DE"), "{}", probe.detail);
@@ -1148,7 +1141,7 @@ mod tests {
     #[tokio::test]
     async fn harper_serves_english_on_its_own() {
         let config = config_from("engines:\n  harper: true\n  spell_language: \"en-GB\"\n");
-        let probes = probe_spell_language(&config, Path::new("/tmp")).await;
+        let probes = probe_spell_language(&config).await;
         let probe = find(&probes, "engines.spell_language").expect("reported");
         assert_eq!(probe.status, ProbeStatus::Ok);
         assert!(probe.detail.contains("Harper"), "{}", probe.detail);
@@ -1157,7 +1150,7 @@ mod tests {
     #[tokio::test]
     async fn a_bare_spell_language_names_what_it_is_checked_as() {
         let config = config_from("engines:\n  harper: true\n  spell_language: en\n");
-        let probes = probe_spell_language(&config, Path::new("/tmp")).await;
+        let probes = probe_spell_language(&config).await;
         let probe = find(&probes, "engines.spell_language").expect("reported");
         assert!(
             probe.detail.contains("\"en\" is checked as \"en-US\""),
@@ -1169,7 +1162,7 @@ mod tests {
     #[tokio::test]
     async fn an_empty_spell_language_is_reported_as_such() {
         let config = config_from("engines:\n  spell_language: \"\"\n");
-        let probes = probe_spell_language(&config, Path::new("/tmp")).await;
+        let probes = probe_spell_language(&config).await;
         assert_eq!(
             find(&probes, "engines.spell_language").map(|p| p.status),
             Some(ProbeStatus::Down)

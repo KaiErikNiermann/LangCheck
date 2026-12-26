@@ -1035,26 +1035,13 @@ fn list_rules(filter: Option<&str>, provider: Option<&str>, format: &OutputForma
     }
 }
 
-/// The registry the CLI uses, honouring whatever the config pins.
-fn pack_registry(config: &Config) -> PackRegistry {
-    let hunspell = &config.engines.hunspell;
-    let mut registry = PackRegistry::new();
-    for dir in &hunspell.search_paths {
-        registry = registry.with_search_path(dir);
-    }
-    for (language, path) in &hunspell.dictionary_paths {
-        registry = registry.with_override(language, path);
-    }
-    registry
-}
-
 /// `language-check packs …`
 ///
 /// Exists so a pack can be installed and checked without an editor in the
 /// loop -- for CI, for a headless machine, and for finding out why a language
 /// is going unchecked.
 async fn handle_packs(action: PackAction, config: &Config) -> Result<()> {
-    let registry = pack_registry(config);
+    let registry = PackRegistry::for_hunspell(&config.engines.hunspell);
 
     match action {
         PackAction::List => {
