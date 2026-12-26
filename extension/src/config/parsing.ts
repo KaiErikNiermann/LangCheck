@@ -6,6 +6,8 @@
  * a module of its own so they are testable without a VS Code host.
  */
 
+import { parse } from 'yaml';
+
 /**
  * How long after the last keystroke a check runs, when the config says nothing.
  *
@@ -16,63 +18,63 @@ export const DEFAULT_DEBOUNCE_MS = 500;
 
 /** Read `performance.debounce_ms` out of a YAML config, if it sets one. */
 export function parseDebounceMs(content: string): number {
-    const match = /^[ \t]*debounce_ms:\s*(\d+)\s*$/m.exec(content);
-    if (!match?.[1]) return DEFAULT_DEBOUNCE_MS;
-    const parsed = Number.parseInt(match[1], 10);
-    return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_DEBOUNCE_MS;
+    const value = valueAt(content, ['performance', 'debounce_ms']);
+    return Number.isSafeInteger(value) && (value as number) >= 0 ? value as number : DEFAULT_DEBOUNCE_MS;
 }
 
 /**
- * Items of a YAML list, by the key that introduces it.
+ * What a config holds at `keys`, or undefined: also when the text does not parse,
+ * which the core answers by running with its defaults.
  *
- * Deliberately not a YAML parser: these keys govern editor behaviour that has
- * to be read on every keystroke, and the core owns the real parse. What it
- * does have to get right is quoting -- `- "words.txt"` and `- words.txt` are
- * the same path, and keeping the quotes meant the first was watched as a file
- * whose name began with a quote character. A wordlist written the quoted way,
- * which is how the schema reference writes it, was never watched at all.
+ * YAML 1.2 reads JSON as well, so this serves a `.languagecheck.json` too.
  */
-export function parseYamlList(content: string, key: string): Set<string> {
-    const items = new Set<string>();
-    const re = new RegExp(`${key}:\\s*\\n((?:\\s+-\\s+\\S+\\n?)*)`);
-    const match = content.match(re);
-    if (!match?.[1]) return items;
-    for (const line of match[1].split('\n')) {
-        const item = /^\s+-\s+(\S+)/.exec(line);
-        if (item?.[1]) items.add(unquote(item[1]));
+function valueAt(content: string, keys: readonly string[]): unknown {
+    let value: unknown;
+    try {
+        value = parse(content, { logLevel: 'error' });
+    } catch {
+        return undefined;
     }
-    return items;
+    for (const key of keys) {
+        if (typeof value !== 'object' || value === null) return undefined;
+        value = (value as Record<string, unknown>)[key];
+    }
+    return value;
 }
 
-/** Drop one matched pair of surrounding quotes, as YAML would. */
-function unquote(value: string): string {
-    const quoted = /^(["'])(.*)\1$/.exec(value);
-    return quoted?.[2] ?? value;
+/** What `dictionaries.add_to` can name besides a file. */
+const ADD_TARGET_NAMES: ReadonlySet<string> = new Set(['languagecheck', 'site']);
+
+/** The strings of the list at `keys`. */
+function listAt(content: string, ...keys: readonly string[]): Set<string> {
+    const value = valueAt(content, keys);
+    return new Set(Array.isArray(value) ? value.filter(item => typeof item === 'string') : []);
 }
 
 /** `languages.latex.skip_environments`. */
 export function parseSkipEnvironments(content: string): Set<string> {
-    return parseYamlList(content, 'skip_environments');
+    return listAt(content, 'languages', 'latex', 'skip_environments');
 }
 
 /** `languages.latex.skip_commands`. */
 export function parseSkipCommands(content: string): Set<string> {
-    return parseYamlList(content, 'skip_commands');
+    return listAt(content, 'languages', 'latex', 'skip_commands');
 }
 
 /** `languages.latex.prose_environments`. */
 export function parseProseEnvironments(content: string): Set<string> {
-    return parseYamlList(content, 'prose_environments');
+    return listAt(content, 'languages', 'latex', 'prose_environments');
 }
 
 /**
- * `dictionaries.paths`.
- *
- * The key is nested, and [`parseYamlList`] matches on the key alone, which is
- * enough here: no other `paths:` key exists in the schema.
+ * The wordlists a config names: `dictionaries.paths`, and the file in
+ * `dictionaries.add_to` when it is one.
  */
 export function parseDictionaryPaths(content: string): Set<string> {
-    return parseYamlList(content, 'paths');
+    const paths = listAt(content, 'dictionaries', 'paths');
+    const target = valueAt(content, ['dictionaries', 'add_to']);
+    if (typeof target === 'string' && !ADD_TARGET_NAMES.has(target)) paths.add(target);
+    return paths;
 }
 
 /**

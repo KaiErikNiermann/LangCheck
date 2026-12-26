@@ -52,9 +52,27 @@ describe('parseYamlList', () => {
         expect([...parseDictionaryPaths(yaml)]).toEqual(['words.txt']);
     });
 
-    it('leaves an unmatched quote alone, because it is part of the name', () => {
-        const yaml = 'dictionaries:\n  paths:\n    - "words.txt\n';
-        expect([...parseDictionaryPaths(yaml)]).toEqual(['"words.txt']);
+    it.each([
+        ['a flow list', 'dictionaries:\n  paths: [words.txt]\n'],
+        ['a comment after the key', 'dictionaries:\n  paths: # ours\n    - words.txt\n'],
+        ['JSON', '{"dictionaries": {"paths": ["words.txt"]}}'],
+        ['another key that ends in `paths`',
+            'engines:\n  hunspell:\n    search_paths:\n      - packs\ndictionaries:\n  paths:\n    - words.txt\n'],
+        ['the file words are added to', 'dictionaries:\n  add_to: words.txt\n'],
+    ])('reads %s', (_, text) => {
+        expect([...parseDictionaryPaths(text)]).toEqual(['words.txt']);
+    });
+
+    it('keeps a space in a name', () => {
+        expect([...parseDictionaryPaths('dictionaries:\n  paths:\n    - my words.txt\n')]).toEqual(['my words.txt']);
+    });
+
+    it('names no file for a target that is none', () => {
+        expect([...parseDictionaryPaths('dictionaries:\n  add_to: site\n')]).toEqual([]);
+    });
+
+    it('returns nothing for a config that does not parse', () => {
+        expect([...parseDictionaryPaths('dictionaries:\n  paths:\n    - "words.txt\n')]).toEqual([]);
     });
 
     it('returns nothing when the key is absent', () => {
