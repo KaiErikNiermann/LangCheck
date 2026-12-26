@@ -14,6 +14,7 @@ use indicatif::{ProgressBar, ProgressStyle};
 use lang_check::dictionary::{AddError, Added, Dictionary};
 use lang_check::morphology::AffixAnalyzer;
 use lang_check::names::NameFilter;
+use lang_check::near_words::is_near;
 use lang_check::orchestrator::CheckContext;
 use lang_check::packs::{self, PackRegistry, catalogue};
 use lang_check::selection::select_files;
@@ -918,58 +919,23 @@ async fn fix_file(
     println!("Fixing {}...", style(path.to_string_lossy()).cyan());
 
     let mut total_fixes = 0;
-
-    let (ranges, mut all_diagnostics) = visible_findings(
-        path,
-        &text,
-        orchestrator,
-        lang,
-        suppression,
-        schema_registry,
-    )
-    .await?;
-
-    all_diagnostics.sort_by_key(|d| std::cmp::Reverse(d.start_byte));
-
     let mut skipped = 0;
-    // Where the text already rewritten begins. Fixes run from the end of the
-    // file to its start, so every span before this is still where it was.
-    let mut rewritten_from = text.len();
-    for d in all_diagnostics {
-        if d.confidence < 0.8 || d.suggestions.is_empty() {
-            continue;
+    for _ in 0..MAX_PASSES {
+        let (ranges, found) = visible_findings(
+            path,
+            &text,
+            orchestrator,
+            lang,
+            suppression,
+            schema_registry,
+        )
+        .await?;
+        let pass = apply_fixes(&mut text, &ranges, found, &suppression.dictionary);
+        total_fixes += pass.applied;
+        skipped = pass.skipped;
+        if pass.waiting == 0 {
+            break;
         }
-
-        let start = d.start_byte as usize;
-        let end = d.end_byte as usize;
-
-        // Context-aware validation: verify the fix range is still within a prose range
-        // (guards against offset drift from prior replacements in this pass)
-        let in_prose = ranges
-            .iter()
-            .any(|r| start >= r.start_byte && end <= r.end_byte);
-        let span = replaceable_span(&text, start, end, rewritten_from).filter(|_| in_prose);
-        let Some((lo, hi)) = span else {
-            skipped += 1;
-            continue;
-        };
-
-        // Validate replacement doesn't alter the text in unexpected ways
-        // (e.g. replacing across a boundary that now spans multiple words)
-        let original = &text[lo..hi];
-        let replacement = &d.suggestions[0];
-        if original == replacement {
-            continue;
-        }
-        // A run of blanks may be what lines a table up, or sets an option apart from its
-        // description. Reported, but not for a program to take out.
-        if !original.is_empty() && original.trim().is_empty() {
-            continue;
-        }
-
-        text.replace_range(lo..hi, replacement);
-        rewritten_from = lo;
-        total_fixes += 1;
     }
 
     // Apply user-defined auto-fix rules
@@ -1005,6 +971,109 @@ async fn fix_file(
     }
 
     Ok(())
+}
+
+/// How often `fix` checks a file again for the fixes it held back. Two passes do for any
+/// run of misspelled words; the limit is for engines whose advice goes in a circle.
+const MAX_PASSES: usize = 5;
+
+/// What one pass over a file did.
+#[derive(Default)]
+struct Pass {
+    applied: usize,
+    /// Outside prose, or overlapping another fix.
+    skipped: usize,
+    /// Beside a word that was just replaced.
+    waiting: usize,
+}
+
+/// `replacement` without the article it begins with, when the text before has it already:
+/// `lot` for the `alot` of `a alot`, which is offered `a lot`.
+fn without_repeating<'a>(before: &str, original: &str, replacement: &'a str) -> &'a str {
+    let Some((first, rest)) = replacement.split_once(' ') else {
+        return replacement;
+    };
+    let previous = before.trim_end();
+    let word = previous
+        .rsplit(char::is_whitespace)
+        .next()
+        .unwrap_or_default();
+    let is_repeated = previous.len() < before.len()
+        && word.eq_ignore_ascii_case(first)
+        && !original.contains(char::is_whitespace);
+    if is_repeated { rest } else { replacement }
+}
+
+/// Replaces each finding in `text` the engine is sure of with its first suggestion.
+///
+/// Not two neighbours at once: `a` to `an` is right before `alot`, and not before the
+/// `a lot` that it becomes. The other one waits for the next check.
+fn apply_fixes(
+    text: &mut String,
+    ranges: &[prose::ProseRange],
+    mut found: Vec<Diagnostic>,
+    dictionary: &Dictionary,
+) -> Pass {
+    found.sort_by_key(|d| std::cmp::Reverse(d.start_byte));
+    let mut pass = Pass::default();
+    // Where the text already rewritten begins. Fixes run from the end of the
+    // file to its start, so every span before this is still where it was.
+    let mut rewritten_from = text.len();
+    for d in found {
+        if d.confidence < 0.8 || d.suggestions.is_empty() {
+            continue;
+        }
+
+        let start = d.start_byte as usize;
+        let end = d.end_byte as usize;
+
+        // Context-aware validation: verify the fix range is still within a prose range
+        // (guards against offset drift from prior replacements in this pass)
+        let in_prose = ranges
+            .iter()
+            .any(|r| start >= r.start_byte && end <= r.end_byte);
+        let span = replaceable_span(text, start, end, rewritten_from).filter(|_| in_prose);
+        let Some((lo, hi)) = span else {
+            pass.skipped += 1;
+            continue;
+        };
+
+        // Validate replacement doesn't alter the text in unexpected ways
+        // (e.g. replacing across a boundary that now spans multiple words)
+        let original = &text[lo..hi];
+        let replacement = d.suggestions[0].as_str();
+        if original == replacement {
+            continue;
+        }
+        // The rest of a compound can say which word is meant: `Zorblat-Fiz`.
+        let is_own = || {
+            let own = dictionary.near_in_compound(text, lo, hi);
+            own.is_some_and(|own| own.iter().any(|word| word == replacement))
+        };
+        // `LanguageTool` reads `rock'n'rol` as three words, and has `ROL` for the last.
+        let is_initialism_in_a_word =
+            text[..lo].ends_with(['\'', '\u{2019}']) && original.to_uppercase() == replacement;
+        let is_guess = is_initialism_in_a_word || (!is_near(original, replacement) && !is_own());
+        if d.unified_id == "spelling.typo" && is_guess {
+            continue;
+        }
+        // A run of blanks may be what lines a table up, or sets an option apart from its
+        // description. Reported, but not for a program to take out.
+        if !original.is_empty() && original.trim().is_empty() {
+            continue;
+        }
+
+        if pass.applied > 0 && text[hi..rewritten_from].trim().is_empty() {
+            pass.waiting += 1;
+            continue;
+        }
+
+        let replacement = without_repeating(&text[..lo], original, replacement);
+        text.replace_range(lo..hi, replacement);
+        rewritten_from = lo;
+        pass.applied += 1;
+    }
+    pass
 }
 
 fn list_rules(filter: Option<&str>, provider: Option<&str>, format: &OutputFormat) {
@@ -1280,6 +1349,44 @@ fn get_line_col(text: &str, byte_offset: usize) -> (usize, usize) {
 #[cfg(test)]
 #[path = "support/pages.rs"]
 mod pages;
+
+#[cfg(test)]
+mod fixing {
+    use super::{Diagnostic, Dictionary, apply_fixes, prose};
+
+    /// `text` after a sure spelling finding on `word`, which is offered `right`.
+    fn fixed(text: &str, word: &str, right: &str) -> String {
+        let start = text.find(word).unwrap();
+        let range = prose::ProseRange {
+            start_byte: 0,
+            end_byte: text.len(),
+            exclusions: Vec::new(),
+            language: None,
+            language_span: None,
+        };
+        let finding = Diagnostic {
+            start_byte: u32::try_from(start).unwrap(),
+            end_byte: u32::try_from(start + word.len()).unwrap(),
+            suggestions: vec![right.to_string()],
+            unified_id: "spelling.typo".to_string(),
+            confidence: 0.9,
+            ..Default::default()
+        };
+        let mut text = text.to_string();
+        apply_fixes(&mut text, &[range], vec![finding], &Dictionary::default());
+        text
+    }
+
+    #[test]
+    fn the_end_of_a_word_does_not_become_an_initialism() {
+        assert_eq!(fixed("Some rock'n'rol.", "rol", "ROL"), "Some rock'n'rol.");
+        assert_eq!(fixed("The nasa plan.", "nasa", "NASA"), "The NASA plan.");
+        assert_eq!(
+            fixed("Dans l'europe.", "europe", "Europe"),
+            "Dans l'Europe."
+        );
+    }
+}
 
 #[cfg(test)]
 mod documentation {

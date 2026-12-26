@@ -15,7 +15,7 @@ use crate::site_dictionary::SiteWords;
 use crate::text_util::{composed, without_bom};
 
 /// An apostrophe as it stands in a word, `d'Quaz`, typed or typeset.
-const APOSTROPHES: [char; 2] = ['\'', '\u{2019}'];
+pub(crate) const APOSTROPHES: [char; 2] = ['\'', '\u{2019}'];
 
 /// The user's own list, in the workspace.
 const OWN_LIST: &str = ".languagecheck/dictionary.txt";

@@ -18,11 +18,15 @@ use fst::{IntoStreamer, Streamer};
 use levenshtein_automata::{Distance, LevenshteinAutomatonBuilder};
 use tracing::warn;
 
+use crate::dictionary::APOSTROPHES;
 use crate::text_util::min_suggestion_distance;
 
 /// How many of the user's words one finding is given, so that the engines'
 /// suggestions stay in reach.
 const MAX_OWN_SUGGESTIONS: usize = 3;
+
+/// The ending of an owner, typed or typeset.
+const POSSESSIVE: [&str; 2] = ["'s", "\u{2019}s"];
 
 /// The longest word indexed or searched for, in letters.
 ///
@@ -87,7 +91,8 @@ impl NearWords {
         }
     }
 
-    /// The words close to `word`, closest first, as they were typed.
+    /// The words close to `word`, closest first, as they were typed. One typed without
+    /// capitals gets that of `word`, which may begin a sentence.
     ///
     /// A possessive is matched by its owner and keeps its ending.
     #[must_use]
@@ -104,14 +109,24 @@ impl NearWords {
         {
             return vec![typed.clone()];
         }
+        let mut letters = word.chars();
+        let begins_with_capital =
+            letters.next().is_some_and(char::is_uppercase) && !letters.any(char::is_uppercase);
+        let as_written = |found: String| {
+            if begins_with_capital && !found.chars().any(char::is_uppercase) {
+                capitalized(&found)
+            } else {
+                found
+            }
+        };
         let found = self.search(&lower);
         if !found.is_empty() {
-            return found;
+            return found.into_iter().map(as_written).collect();
         }
-        for ending in ["'s", "\u{2019}s"] {
+        for ending in POSSESSIVE {
             if let Some(owner) = lower.strip_suffix(ending) {
                 let owners = self.search(owner);
-                return owners.into_iter().map(|o| o + ending).collect();
+                return owners.into_iter().map(|o| as_written(o) + ending).collect();
             }
         }
         Vec::new()
@@ -157,6 +172,42 @@ impl NearWords {
     }
 }
 
+/// Whether `replacement` is close enough to `word` to be put in its place unasked.
+///
+/// The limit is that of the user's own words, but for a swap in a short one (`teh`). An
+/// engine with nothing near offers what is far: `rockwool` for `rock'n'rol`. One that has
+/// lost an apostrophe is another word: `oeuvres` for `d'oeuvres`.
+#[must_use]
+pub fn is_near(word: &str, replacement: &str) -> bool {
+    let apostrophes = |text: &str| text.matches(APOSTROPHES).count();
+    if apostrophes(replacement) < apostrophes(word) {
+        return false;
+    }
+    let stem = |text: &str| {
+        let text = text.to_lowercase();
+        let owner = POSSESSIVE.iter().find_map(|end| text.strip_suffix(end));
+        owner.unwrap_or(&text).to_string()
+    };
+    let (word, replacement) = (stem(word), stem(replacement));
+    let limit = max_distance(word.chars().count().min(replacement.chars().count()));
+    let letters = |text: &str| {
+        let mut letters: Vec<char> = text.chars().collect();
+        letters.sort_unstable();
+        letters
+    };
+    min_suggestion_distance(&word, std::slice::from_ref(&replacement)).is_none_or(|distance| {
+        distance <= usize::from(limit) || (distance <= 2 && letters(&word) == letters(&replacement))
+    })
+}
+
+/// `word` with its first letter as a capital.
+fn capitalized(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
 /// Whether `word` has more than `chars` letters, reading no further than that.
 fn is_longer_than(word: &str, chars: usize) -> bool {
     word.chars().nth(chars).is_some()
@@ -187,6 +238,42 @@ mod tests {
 
     fn near(words: &[&str]) -> NearWords {
         NearWords::new(words.iter().copied())
+    }
+
+    #[test]
+    fn only_a_slip_is_near() {
+        for (word, right) in [
+            ("teh", "the"),
+            ("recieve", "receive"),
+            ("tommorow", "tomorrow"),
+            ("dont", "don't"),
+            ("alot", "a lot"),
+            ("Teacer's", "Teacher's"),
+            ("berlin", "Berlin"),
+            ("Krözlg", "Krözlig"),
+        ] {
+            assert!(is_near(word, right), "{word} {right}");
+        }
+        for (word, other) in [
+            ("d'oeuvres", "oeuvres"),
+            ("qux's", "tux's"),
+            ("rock'n'rol", "rockwool"),
+            ("Fiz", "Fez"),
+            ("Zorbalt", "Cobalt"),
+        ] {
+            assert!(!is_near(word, other), "{word} {other}");
+        }
+    }
+
+    #[test]
+    fn a_word_typed_without_capitals_keeps_that_of_the_text() {
+        let words = near(&["zorvexes", "Kubernetix", "iPhonix"]);
+        assert_eq!(words.closest("Zorvxees"), ["Zorvexes"]);
+        assert_eq!(words.closest("Zorvxees's"), ["Zorvexes's"]);
+        assert_eq!(words.closest("zorvxees"), ["zorvexes"]);
+        // Capitals that were typed are the word's own.
+        assert_eq!(words.closest("kuberentix"), ["Kubernetix"]);
+        assert_eq!(words.closest("Iphonx"), ["iPhonix"]);
     }
 
     #[test]

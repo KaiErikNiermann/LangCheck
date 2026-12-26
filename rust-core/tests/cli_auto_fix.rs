@@ -225,3 +225,54 @@ fn the_blanks_that_line_up_a_table_are_kept() {
     write(workspace.path(), "doc.rst", table);
     assert_eq!(fix(workspace.path(), "doc.rst"), table);
 }
+
+/// Whether `an` is right depends on what the next word becomes.
+#[test]
+fn neighbours_are_fixed_one_after_the_other() {
+    let workspace = temp_workspace("lang_check_autofix_neighbours");
+    write(workspace.path(), ".languagecheck.yaml", HARPER);
+    for (text, fixed) in [
+        (
+            "Its a alot of informations.\n",
+            "It's a lot of information.\n",
+        ),
+        (
+            "We recieve seperate definately good mail.\n",
+            "We receive separate definitely good mail.\n",
+        ),
+    ] {
+        write(workspace.path(), "doc.md", text);
+        assert_eq!(fix(workspace.path(), "doc.md"), fixed);
+    }
+}
+
+/// Whatever the engine has is offered in an editor. `fix` asks nobody.
+#[test]
+fn a_far_guess_is_not_put_in_the_text() {
+    let workspace = temp_workspace("lang_check_autofix_far");
+    write(workspace.path(), ".languagecheck.yaml", HARPER);
+    let text = "We ate d'oeuvres and qux's rock'n'rol.\n";
+    write(workspace.path(), "doc.md", text);
+    assert_eq!(fix(workspace.path(), "doc.md"), text);
+}
+
+#[test]
+fn an_own_word_keeps_the_capital_that_begins_a_sentence() {
+    let workspace = temp_workspace("lang_check_autofix_capital");
+    write(workspace.path(), ".languagecheck.yaml", HARPER);
+    std::fs::create_dir(workspace.path().join(".languagecheck")).unwrap();
+    write(
+        workspace.path(),
+        ".languagecheck/dictionary.txt",
+        "zorvex\nZorblat-Fizz\n",
+    );
+    write(
+        workspace.path(),
+        "doc.md",
+        "Zorvxe is nice. We saw Zorblat-Fiz and Zorbalt-Fizz here.\n",
+    );
+    assert_eq!(
+        fix(workspace.path(), "doc.md"),
+        "Zorvex is nice. We saw Zorblat-Fizz and Zorblat-Fizz here.\n"
+    );
+}

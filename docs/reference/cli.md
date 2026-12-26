@@ -70,6 +70,8 @@ language-check check . --fail-on warning
 
 Replace each finding the engine is at least 80% sure about with its first suggestion, in the file itself, after applying the config's [auto-fix rules](../guide/configuration.md#auto-fix-rules). There is no preview, so commit the file first.
 
+A spelling suggestion that is far from the word is left for you to judge: one edit is near for a word of four to seven letters, two for a longer one, and a swap of two letters for any. The file is checked again, up to five times, while a fix waits for the word beside it to be fixed.
+
 ```text
 language-check fix [OPTIONS] <PATH>
 ```
