@@ -25,6 +25,9 @@ use crate::near_words::add_own;
 use crate::prose::is_spelling_category;
 use crate::text_util::{min_suggestion_distance, safe_slice};
 
+/// The category of a word written twice in a row.
+const REPEATED_WORD: &str = "typography.repeated_word";
+
 /// The suppression sources available at a given call site.
 ///
 /// Each is optional because the entry points differ in what they have: the CLI has no
@@ -168,6 +171,10 @@ fn classify(diagnostic: &Diagnostic, text: &str, ctx: &SuppressionContext<'_>) -
         return Outcome::Drop;
     }
 
+    if diagnostic.unified_id == REPEATED_WORD && is_repeated_initial(diagnostic, text) {
+        return Outcome::Drop;
+    }
+
     if !is_spelling_category(&diagnostic.unified_id) {
         return Outcome::Keep;
     }
@@ -221,6 +228,16 @@ fn classify(diagnostic: &Diagnostic, text: &str, ctx: &SuppressionContext<'_>) -
     } else {
         Outcome::Keep
     }
+}
+
+/// Whether what is repeated is a person's initial, as in `J. R. R. Tolkien`.
+fn is_repeated_initial(diagnostic: &Diagnostic, text: &str) -> bool {
+    let start = diagnostic.start_byte as usize;
+    let first = safe_slice(text, start, diagnostic.end_byte as usize)
+        .split('.')
+        .next()
+        .unwrap_or_default();
+    is_initial(text, start, start + first.len())
 }
 
 /// Whether the token is an affixed form of known material, and not a typo.
@@ -513,6 +530,22 @@ mod tests {
         dict.add_word("Ackermann").unwrap();
         let ctx = SuppressionContext::new().with_dictionary(&dict);
         assert!(should_suppress(&spelling_diagnostic(0, 9), text, &ctx));
+    }
+
+    #[test]
+    fn a_repeated_initial_is_no_repeated_word() {
+        let repeated = |text: &str, twice: &str| {
+            let start = u32::try_from(text.find(twice).unwrap()).unwrap();
+            let end = start + u32::try_from(twice.len()).unwrap();
+            let mut d = spelling_diagnostic(start, end);
+            d.unified_id = REPEATED_WORD.to_string();
+            !should_suppress(&d, text, &SuppressionContext::new())
+        };
+        assert!(!repeated("By J. R. R. Tolkien.", "R. R"));
+        assert!(!repeated("By J. R. R. Tolkien.", "R. R."));
+        assert!(!repeated("See Milne, A. A. (1926).", "A. A."));
+        assert!(repeated("This is is Smith.", "is is"));
+        assert!(repeated("Take A A Smith.", "A A"));
     }
 
     #[test]
