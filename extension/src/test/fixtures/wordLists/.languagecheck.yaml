@@ -1,0 +1,9 @@
+# The pack is named by a relative path. The server does not run in this folder,
+# so a path left as written finds nothing.
+engines:
+  harper: false
+  spell_language: de-DE
+  hunspell:
+    enabled: true
+    languages: [de]
+    search_paths: [packs]

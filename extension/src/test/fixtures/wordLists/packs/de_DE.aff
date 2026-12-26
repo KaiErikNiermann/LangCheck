@@ -1,0 +1,7 @@
+SET UTF-8
+
+SFX S Y 1
+SFX S 0 es .
+
+SFX P Y 1
+SFX P aus äuser aus

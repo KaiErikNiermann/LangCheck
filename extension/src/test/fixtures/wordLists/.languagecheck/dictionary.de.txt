@@ -1,0 +1,3 @@
+# word/model: inflects like the model word. *word: never accepted.
+Zorbhaus/Haus
+*Blorp

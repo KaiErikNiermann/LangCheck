@@ -1,0 +1,9 @@
+engines:
+  harper: false
+  languagetool: false
+  external:
+    - name: house
+      command: sh
+      args: [tools/check.sh]
+dictionaries:
+  bundled: false

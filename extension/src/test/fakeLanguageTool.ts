@@ -31,6 +31,8 @@ export interface FakeLanguageToolOptions {
 
 export interface FakeLanguageTool {
     readonly url: string;
+    /** Every text checked, as a real one reads it: without what was sent as markup. */
+    readonly read: readonly string[];
     close(): Promise<void>;
 }
 
@@ -53,17 +55,24 @@ function matchesIn(text: string, finds: readonly FakeMatch[]): unknown[] {
 
 /**
  * The text of a check, which comes as `text`, or as `data` where some of it is
- * markup. Offsets count the markup, so it stays in.
+ * markup. Offsets count the markup, so `whole` has it; `read` does not.
  */
-function checkedText(form: URLSearchParams): string {
+function checkedText(form: URLSearchParams): { whole: string; read: string } {
     const data = form.get('data');
-    if (data === null) return form.get('text') ?? '';
+    if (data === null) {
+        const text = form.get('text') ?? '';
+        return { whole: text, read: text };
+    }
     const { annotation } = JSON.parse(data) as { annotation: readonly { text?: string; markup?: string }[] };
-    return annotation.map(part => part.text ?? part.markup ?? '').join('');
+    return {
+        whole: annotation.map(part => part.text ?? part.markup ?? '').join(''),
+        read: annotation.map(part => part.text ?? '').join(''),
+    };
 }
 
 export async function startFakeLanguageTool(options: FakeLanguageToolOptions = {}): Promise<FakeLanguageTool> {
     const { port = 0, languages = [['en', 'en-US']], finds = [] } = options;
+    const texts: string[] = [];
     const server = http.createServer((request, response) => {
         response.setHeader('Content-Type', 'application/json');
         if (request.method === 'GET' && request.url?.startsWith('/v2/languages')) {
@@ -72,8 +81,9 @@ export async function startFakeLanguageTool(options: FakeLanguageToolOptions = {
             const chunks: Buffer[] = [];
             request.on('data', (chunk: Buffer) => chunks.push(chunk));
             request.on('end', () => {
-                const text = checkedText(new URLSearchParams(Buffer.concat(chunks).toString('utf8')));
-                response.end(JSON.stringify({ matches: matchesIn(text, finds) }));
+                const { whole, read } = checkedText(new URLSearchParams(Buffer.concat(chunks).toString('utf8')));
+                texts.push(read);
+                response.end(JSON.stringify({ matches: matchesIn(whole, finds) }));
             });
         } else {
             response.statusCode = 404;
@@ -84,6 +94,7 @@ export async function startFakeLanguageTool(options: FakeLanguageToolOptions = {
     const { port: bound } = server.address() as AddressInfo;
     return {
         url: `http://127.0.0.1:${bound}`,
+        read: texts,
         close: () => new Promise(resolve => {
             server.closeAllConnections();
             server.close(() => resolve());
