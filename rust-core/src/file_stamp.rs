@@ -130,6 +130,12 @@ pub fn of_workspace(root: &Path, config: &Config) -> u64 {
     if let Some(path) = config.dictionaries.add_to.path() {
         stamps.push(of_file(&root.join(path)));
     }
+    // A word with a model word has the forms a Hunspell dictionary gives it.
+    let languages = crate::language_words::languages_of(root);
+    if !languages.is_empty() {
+        let packs = PackRegistry::for_hunspell(&config.engines.hunspell);
+        stamps.push(format!("packs={}", packs.fingerprint(&languages)));
+    }
     crate::hashing::stable_hash(&stamps.join("\x1e"))
 }
 
@@ -247,6 +253,21 @@ mod tests {
             &[("packs/de_DE.dic", "")],
             "packs/de_DE.dic"
         ));
+    }
+
+    #[test]
+    fn a_pack_a_word_list_waits_for_is_noticed() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = config(dir.path(), "  hunspell: {search_paths: [packs]}\n");
+        std::fs::create_dir(dir.path().join(".languagecheck")).unwrap();
+        std::fs::write(dir.path().join(".languagecheck/dictionary.zxx.txt"), "a/b").unwrap();
+        let before = of_workspace(dir.path(), &config);
+        assert_eq!(before, of_workspace(dir.path(), &config));
+        std::fs::create_dir(dir.path().join("packs")).unwrap();
+        for file in ["zxx.aff", "zxx.dic"] {
+            std::fs::write(dir.path().join("packs").join(file), "").unwrap();
+        }
+        assert_ne!(before, of_workspace(dir.path(), &config));
     }
 
     #[test]

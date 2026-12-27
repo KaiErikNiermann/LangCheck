@@ -7,6 +7,7 @@
  * VS Code was started: only a real editor window shows the difference.
  */
 import * as assert from 'node:assert';
+import { existsSync, renameSync } from 'node:fs';
 import * as vscode from 'vscode';
 
 import { codeActions, eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
@@ -68,5 +69,62 @@ suite('word lists for one language', () => {
             return found.includes('Ignore this issue') ? found : undefined;
         }, BUDGET_MS);
         assert.ok(titles[0]?.includes('Zorbhaus'), JSON.stringify(titles));
+    });
+});
+
+/**
+ * The folder of the dictionary renamed while VS Code is open. The engine is off, as
+ * it may be when only the inflections are wanted, so nothing else would say why the
+ * forms are not accepted. Needs a machine without a German dictionary of its own,
+ * which would be used instead.
+ */
+suite('word lists while the folder of the dictionary is gone', () => {
+    const CONFIG = '.languagecheck.yaml';
+    const PACKS = fixture('packs').fsPath;
+    const AWAY = `${PACKS}-away`;
+    let config: string;
+
+    const marked = async (uri: vscode.Uri): Promise<string[]> => {
+        const opened = await vscode.workspace.openTextDocument(uri);
+        return ourDiagnostics(uri).map(d => `${opened.getText(d.range)}: ${d.message}`);
+    };
+    const isMarked = (what: string, uri: vscode.Uri, start: string) =>
+        eventually(what, async () => (await marked(uri)).find(mark => mark.startsWith(start)), BUDGET_MS);
+    const noMarks = (uri: vscode.Uri) =>
+        eventually(`no marks in ${uri.fsPath}`, async () => (await marked(uri)).length === 0, BUDGET_MS);
+
+    suiteSetup(async function () {
+        this.timeout(BUDGET_MS + 30_000);
+        config = Buffer.from(await vscode.workspace.fs.readFile(fixture(CONFIG))).toString('utf8');
+        await writeWatched(CONFIG, 'engines:\n  spell_language: en-US\n  hunspell:\n    enabled: false\n    search_paths: [packs]\n');
+        await openInEditor(fixture(CONFIG));
+    });
+
+    teardown(() => {
+        if (existsSync(AWAY)) renameSync(AWAY, PACKS);
+    });
+
+    suiteTeardown(async () => {
+        await writeWatched(CONFIG, config);
+    });
+
+    test('the config and every line that needs it say so, until it is back', async () => {
+        await noMarks(fixture(LIST));
+        await noMarks(fixture(CONFIG));
+
+        renameSync(PACKS, AWAY);
+        const line = await isMarked('the line of the word', fixture(LIST), 'Zorbhaus/Haus: ');
+        assert.ok(line.includes(PACKS), line);
+        assert.strictEqual((await marked(fixture(LIST))).length, 1);
+        const path = await isMarked('the folder in the config', fixture(CONFIG), 'packs: ');
+        assert.ok(path.includes('no folder'), path);
+
+        const [mark] = ourDiagnostics(fixture(LIST));
+        const titles = (await codeActions(fixture(LIST), mark!.range)).map(action => action.title);
+        assert.ok(titles.includes('Install the de dictionary'), JSON.stringify(titles));
+
+        renameSync(AWAY, PACKS);
+        await noMarks(fixture(LIST));
+        await noMarks(fixture(CONFIG));
     });
 });

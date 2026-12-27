@@ -78,6 +78,19 @@ export function parseDictionaryPaths(content: string): Set<string> {
 }
 
 /**
+ * Where a config has its Hunspell dictionaries: the folders of `search_paths`, and
+ * what `dictionary_paths` names, a folder or a file with or without its extension.
+ */
+export function parsePackPaths(content: string): { folders: Set<string>; named: Set<string> } {
+    const byLanguage = valueAt(content, ['engines', 'hunspell', 'dictionary_paths']);
+    const named = typeof byLanguage === 'object' && byLanguage !== null ? Object.values(byLanguage) : [];
+    return {
+        folders: listAt(content, 'engines', 'hunspell', 'search_paths'),
+        named: new Set(named.filter(value => typeof value === 'string')),
+    };
+}
+
+/**
  * The words a wordlist file accepts.
  *
  * Matches the core's own reader: one word per line, `#` starts a comment, and

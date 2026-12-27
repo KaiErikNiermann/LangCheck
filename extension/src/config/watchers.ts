@@ -16,7 +16,7 @@ import type { StatusBars } from '../ui/statusBars';
 import { spellLanguageOf } from './edits';
 import { CONFIG_FILE_NAMES, readFirstConfig, readTextOrEmpty } from './file';
 import type { ConfigStatusView } from './gutter';
-import { parseDictionaryPaths, wordsAdded } from './parsing';
+import { parseDictionaryPaths, parsePackPaths, wordsAdded } from './parsing';
 import { classifyConfigChange } from './rules';
 import { getSetting, settingId } from './settings';
 import type { WorkspaceConfigState } from './state';
@@ -253,6 +253,44 @@ export class ConfigWatchers {
         }
     }
 
+    /** Read everything again after a file or folder the config names came, changed or went. */
+    private readonly reloadNamed = async (): Promise<void> => {
+        await this.deps.reloader.reinitializeAndRecheck();
+        // The config says whether what it names is there.
+        this.deps.configStatusView?.refresh();
+    };
+
+    /** Watch `pattern` in `base` until the watchers are made anew. */
+    private watch(base: vscode.Uri, pattern: string): void {
+        const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(base, pattern));
+        watcher.onDidChange(this.reloadNamed);
+        watcher.onDidCreate(this.reloadNamed);
+        watcher.onDidDelete(this.reloadNamed);
+        this.dictionaryWatchers.push(watcher);
+        this.subscriptions.push(watcher);
+    }
+
+    /**
+     * Watch the Hunspell dictionaries the config names, which the word lists of a
+     * language take their inflections from.
+     *
+     * The folder too, and those above it: a folder that is renamed is reported by
+     * its own name, and not by what is in it.
+     */
+    private watchPacks(folder: vscode.Uri, content: string): void {
+        const { folders, named } = parsePackPaths(content);
+        for (const written of [...folders, ...named]) {
+            const target = path.resolve(folder.fsPath, written);
+            const parent = vscode.Uri.file(path.dirname(target));
+            const name = path.basename(target).replace(/\.(aff|dic)$/u, '');
+            this.watch(vscode.Uri.file(target), '*.{aff,dic}');
+            this.watch(parent, `${name}{,.aff,.dic}`);
+            const inside = path.relative(folder.fsPath, target).split(path.sep).join('/');
+            if (inside.startsWith('..') || path.isAbsolute(inside)) continue;
+            for (const above of foldersAbove(inside)) this.watch(folder, above);
+        }
+    }
+
     private async refreshDictionaryWatchers(): Promise<void> {
         for (const watcher of this.dictionaryWatchers) watcher.dispose();
         this.dictionaryWatchers = [];
@@ -283,6 +321,7 @@ export class ConfigWatchers {
             for (const configured of parseDictionaryPaths(this.deps.configState.seen.text)) {
                 paths.add(configured);
             }
+            this.watchPacks(folder.uri, this.deps.configState.seen.text);
         }
 
         for (const relative of paths) {

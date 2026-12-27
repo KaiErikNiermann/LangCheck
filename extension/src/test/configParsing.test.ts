@@ -4,6 +4,7 @@ import {
     DEFAULT_DEBOUNCE_MS,
     parseDebounceMs,
     parseDictionaryPaths,
+    parsePackPaths,
     parseSkipEnvironments,
     parseWordlist,
     wordsAdded,
@@ -112,5 +113,19 @@ describe('wordsAdded', () => {
 
     it('returns null when a word is replaced rather than added', () => {
         expect(wordsAdded('a\n', 'b\n')).toBeNull();
+    });
+});
+
+describe('parsePackPaths', () => {
+    it('reads the folders to search and what is named for a language', () => {
+        const yaml = 'engines:\n  hunspell:\n    search_paths: [packs, more]\n    dictionary_paths: {la: latin/la, de: 5}\n';
+        const { folders, named } = parsePackPaths(yaml);
+        expect([...folders]).toEqual(['packs', 'more']);
+        expect([...named]).toEqual(['latin/la']);
+    });
+
+    it.each(['', 'engines:\n  hunspell: true\n', 'engines: [\n'])('finds none in %j', text => {
+        const { folders, named } = parsePackPaths(text);
+        expect(folders.size + named.size).toBe(0);
     });
 });
