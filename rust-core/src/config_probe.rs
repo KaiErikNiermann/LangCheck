@@ -131,6 +131,7 @@ pub async fn probe_config(config: &Config, workspace_root: &Path) -> Vec<Probe> 
             let mut probes = probe_hunspell(&config);
             probes.extend(probe_wordlists(&config, &root));
             probes.extend(probe_plugins(&config));
+            probes.extend(probe_exclude(&config, &root));
             probes
         })
     };
@@ -304,6 +305,37 @@ fn probe_wordlists(config: &Config, root: &Path) -> Vec<Probe> {
                 }
             };
             Probe::new(key, "", status, detail)
+        })
+        .collect()
+}
+
+/// The patterns of `exclude` written with a `!`, as `.gitignore` has it for a
+/// file to keep. Here it is part of the name, and few names begin with one.
+fn probe_exclude(config: &Config, root: &Path) -> Vec<Probe> {
+    let negated = |pattern: &str| pattern.trim_start_matches("./").starts_with('!');
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    if !config.exclude.iter().any(|pattern| negated(pattern))
+        || entries
+            .flatten()
+            .any(|entry| entry.file_name().to_string_lossy().starts_with('!'))
+    {
+        return Vec::new();
+    }
+    (config.exclude.iter().enumerate())
+        .filter(|(_, pattern)| negated(pattern))
+        .map(|(index, pattern)| {
+            let what = format!(
+                "\"{pattern}\" leaves nothing out, and keeps nothing in: a leading ! has no \
+                 meaning here. Write narrower patterns in exclude, or name what to check in include."
+            );
+            Probe::new(
+                format!("exclude.{index}"),
+                "",
+                ProbeStatus::Degraded,
+                what,
+            )
         })
         .collect()
 }
@@ -1048,6 +1080,19 @@ mod tests {
             "{found:?}"
         );
         assert!(found[3].1.contains("write [[]"), "{found:?}");
+    }
+
+    #[test]
+    fn an_exclude_pattern_with_an_exclamation_mark_is_pointed_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = config_from("exclude: [docs, '!docs/a.md', 'docs/!b.md']\n");
+        let found = probe_exclude(&config, dir.path());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].key, "exclude.1");
+        assert_eq!(found[0].status, ProbeStatus::Degraded);
+        // A name that begins with one is a name.
+        std::fs::create_dir(dir.path().join("!docs")).unwrap();
+        assert_eq!(probe_exclude(&config, dir.path()).len(), 0);
     }
 
     #[test]

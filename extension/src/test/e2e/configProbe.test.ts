@@ -371,7 +371,7 @@ suite('config status, live', () => {
     test('a pattern that selects nothing is squiggled, and one that does is marked', async function () {
         this.timeout(BUDGET_MS + 30_000);
         await write(
-            'include:\n  - "**.md"\n  - "Kapitel/**.typ"\n  - "/docs"\nexclude:\n  - "docs/[ab"\n',
+            'include:\n  - "**.md"\n  - "Kapitel/**.typ"\n  - "/docs"\nexclude:\n  - "docs/[ab"\n  - "!docs/kept.md"\n',
         );
         const none = await squiggleMatching(/No file that is checked matches/);
         assert.strictEqual(configDocument.getText(none.range), '"Kapitel/**.typ"');
@@ -379,6 +379,8 @@ suite('config status, live', () => {
         assert.strictEqual(configDocument.getText(absolute.range), '"/docs"');
         const unreadable = await squiggleMatching(/cannot be read/);
         assert.strictEqual(configDocument.getText(unreadable.range), '"docs/[ab"');
+        const negated = await squiggleMatching(/a leading ! has no meaning here/);
+        assert.strictEqual(configDocument.getText(negated.range), '"!docs/kept.md"');
         await marked('include.0', 'ok');
     });
 

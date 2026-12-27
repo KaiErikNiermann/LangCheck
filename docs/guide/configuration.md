@@ -151,7 +151,7 @@ Patterns in `include` and `exclude` start at the workspace folder and use `/` on
 - A leading `/`, `..` and a leading `!` do not work. To leave files out, use `exclude`.
 - Links are followed, except one that leads back to a folder it is in.
 
-VS Code underlines a pattern that cannot be read, and an `include` pattern that no file matches. `language-check config files` lists what is selected, and with `--skipped` what is left out and by which key.
+VS Code underlines a pattern that cannot be read, an `include` pattern that no file matches, and an `exclude` pattern with a leading `!`. `language-check config files` lists what is selected, and with `--skipped` what is left out and by which key.
 
 ## Auto-Fix Rules
 
