@@ -112,7 +112,7 @@ suite('deactivating a rule', () => {
         const codes = () => ourDiagnostics(document.uri).map(d => d.code);
         await eventually(
             'the notice to stand alone',
-            () => (codes().join() === 'languagecheck.file-too-large' ? true : undefined),
+            () => (codes().join(' ') === 'languagecheck.file-too-large' ? true : undefined),
             BUDGET_MS,
         );
         await vscode.commands.executeCommand('language-check.deactivateRule', 'languagecheck.file-too-large');
