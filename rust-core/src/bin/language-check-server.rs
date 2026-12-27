@@ -23,6 +23,7 @@ use lang_check::morphology::AffixAnalyzer;
 use lang_check::names::NameFilter;
 use lang_check::sls::SchemaRegistry;
 use lang_check::suppression::{InlineDirectives, retain_visible};
+use lang_check::word_list_problem::WordListProblem;
 use lang_check::workspace_state::SharedState;
 use lang_check::{checker, config, hashing, insights, orchestrator, prose, workspace};
 use orchestrator::Orchestrator;
@@ -453,10 +454,12 @@ async fn main() -> Result<()> {
                         .extend(req.dictionaries_paths.iter().cloned());
 
                     // Load persisted ignore store and dictionary from workspace
+                    let mut word_list_problems = Vec::new();
                     match Dictionary::for_workspace(&root_path, &config, &dictionaries) {
                         Ok((loaded, problems)) => {
                             for problem in problems {
                                 warn!("{problem}");
+                                word_list_problems.extend(wire_problem(&problem, &root_path));
                             }
                             info!(
                                 words = loaded.len(),
@@ -576,6 +579,7 @@ async fn main() -> Result<()> {
                         warnings,
                         other_server,
                         this_server: Some(server_identity(&IndexOwner::this_process())),
+                        word_list_problems,
                     }))
                 }
                 Some(checker::request::Payload::CheckProse(req)) => 'check: {
@@ -1259,6 +1263,21 @@ fn server_identity(owner: &IndexOwner) -> ServerIdentity {
         version: owner.version.clone(),
         executable: owner.executable.clone(),
     }
+}
+
+/// `problem` as the editor marks it, or `None` when there is no file to mark: then the
+/// config names one that is not there, and is marked itself.
+fn wire_problem(problem: &WordListProblem, root: &Path) -> Option<checker::WordListProblem> {
+    Some(checker::WordListProblem {
+        file: problem.file_from(root)?,
+        lines: problem
+            .lines
+            .iter()
+            .filter_map(|&line| u32::try_from(line).ok())
+            .collect(),
+        message: format!("{}.", capitalized(&problem.message)),
+        install_language: problem.installable.clone().unwrap_or_default(),
+    })
 }
 
 /// A sentence built from an error message that starts in lower case.

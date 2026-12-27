@@ -46,5 +46,6 @@ pub mod suppression;
 pub mod text_util;
 pub mod unknown_words;
 pub mod wire;
+pub mod word_list_problem;
 pub mod workspace;
 pub mod workspace_state;

@@ -22,6 +22,7 @@ use lang_check::sls::SchemaRegistry;
 use lang_check::suppression::{InlineDirectives, SuppressionContext, retain_visible};
 use lang_check::text_util::{safe_slice, snap_range, without_bom};
 use lang_check::unknown_words::{UnknownWord, UnknownWords};
+use lang_check::word_list_problem::WordListProblem;
 use lang_check::{checker::Diagnostic, checker::Severity, config, orchestrator, prose, rules};
 use orchestrator::Orchestrator;
 use serde::Serialize;
@@ -431,7 +432,10 @@ impl CliSuppression {
             Dictionary::for_workspace(workspace_root, config, &config.dictionaries).unwrap_or_else(
                 |e| {
                     let problem = format!("Could not load dictionary: {e}");
-                    (Dictionary::default(), vec![problem])
+                    (
+                        Dictionary::default(),
+                        vec![WordListProblem::without_file(problem)],
+                    )
                 },
             );
         for problem in problems {

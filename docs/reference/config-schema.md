@@ -391,7 +391,7 @@ A form is added only when the model has it: `blorpfer/refer` accepts `blorpferre
 
 #### Model words in German and other languages
 
-These need the Hunspell dictionary of the language, which says how the model word inflects. Install it once with `language-check packs install de`, or see [where packs are looked for](../guide/hunspell-setup.md#where-packs-are-looked-for). It is loaded only when a line has a model word, and the Hunspell engine can stay off: it never reports anything because of these lines. Without it, the word is accepted as written, and a warning says what to install.
+These need the Hunspell dictionary of the language, which says how the model word inflects. Install it once with `language-check packs install de`, or see [where packs are looked for](../guide/hunspell-setup.md#where-packs-are-looked-for). It is loaded only when a line has a model word, and the Hunspell engine can stay off: it never reports anything because of these lines. Without it, the word is accepted as written, and a warning says what is missing: on the command line, and in VS Code on each line concerned, with a quick fix that installs the dictionary where one can be downloaded.
 
 | Line in `dictionary.de.txt` | Accepts, among others | Still reports |
 |-----------------------------|-----------------------|---------------|

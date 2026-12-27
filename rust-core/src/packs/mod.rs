@@ -67,7 +67,13 @@ pub enum PackError {
     NotFound {
         language: String,
         searched: Vec<PathBuf>,
+        /// Folders of `engines.hunspell.search_paths` that are not there, which is
+        /// the likelier reason than a dictionary nobody has installed.
+        absent: Vec<PathBuf>,
     },
+    /// The folder `engines.hunspell.dictionary_paths` names for this language has none
+    /// for it. Installing one would not help: what is named wins over what is installed.
+    NotInNamedFolder { language: String, folder: PathBuf },
     /// Half a pack: one file of the pair is there and the other is not.
     Incomplete { language: String, missing: PathBuf },
     /// On disk but unreadable — permissions, a broken symlink, a bad encoding.
@@ -86,16 +92,29 @@ pub enum PackError {
 impl fmt::Display for PackError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotFound { language, searched } => {
+            Self::NotFound {
+                language,
+                searched,
+                absent,
+            } => {
                 write!(f, "no Hunspell dictionary for \"{language}\"")?;
                 if !searched.is_empty() {
-                    write!(f, "; looked in ")?;
-                    let shown: Vec<String> =
-                        searched.iter().map(|p| p.display().to_string()).collect();
-                    write!(f, "{}", shown.join(", "))?;
+                    write!(f, "; looked in {}", listed(searched))?;
+                }
+                if !absent.is_empty() {
+                    write!(
+                        f,
+                        "; engines.hunspell.search_paths names what is not a folder: {}",
+                        listed(absent)
+                    )?;
                 }
                 Ok(())
             }
+            Self::NotInNamedFolder { language, folder } => write!(
+                f,
+                "no Hunspell dictionary for \"{language}\" in {}, the folder engines.hunspell.dictionary_paths names for it",
+                folder.display()
+            ),
             Self::Incomplete { language, missing } => write!(
                 f,
                 "the Hunspell dictionary for \"{language}\" is missing {}; an .aff and a .dic are both needed",
@@ -111,6 +130,12 @@ impl fmt::Display for PackError {
             ),
         }
     }
+}
+
+/// `paths` as a reader sees them, in one line.
+fn listed(paths: &[PathBuf]) -> String {
+    let shown: Vec<String> = paths.iter().map(|p| p.display().to_string()).collect();
+    shown.join(", ")
 }
 
 impl std::error::Error for PackError {}
@@ -134,6 +159,9 @@ pub struct PackRegistry {
     overrides: Vec<(String, PathBuf)>,
     /// Searched in order after the overrides.
     search_paths: Vec<PathBuf>,
+    /// Those of them the config names. Any other may well be missing: no system has all
+    /// the folders a dictionary can be in.
+    named: Vec<PathBuf>,
 }
 
 /// Where `lang-check` installs packs it fetches.
@@ -197,6 +225,7 @@ impl PackRegistry {
         Self {
             overrides: Vec::new(),
             search_paths,
+            named: Vec::new(),
         }
     }
 
@@ -217,8 +246,8 @@ impl PackRegistry {
         mut self,
         paths: impl IntoIterator<Item = P>,
     ) -> Self {
-        self.search_paths
-            .splice(0..0, paths.into_iter().map(Into::into));
+        self.named = paths.into_iter().map(Into::into).collect();
+        self.search_paths.splice(0..0, self.named.iter().cloned());
         self
     }
 
@@ -348,6 +377,12 @@ impl PackRegistry {
         Err(PackError::NotFound {
             language: language.to_string(),
             searched,
+            absent: self
+                .named
+                .iter()
+                .filter(|dir| !dir.is_dir())
+                .cloned()
+                .collect(),
         })
     }
 
@@ -395,9 +430,9 @@ fn resolve_override(language: &str, path: &Path) -> Result<ResolvedPack, PackErr
     if path.is_dir() {
         return find_stem(path, &tag).map_or_else(
             || {
-                Err(PackError::NotFound {
+                Err(PackError::NotInNamedFolder {
                     language: language.to_string(),
-                    searched: vec![path.to_path_buf()],
+                    folder: path.to_path_buf(),
                 })
             },
             |stem| complete_pair(language, path, &stem, PackSource::Configured),
@@ -941,6 +976,33 @@ mod tests {
         };
         let pack = PackRegistry::for_hunspell(&config).resolve("he").unwrap();
         assert!(pack.aff.starts_with(first.path()), "{pack:?}");
+    }
+
+    #[test]
+    fn a_folder_the_config_names_and_nobody_has_is_told() {
+        let start = || PackRegistry::new().with_only_search_paths(Vec::new());
+        let err = start()
+            .with_search_paths(["/nonexistent/packs"])
+            .resolve("he")
+            .unwrap_err();
+        assert!(err.to_string().contains("/nonexistent/packs"), "{err}");
+        // A folder of the platform that is not there is nothing to tell.
+        let err = start()
+            .with_only_search_paths(vec![PathBuf::from("/nonexistent/system")])
+            .resolve("he")
+            .unwrap_err();
+        assert!(!err.to_string().contains("/nonexistent"), "{err}");
+    }
+
+    #[test]
+    fn a_named_folder_without_the_language_is_not_solved_by_installing() {
+        let dir = pack_dir(&["la"], &[]);
+        let err = PackRegistry::new()
+            .with_override("he", dir.path())
+            .resolve("he")
+            .unwrap_err();
+        assert!(!err.is_installable(), "{err}");
+        assert!(err.to_string().contains("dictionary_paths"), "{err}");
     }
 
     #[test]

@@ -13,6 +13,7 @@ use crate::near_words::NearWords;
 use crate::packs::PackRegistry;
 use crate::site_dictionary::SiteWords;
 use crate::text_util::{composed, without_bom};
+use crate::word_list_problem::WordListProblem;
 
 /// An apostrophe as it stands in a word, `d'Quaz`, typed or typeset.
 pub(crate) const APOSTROPHES: [char; 2] = ['\'', '\u{2019}'];
@@ -57,7 +58,7 @@ pub struct Dictionary {
     /// Whether an accepted word brings its inflections, now and when one is added.
     inflect: bool,
     /// What was wrong with the list read last, until the loader takes it.
-    problem: Option<String>,
+    problem: Option<WordListProblem>,
     own_list: OwnList,
 }
 
@@ -142,7 +143,7 @@ impl Dictionary {
         root: &Path,
         config: &Config,
         dictionaries: &DictionaryConfig,
-    ) -> Result<(Self, Vec<String>)> {
+    ) -> Result<(Self, Vec<WordListProblem>)> {
         let mut dict = Self::load(root)?;
         let mut problems = Vec::from_iter(dict.problem.take());
         dict.inflect = inflects(config);
@@ -162,7 +163,7 @@ impl Dictionary {
             .chain(added_to)
         {
             if let Err(e) = dict.load_wordlist_file(Path::new(path), root) {
-                problems.push(e.to_string());
+                problems.push(WordListProblem::without_file(e.to_string()));
             }
             problems.extend(dict.problem.take());
         }
@@ -457,7 +458,7 @@ impl Dictionary {
 
     /// Where a wordlist path names, refused outside the workspace and the
     /// user's config directories.
-    fn wordlist_path(path: &Path, base: &Path) -> Result<PathBuf> {
+    pub(crate) fn wordlist_path(path: &Path, base: &Path) -> Result<PathBuf> {
         let resolved = if path.is_absolute() {
             path.to_path_buf()
         } else {
@@ -826,9 +827,8 @@ fn parse_wordlist_into(
     path: &Path,
     set: &mut HashSet<String>,
     mut typed: Option<&mut HashMap<String, String>>,
-) -> Option<String> {
-    let mut first = None;
-    let mut unusable = 0;
+) -> Option<WordListProblem> {
+    let mut unusable = Vec::new();
     for (index, line) in composed(without_bom(content)).lines().enumerate() {
         let line = line.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -840,15 +840,14 @@ fn parse_wordlist_into(
                 note_spelling(typed, word);
             }
         } else {
-            first.get_or_insert(index + 1);
-            unusable += 1;
+            unusable.push(index + 1);
         }
     }
-    first.map(|line| {
-        format!(
-            "{}:{line}: not a single word, so it never matches; put each word on its own line \
-             (lines like this in the file: {unusable})",
-            path.display()
+    (!unusable.is_empty()).then(|| {
+        WordListProblem::of_lines(
+            path,
+            unusable,
+            "not a single word, so it never matches; put each word on its own line",
         )
     })
 }
@@ -1410,7 +1409,7 @@ mod tests {
     }
 
     /// A workspace with these files, and the dictionary its config describes.
-    fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, Dictionary, Vec<String>) {
+    fn workspace(files: &[(&str, &str)]) -> (tempfile::TempDir, Dictionary, Vec<WordListProblem>) {
         let dir = tempfile::tempdir().unwrap();
         for (path, content) in files {
             let path = dir.path().join(path);
@@ -1480,6 +1479,8 @@ mod tests {
             ("more.txt", "quuxel\n"),
         ]);
         assert_eq!(problems.len(), 2, "{problems:?}");
+        assert_eq!(problems[1].lines, [1, 3]);
+        let problems: Vec<_> = problems.iter().map(ToString::to_string).collect();
         assert!(problems[0].contains("dictionary.txt:3: "), "{problems:?}");
         assert!(problems[1].contains("terms.txt:1: "), "{problems:?}");
         assert!(problems[1].contains("in the file: 2"), "{problems:?}");

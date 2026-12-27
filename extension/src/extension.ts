@@ -30,6 +30,7 @@ import { registerCodeActions } from './providers/codeActions';
 import { registerInlayHints } from './providers/inlayHints';
 import { registerLanguageHints } from './providers/languageHints';
 import { registerInlineCompletions } from './providers/inlineCompletions';
+import { WordListMarks } from './diagnostics/wordLists';
 import { createServices } from './services';
 import { uriKey } from './shared/documents';
 import { Logger } from './shared/logger';
@@ -84,6 +85,8 @@ export async function activate(context: vscode.ExtensionContext) {
 
     const traceLogger = new TraceLogger();
     context.subscriptions.push({ dispose: () => traceLogger.dispose() });
+    const wordListMarks = new WordListMarks();
+    context.subscriptions.push(wordListMarks);
     const core = new CoreService(context, log, inspectorLog, statusBars, traceLogger, {
         booted: () => {
             triggers.checkVisibleUnchecked();
@@ -98,6 +101,7 @@ export async function activate(context: vscode.ExtensionContext) {
             triggers.recheckAfterReplacement();
             configStatusView.refresh();
         },
+        wordListProblems: problems => wordListMarks.show(problems),
     });
     const checker = new Checker({
         core, log, store, suppression, results, statusBars, inspectorLog,
@@ -122,7 +126,11 @@ export async function activate(context: vscode.ExtensionContext) {
         },
     });
     const actions: DiagnosticActions = new DiagnosticActions({ core, checker, log, inspectorLog, store, fixTarget, speedFix });
-    const packs = new Packs({ context, core, configState, log, inspectorLog, reload: () => reloader.reinitializeAndRecheck() });
+    const packs = new Packs({ context, core, configState, log, inspectorLog, reload: async () => {
+        await reloader.reinitializeAndRecheck();
+        // The config may name the language that now has its dictionary.
+        configStatusView.refresh();
+    } });
     const triggers = new CheckTriggers({ core, store, results, checker, configState, inspector });
     deactivateHooks.current = { core, triggers };
 

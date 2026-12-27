@@ -24,6 +24,7 @@ use crate::morphology::{analogy, is_english};
 use crate::packs::like::WordsLike;
 use crate::packs::{PackError, PackRegistry, catalogue};
 use crate::text_util::{composed, without_bom};
+use crate::word_list_problem::WordListProblem;
 
 /// What the language files of a workspace say.
 #[derive(Debug, Clone, Default)]
@@ -120,7 +121,7 @@ impl LanguageWords {
     /// `packs` has the Hunspell dictionaries, whether or not they check anything: here
     /// they only say how a model word inflects.
     #[must_use]
-    pub fn load(root: &Path, packs: &PackRegistry) -> (Self, Vec<String>) {
+    pub fn load(root: &Path, packs: &PackRegistry) -> (Self, Vec<WordListProblem>) {
         let mut words = Self::default();
         let mut problems = Vec::new();
         let Ok(folder) = std::fs::read_dir(root.join(".languagecheck")) else {
@@ -134,36 +135,37 @@ impl LanguageWords {
                 continue;
             };
             if !is_language_tag(tag) {
-                problems.push(format!(
-                    "{name}: not read, because \"{tag}\" is not a language code such as `en` or `de`"
-                ));
+                let why = format!(
+                    "not read, because \"{tag}\" is not a language code such as `en` or `de`"
+                );
+                problems.push(WordListProblem::of_file(&path, why));
                 continue;
             }
             match std::fs::read_to_string(&path) {
                 Ok(content) => {
                     let before = words.listed.len();
-                    words.read(&content, &name, tag, packs, &mut problems);
+                    words.read(&content, &path, tag, packs, &mut problems);
                     if leads_inside(&path, root) {
                         words.suggested.extend_from_slice(&words.listed[before..]);
                     }
                 }
-                Err(error) => problems.push(format!("Cannot read {name}: {error}")),
+                Err(error) => problems.push(WordListProblem::of_file(
+                    &path,
+                    format!("cannot be read: {error}"),
+                )),
             }
         }
         (words, problems)
     }
 
-    /// Takes in `content`, the file `name` of the language `tag`.
-    ///
-    /// A problem names the line and not what is in it: the file can be a link to
-    /// anything, and what that holds must not end up in a log.
+    /// Takes in `content`, the file `path` of the language `tag`.
     fn read(
         &mut self,
         content: &str,
-        name: &str,
+        path: &Path,
         tag: &str,
         packs: &PackRegistry,
-        problems: &mut Vec<String>,
+        problems: &mut Vec<WordListProblem>,
     ) {
         const BOTH: &str =
             "one line accepts this word and another rules it out with `*`; it is not accepted";
@@ -173,8 +175,9 @@ impl LanguageWords {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            let mut report =
-                |problem: &str| problems.push(format!("{name}:{}: {problem}", index + 1));
+            let mut report = |problem: &str| {
+                problems.push(WordListProblem::of_lines(path, vec![index + 1], problem));
+            };
             match Entry::parse(line) {
                 Err(problem) => report(problem),
                 Ok(Entry::Never(word)) => {
@@ -211,7 +214,7 @@ impl LanguageWords {
             }
         }
         if !waiting.is_empty() {
-            self.inflect(waiting, name, tag, packs, problems);
+            self.inflect(waiting, path, tag, packs, problems);
         }
     }
 
@@ -220,10 +223,10 @@ impl LanguageWords {
     fn inflect(
         &mut self,
         waiting: Vec<Waiting>,
-        name: &str,
+        path: &Path,
         tag: &str,
         packs: &PackRegistry,
-        problems: &mut Vec<String>,
+        problems: &mut Vec<WordListProblem>,
     ) {
         let (lines, pairs): (Vec<_>, Vec<_>) =
             waiting.into_iter().map(|w| (w.line, w.pair)).unzip();
@@ -233,22 +236,26 @@ impl LanguageWords {
             .and_then(|pack| WordsLike::new(&pack, &pairs))
         {
             Ok((words, unknown)) => {
-                debug!(name, words = pairs.len(), took = ?started.elapsed(), "Loaded a dictionary for its inflections");
+                debug!(path = %path.display(), words = pairs.len(), took = ?started.elapsed(), "Loaded a dictionary for its inflections");
                 self.like.push(Arc::new(words));
                 problems.extend(unknown.into_iter().map(|index| {
-                    format!(
-                        "{name}:{}: the model word is no entry of the \"{tag}\" dictionary; use one \
-                         in its base form{AS_WRITTEN}",
-                        lines[index]
-                    )
+                    let why = format!(
+                        "the model word is no entry of the \"{tag}\" dictionary; use one in its \
+                         base form{AS_WRITTEN}"
+                    );
+                    WordListProblem::of_lines(path, vec![lines[index]], why)
                 }));
             }
-            Err(error) => problems.push(format!(
-                "{name}:{}: {}{AS_WRITTEN} (lines with a model word in the file: {})",
-                lines[0],
-                no_dictionary(tag, &error),
-                lines.len()
-            )),
+            Err(error) => problems.push(WordListProblem {
+                installable: catalogue::find(tag)
+                    .filter(|_| error.is_installable())
+                    .map(|pack| pack.language.to_string()),
+                ..WordListProblem::of_lines(
+                    path,
+                    lines,
+                    format!("{}{AS_WRITTEN}", no_dictionary(tag, &error)),
+                )
+            }),
         }
     }
 
@@ -293,11 +300,22 @@ fn english_forms_like(word: &str, model: &str) -> Result<Vec<String>, &'static s
 
 /// Why there is no dictionary to look a model word up in, and what to do about it.
 fn no_dictionary(tag: &str, error: &PackError) -> String {
-    if !error.is_installable() {
+    let PackError::NotFound { absent, .. } = error else {
         return format!(
             "a model word needs the \"{tag}\" dictionary, which is not usable: {error}"
         );
-    }
+    };
+    // Before what to install: a dictionary that is there under another name is the
+    // likelier reason, and installing a second one would leave the config wrong.
+    let absent = if absent.is_empty() {
+        String::new()
+    } else {
+        let folders: Vec<String> = absent.iter().map(|dir| dir.display().to_string()).collect();
+        format!(
+            "engines.hunspell.search_paths names what is not a folder: {}; correct that, or ",
+            folders.join(", ")
+        )
+    };
     let remedy = if catalogue::find(tag).is_some() {
         format!(
             "install it with `language-check packs install {}`",
@@ -306,7 +324,21 @@ fn no_dictionary(tag: &str, error: &PackError) -> String {
     } else {
         "install one, or name it under engines.hunspell.dictionary_paths".to_string()
     };
-    format!("a model word needs a Hunspell dictionary for \"{tag}\"; {remedy}")
+    format!("a model word needs a Hunspell dictionary for \"{tag}\"; {absent}{remedy}")
+}
+
+/// The languages the workspace at `root` has a word list for.
+#[must_use]
+pub fn languages_of(root: &Path) -> Vec<String> {
+    let folder = std::fs::read_dir(root.join(".languagecheck"));
+    let mut languages: Vec<String> = folder
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| language_of(&entry.file_name().to_string_lossy()).map(String::from))
+        .collect();
+    languages.sort_unstable();
+    languages
 }
 
 /// The language a file name of `.languagecheck` is for: `de` in `dictionary.de.txt`.
@@ -332,10 +364,19 @@ mod tests {
     }
 
     fn read(tag: &str, content: &str) -> (LanguageWords, Vec<String>) {
+        let (words, problems) = read_with(&no_packs(), tag, content);
+        (words, problems.iter().map(ToString::to_string).collect())
+    }
+
+    fn read_with(
+        packs: &PackRegistry,
+        tag: &str,
+        content: &str,
+    ) -> (LanguageWords, Vec<WordListProblem>) {
         let mut words = LanguageWords::default();
         let mut problems = Vec::new();
         let name = format!("dictionary.{tag}.txt");
-        words.read(content, &name, tag, &no_packs(), &mut problems);
+        words.read(content, Path::new(&name), tag, packs, &mut problems);
         (words, problems)
     }
 
@@ -443,6 +484,41 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_dictionary_is_told_for_every_line_that_needs_it() {
+        let content = "Quux\nZorbhaus/Haus\n\nZorbtag/Tag\n";
+        let (_, problems) = read_with(&no_packs(), "de-AT", content);
+        assert_eq!(problems[0].lines, [2, 4]);
+        assert_eq!(problems[0].installable.as_deref(), Some("de"));
+        // No download is published for it.
+        assert_eq!(read_with(&no_packs(), "la", "a/b\n").1[0].installable, None);
+    }
+
+    #[test]
+    fn a_folder_that_is_missing_is_named_before_what_to_install() {
+        let packs = no_packs().with_search_paths(["/nonexistent/packs"]);
+        let (_, problems) = read_with(&packs, "de", "Zorbhaus/Haus\n");
+        let message = &problems[0].message;
+        let folder = message.find("not a folder: /nonexistent/packs; correct that, or install");
+        assert!(
+            folder.is_some() && message.contains("packs install de"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_named_folder_without_the_language_is_what_to_correct() {
+        let dir = tempfile::tempdir().unwrap();
+        let packs = no_packs().with_override("de", dir.path());
+        let (_, problems) = read_with(&packs, "de", "Zorbhaus/Haus\n");
+        assert_eq!(problems[0].installable, None);
+        assert!(
+            problems[0].message.contains("dictionary_paths"),
+            "{problems:?}"
+        );
+        assert!(!problems[0].message.contains("install"), "{problems:?}");
+    }
+
+    #[test]
     fn only_files_named_for_a_language_are_read() {
         let dir = tempfile::tempdir().unwrap();
         let folder = dir.path().join(".languagecheck");
@@ -460,7 +536,11 @@ mod tests {
         let (words, problems) = LanguageWords::load(dir.path(), &no_packs());
         assert_eq!(words.listed(), ["austrian", "english"]);
         assert_eq!(problems.len(), 2, "{problems:?}");
-        assert!(problems[0].contains("\"backup\" is not a language code"));
+        assert!(
+            problems[0]
+                .to_string()
+                .contains("\"backup\" is not a language code")
+        );
     }
 
     #[test]

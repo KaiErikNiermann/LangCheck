@@ -8,6 +8,8 @@ exports[`activation order > in production, when the core has to be downloaded fi
   "window.showInformationMessage("Welcome to Language Check! Open the Get Started walkthrough to learn the basics.", "Open Walkthrough")",
   "workspace.onDidOpenTextDocument(function)",
   "window.createOutputChannel("Language Check: Protobuf Trace")",
+  "languages.createDiagnosticCollection("language-check-word-lists")",
+  "languages.registerCodeActionsProvider(object, object)",
   "window.createTextEditorDecorationType(object)",
   "window.createTextEditorDecorationType(object)",
   "window.createTextEditorDecorationType(object)",
@@ -87,7 +89,7 @@ exports[`activation order > in production, when the core has to be downloaded fi
   "workspace.createFileSystemWatcher.onDidDelete()",
   "languages.onDidChangeDiagnostics(function)",
   "--- activated ---",
-  "--- 61 subscriptions ---",
+  "--- 62 subscriptions ---",
 ]
 `;
 
@@ -111,6 +113,8 @@ exports[`activation order > under the test host, with a local core build 1`] = `
   "window.showInformationMessage("Welcome to Language Check! Open the Get Started walkthrough to learn the basics.", "Open Walkthrough")",
   "workspace.onDidOpenTextDocument(function)",
   "window.createOutputChannel("Language Check: Protobuf Trace")",
+  "languages.createDiagnosticCollection("language-check-word-lists")",
+  "languages.registerCodeActionsProvider(object, object)",
   "window.createTextEditorDecorationType(object)",
   "window.createTextEditorDecorationType(object)",
   "window.createTextEditorDecorationType(object)",
@@ -189,7 +193,7 @@ exports[`activation order > under the test host, with a local core build 1`] = `
   "workspace.createFileSystemWatcher.onDidDelete()",
   "languages.onDidChangeDiagnostics(function)",
   "--- activated ---",
-  "--- 61 subscriptions ---",
+  "--- 62 subscriptions ---",
 ]
 `;
 
@@ -213,6 +217,8 @@ exports[`activation order > under the test host, with no local core build 1`] = 
   "window.showInformationMessage("Welcome to Language Check! Open the Get Started walkthrough to learn the basics.", "Open Walkthrough")",
   "workspace.onDidOpenTextDocument(function)",
   "window.createOutputChannel("Language Check: Protobuf Trace")",
+  "languages.createDiagnosticCollection("language-check-word-lists")",
+  "languages.registerCodeActionsProvider(object, object)",
   "window.createTextEditorDecorationType(object)",
   "window.createTextEditorDecorationType(object)",
   "window.createTextEditorDecorationType(object)",
@@ -292,7 +298,7 @@ exports[`activation order > under the test host, with no local core build 1`] = 
   "workspace.createFileSystemWatcher.onDidDelete()",
   "languages.onDidChangeDiagnostics(function)",
   "--- activated ---",
-  "--- 61 subscriptions ---",
+  "--- 62 subscriptions ---",
 ]
 `;
 

@@ -43,6 +43,8 @@ export interface CoreHooks {
      * {@link CoreService.restart}, or by the client after a crash.
      */
     replaced(): void;
+    /** After each Initialize that worked, with what the word lists hold that is of no use. */
+    wordListProblems(problems: readonly languagecheck.WordListProblem.$Properties[]): void;
 }
 
 export class CoreService {
@@ -227,6 +229,7 @@ export class CoreService {
         }
         // An older core answers Ok, and has nothing more to say.
         const answer = response.initialize;
+        this.hooks.wordListProblems(answer?.wordListProblems ?? []);
         if (!answer) return;
 
         const self = identityOf(answer.thisServer);

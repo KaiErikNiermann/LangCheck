@@ -434,6 +434,23 @@ message InitializeResponse {
   optional ServerIdentity other_server = 2;
   // This server, so the editor can name both of them.
   ServerIdentity this_server = 3;
+  // What the word lists hold that is of no use, all of it: a client replaces
+  // what it showed before.
+  repeated WordListProblem word_list_problems = 4;
+}
+
+// Lines of a word list that do less than they say, or a list not read at all.
+message WordListProblem {
+  // From the workspace root with "/" between folders, or an absolute path
+  // when the list is elsewhere.
+  string file = 1;
+  // The lines concerned, from 1. Empty when it is the file as a whole.
+  repeated uint32 lines = 2;
+  // A sentence for the user. Never what is on the line.
+  string message = 3;
+  // The language whose Hunspell dictionary would solve it, when one can be
+  // downloaded. Empty otherwise, so the editor offers nothing it cannot do.
+  string install_language = 4;
 }
 
 // Enough to find a server process: to kill it, or to delete its binary.
