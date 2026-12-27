@@ -94,4 +94,30 @@ suite('other checkers', () => {
             await languageTool.close();
         }
     });
+
+    test('A Typst sentence goes on over a tie, a dash and a bracket of its own', async () => {
+        const config = await read(CONFIG);
+        const languageTool = await startFakeLanguageTool({
+            finds: [{ text: 'Kiwwi', ruleId: 'GERMAN_SPELLER_RULE', issueType: 'misspelling', replacements: ['Kiwi'] }],
+        });
+        try {
+            await writeWatched(
+                CONFIG,
+                `engines:\n  harper: false\n  languagetool:\n    enabled: true\n    url: "${languageTool.url}"\n`,
+            );
+            const document = await openInEditor(fixture('shorthands.typ'));
+            const [typo] = await eventually('the misspelling after the shorthands', () => {
+                const found = ourDiagnostics(document.uri);
+                return found.length === 1 && found[0]?.message.includes(' on ') ? found : undefined;
+            }, BUDGET_MS);
+            assert.ok(typo);
+            assert.strictEqual(document.getText(typo.range), 'Kiwwi');
+            // One sentence, read as Typst prints it.
+            const sentence = `Siehe 1) Obst (§${NO_BREAK_SPACE}42), S. 5–6—oder AT&T... Dann Kiwwi.`;
+            assert.ok(languageTool.read.includes(sentence), JSON.stringify(languageTool.read));
+        } finally {
+            await writeWatched(CONFIG, config);
+            await languageTool.close();
+        }
+    });
 });

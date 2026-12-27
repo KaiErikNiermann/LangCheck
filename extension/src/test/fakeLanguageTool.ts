@@ -31,7 +31,7 @@ export interface FakeLanguageToolOptions {
 
 export interface FakeLanguageTool {
     readonly url: string;
-    /** Every text checked, as a real one reads it: without what was sent as markup. */
+    /** Every text checked, as a real one reads it: what was sent as markup left out or replaced. */
     readonly read: readonly string[];
     close(): Promise<void>;
 }
@@ -55,7 +55,7 @@ function matchesIn(text: string, finds: readonly FakeMatch[]): unknown[] {
 
 /**
  * The text of a check, which comes as `text`, or as `data` where some of it is
- * markup. Offsets count the markup, so `whole` has it; `read` does not.
+ * markup. Offsets count the markup, so `whole` has it; `read` has what it is to be read as.
  */
 function checkedText(form: URLSearchParams): { whole: string; read: string } {
     const data = form.get('data');
@@ -63,10 +63,10 @@ function checkedText(form: URLSearchParams): { whole: string; read: string } {
         const text = form.get('text') ?? '';
         return { whole: text, read: text };
     }
-    const { annotation } = JSON.parse(data) as { annotation: readonly { text?: string; markup?: string }[] };
+    const { annotation } = JSON.parse(data) as { annotation: readonly { text?: string; markup?: string; interpretAs?: string }[] };
     return {
         whole: annotation.map(part => part.text ?? part.markup ?? '').join(''),
-        read: annotation.map(part => part.text ?? '').join(''),
+        read: annotation.map(part => part.text ?? part.interpretAs ?? '').join(''),
     };
 }
 
