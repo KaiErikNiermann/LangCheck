@@ -194,6 +194,10 @@ pub fn admit(mut req: Request, web_root: &Path) -> Result<Request, String> {
             // Resolved against the workspace, as the server does with none.
             probe.file_path = None;
         }
+        // For an editor's word lists, which a page does not show.
+        Some(request::Payload::WordForms(_)) => {
+            return Err("the web host does not list word forms".into());
+        }
         None => return Err("request has no payload".into()),
     }
     Ok(req)

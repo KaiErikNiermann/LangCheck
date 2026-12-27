@@ -397,6 +397,7 @@ async fn main() -> Result<()> {
             Some(checker::request::Payload::ReadConfig(_)) => "ReadConfig",
             Some(checker::request::Payload::WriteConfig(_)) => "WriteConfig",
             Some(checker::request::Payload::SiteDictionary(_)) => "SiteDictionary",
+            Some(checker::request::Payload::WordForms(_)) => "WordForms",
             None => "Empty",
         };
         debug!(id = request_id, kind = payload_kind, "Request received");
@@ -1060,6 +1061,9 @@ async fn main() -> Result<()> {
                         }
                     }
                 }
+                Some(checker::request::Payload::WordForms(req)) => Some(
+                    response::Payload::WordForms(word_forms(&state.snapshot().dictionary, &req)),
+                ),
                 Some(checker::request::Payload::ReadConfig(_)) => {
                     let root = state
                         .snapshot()
@@ -1264,6 +1268,29 @@ fn server_identity(owner: &IndexOwner) -> ServerIdentity {
         executable: owner.executable.clone(),
     }
 }
+
+/// The forms of each line of `request`, no more for a line than [`MAX_FORMS`].
+fn word_forms(
+    dictionary: &Dictionary,
+    request: &checker::WordFormsRequest,
+) -> checker::WordFormsResponse {
+    let file = Path::new(&request.file_path);
+    let max = usize::try_from(request.max_forms)
+        .unwrap_or(MAX_FORMS)
+        .min(MAX_FORMS);
+    let lines = request
+        .lines
+        .iter()
+        .map(|line| {
+            let (forms, more) = dictionary.word_forms(file, line, max);
+            checker::LineForms { forms, more }
+        })
+        .collect();
+    checker::WordFormsResponse { lines }
+}
+
+/// The most forms answered for one line, whatever is asked: a hint is one line long.
+const MAX_FORMS: usize = 10;
 
 /// `problem` as the editor marks it, or `None` when there is no file to mark: then the
 /// config names one that is not there, and is marked itself.

@@ -14,6 +14,7 @@
 //! asked to download a second copy.
 
 pub mod catalogue;
+pub mod forms;
 pub mod install;
 pub mod like;
 

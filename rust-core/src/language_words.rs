@@ -11,6 +11,8 @@
 //! The language only says how a model word inflects: the words are accepted in every
 //! passage, as those of `dictionary.txt` are.
 
+mod forms;
+
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
@@ -40,7 +42,7 @@ pub struct LanguageWords {
     /// The words with a model word, one set for each file of a language whose
     /// inflection a Hunspell dictionary knows. Loaded only for those, and shared: a
     /// dictionary is tens of megabytes.
-    like: Vec<Arc<WordsLike>>,
+    like: Vec<(String, Arc<WordsLike>)>,
 }
 
 /// A line with a model word that waits for the dictionary of its language.
@@ -286,7 +288,7 @@ impl LanguageWords {
                 );
             }
         }
-        self.like.push(Arc::new(words));
+        self.like.push((tag.to_string(), Arc::new(words)));
     }
 
     fn accept(&mut self, word: &str) {
@@ -297,7 +299,7 @@ impl LanguageWords {
     /// Whether a line accepts `word`, written as it is.
     #[must_use]
     pub fn accepts(&self, word: &str) -> bool {
-        self.accepted.contains(word) || self.like.iter().any(|words| words.accepts(word))
+        self.accepted.contains(word) || self.like.iter().any(|(_, words)| words.accepts(word))
     }
 
     /// Whether a line rules `word` out.
@@ -389,7 +391,7 @@ pub fn languages_of(root: &Path) -> Vec<String> {
 }
 
 /// The language a file name of `.languagecheck` is for: `de` in `dictionary.de.txt`.
-fn language_of(name: &str) -> Option<&str> {
+pub(crate) fn language_of(name: &str) -> Option<&str> {
     name.strip_prefix("dictionary.")?.strip_suffix(".txt")
 }
 

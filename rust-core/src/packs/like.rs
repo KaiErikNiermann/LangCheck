@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 
+use super::forms::LazyFormIndex;
 use super::{PackError, ResolvedPack};
 use crate::languages::primary_subtag;
 
@@ -19,6 +20,12 @@ pub struct WordsLike {
     with: spellbook::Dictionary,
     /// Why the dictionary itself may lack what a model brings.
     cut_off: Option<String>,
+    /// The `.aff` file, the lines of the new words and the pairs they came from, for
+    /// listing forms (`super::forms`). Nothing is made of them until that is asked for.
+    pub(super) aff: String,
+    pub(super) lines: Vec<String>,
+    pub(super) pairs: Vec<(String, String)>,
+    pub(super) index: LazyFormIndex,
 }
 
 impl std::fmt::Debug for WordsLike {
@@ -119,6 +126,10 @@ impl WordsLike {
                 without,
                 with,
                 cut_off: super::cut_off(&dic),
+                aff,
+                lines,
+                pairs: pairs.to_vec(),
+                index: LazyFormIndex::new(),
             },
             idle,
         ))
@@ -217,7 +228,7 @@ impl Restricting {
 /// The German dictionary has most of them as entries of their own, and only that says
 /// which one is right: `Höfe`, and not `Höfer`. `word` has to end like `model` from the
 /// vowel on, as it does for the other forms.
-fn umlaut_plurals(word: &str, model: &str) -> Vec<(String, String)> {
+pub(super) fn umlaut_plurals(word: &str, model: &str) -> Vec<(String, String)> {
     let is_noun = |word: &str| word.chars().next().is_some_and(char::is_uppercase);
     if !is_noun(word) || !is_noun(model) {
         return Vec::new();

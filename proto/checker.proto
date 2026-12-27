@@ -15,6 +15,7 @@ message Request {
     ReadConfigRequest read_config = 9;
     WriteConfigRequest write_config = 10;
     SiteDictionaryRequest site_dictionary = 11;
+    WordFormsRequest word_forms = 12;
   }
 }
 
@@ -44,6 +45,30 @@ message InitializeRequest {
   repeated string dictionaries_paths = 7;
 }
 
+// The forms that lines of a word list bring, for the editor to show beside them.
+// Asked for the lines in view only, and answered from the dictionary as it was
+// last loaded: a line edited since has no forms until the list is read again.
+message WordFormsRequest {
+  // The word list on disk, which says whether it is one of a language.
+  string file_path = 1;
+  // The lines in view, as the editor holds them, unsaved edits included.
+  repeated string lines = 2;
+  // The most forms to answer with for one line.
+  uint32 max_forms = 3;
+}
+
+message WordFormsResponse {
+  // One for each line of the request, in its order.
+  repeated LineForms lines = 1;
+}
+
+message LineForms {
+  // Forms of the line's word that the checker accepts, without the word itself.
+  repeated string forms = 1;
+  // Whether there are more than asked for.
+  bool more = 2;
+}
+
 message IgnoreRequest {
   string message = 1;
   string context = 2;
@@ -64,6 +89,7 @@ message Response {
     InitializeResponse initialize = 8;
     ReadConfigResponse read_config = 9;
     SiteWriteResponse site_write = 10;
+    WordFormsResponse word_forms = 11;
   }
 }
 

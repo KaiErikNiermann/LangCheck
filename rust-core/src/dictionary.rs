@@ -7,10 +7,12 @@ use tracing::{debug, warn};
 use crate::config::{AddTarget, AddTargetName, Config, DictionaryConfig};
 use crate::fs_util::leads_inside;
 use crate::language_words::LanguageWords;
+use crate::language_words::language_of;
 use crate::morphology::inflection::{self, Origin};
 use crate::morphology::{self, HYPHENS};
 use crate::near_words::NearWords;
 use crate::packs::PackRegistry;
+use crate::packs::forms::pick_forms;
 use crate::site_dictionary::SiteWords;
 use crate::text_util::{composed, without_bom};
 use crate::word_list_problem::WordListProblem;
@@ -541,6 +543,39 @@ impl Dictionary {
                     .is_some_and(known))
     }
 
+    /// The first `max` forms that `line` of the word list `file` brings, and whether
+    /// there are more. Every one of them is accepted.
+    ///
+    /// A list of a language brings the forms of its model words. Any other one brings
+    /// the English forms of its words, where [`Self::contains`] accepts those.
+    #[must_use]
+    pub fn word_forms(&self, file: &Path, line: &str, max: usize) -> (Vec<String>, bool) {
+        let accepted = |form: &str| self.contains(form);
+        let in_folder = file
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|folder| folder == ".languagecheck");
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        if let Some(tag) = language_of(&name).filter(|_| in_folder) {
+            return self.language_words.forms(tag, line, max, accepted);
+        }
+        let line = composed(line.trim());
+        let Ok(word) = single_word(&line) else {
+            return (Vec::new(), false);
+        };
+        let lower = word.to_lowercase();
+        let loaded = (self.use_own && self.user_words.contains(&lower))
+            || self.listed_words.contains(&lower);
+        if !loaded {
+            return (Vec::new(), false);
+        }
+        let forms = self
+            .forms_of([&lower], Origin::Chosen)
+            .into_iter()
+            .map(|form| capitalized_as(&form, word));
+        pick_forms(word, forms, max, accepted)
+    }
+
     /// Whether the user ruled `word` out, so that no list or guess may accept it.
     #[must_use]
     pub fn refuses(&self, word: &str) -> bool {
@@ -715,6 +750,19 @@ impl Dictionary {
         let content = std::fs::read_to_string(&path)?;
         append_word(&path, content, word)
     }
+}
+
+/// `form` with the capitals of `word` as far as the two are spelled alike.
+fn capitalized_as(form: &str, word: &str) -> String {
+    let shared = word
+        .chars()
+        .zip(form.chars())
+        .take_while(|(a, b)| a.to_lowercase().eq(b.to_lowercase()))
+        .count();
+    word.chars()
+        .take(shared)
+        .chain(form.chars().skip(shared))
+        .collect()
 }
 
 /// The word at `start..end` of `text` with what stands against it, over the signs that
