@@ -340,23 +340,28 @@ fn include_probes(config: &Config, root: &Path, deadline: Instant) -> Option<Vec
         })
         .collect();
     let mut any_file = false;
-    let files = WalkDir::new(root)
+    let entries = WalkDir::new(root)
         .follow_links(true)
         .into_iter()
         .filter_entry(|entry| {
             entry.depth() == 0
                 || !entry.file_type().is_dir()
                 || !filter.excludes_folder(entry.path())
-        })
-        .flatten()
-        .filter(|entry| entry.file_type().is_file() && !Config::is_config_file(entry.path()));
-    for file in files {
+        });
+    for entry in entries {
         if patterns.iter().all(|(.., found)| *found) {
             break;
         }
+        // Folders and what cannot be read take time too.
         if Instant::now() > deadline {
             return None;
         }
+        let Some(file) = entry
+            .ok()
+            .filter(|entry| entry.file_type().is_file() && !Config::is_config_file(entry.path()))
+        else {
+            continue;
+        };
         any_file |= crate::languages::has_grammar(file.path(), config);
         if !filter.excludes(file.path()) {
             let path = relative(file.path(), root);
