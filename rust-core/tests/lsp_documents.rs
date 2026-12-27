@@ -280,3 +280,12 @@ fn a_burst_of_edits_is_checked_once_when_it_pauses() {
     // The first answer is for the last text.
     assert_eq!(published(&server, &path, "It is seperate.\n"), ["seperate"]);
 }
+
+#[test]
+fn a_file_is_read_as_the_language_the_config_maps_it_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = serve(dir.path(), "languages: { extensions: { typst: [note] } }\n");
+    let text = "#let recieve = 1\n\nThis is seperate.\n";
+    let found = open(&mut server, &dir.path().join("a.note"), "text", text);
+    assert_eq!(found, ["seperate"]);
+}

@@ -444,11 +444,12 @@ impl Backend {
 
     /// Run diagnostics on a document and publish them.
     async fn diagnose(&self, uri: &Url, text: &str, lang_id: &str) {
-        let canonical = crate::languages::resolve_language_id(lang_id);
         // One state for the whole document: extraction and filters describe
         // the same config.
         let state = self.state.snapshot();
         let path = uri.to_file_path().ok();
+        let canonical =
+            crate::languages::document_language(lang_id, path.as_deref(), &state.config);
         if path.as_deref().is_some_and(|path| !state.selects(path)) {
             // Said, not left out: the config may have excluded it since.
             self.client

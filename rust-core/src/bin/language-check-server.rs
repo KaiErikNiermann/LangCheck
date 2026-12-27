@@ -198,6 +198,11 @@ async fn main() -> Result<()> {
         .with_target(false)
         .init();
 
+    if std::env::args().any(|a| a == "--version" || a == "-V") {
+        println!("language-check-server {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
+
     // --lsp flag: start the standard LSP JSON-RPC server instead of the
     // custom protobuf protocol.
     if std::env::args().any(|a| a == "--lsp") {
@@ -595,9 +600,12 @@ async fn main() -> Result<()> {
                     // One state for the whole check: selection, extraction,
                     // fingerprint and filters all describe the same config.
                     let state = state.snapshot();
-                    let canonical_lang =
-                        lang_check::languages::resolve_language_id(&req.language_id);
                     let file_path = req.file_path.as_deref().map(Path::new);
+                    let canonical_lang = lang_check::languages::document_language(
+                        &req.language_id,
+                        file_path,
+                        &state.config,
+                    );
 
                     // `include` and `exclude` are a statement about which
                     // files this project checks, so they have to hold wherever
@@ -900,10 +908,15 @@ async fn main() -> Result<()> {
                 }
                 Some(checker::request::Payload::GetMetadata(_)) => {
                     let state = state.snapshot();
+                    let mut extensions = state.schemas.fallback_extensions();
+                    extensions.extend(
+                        lang_check::languages::configured_extensions(&state.config)
+                            .map(|(ext, _)| ext),
+                    );
                     Some(response::Payload::GetMetadata(MetadataResponse {
-                        schema_extensions: state.schemas.fallback_extensions(),
+                        schema_extensions: extensions,
                         name: "Rust Core".to_string(),
-                        version: "0.1.0".to_string(),
+                        version: env!("CARGO_PKG_VERSION").to_string(),
                         supported_languages: lang_check::languages::SUPPORTED_LANGUAGE_IDS
                             .iter()
                             .map(|s| (*s).to_string())

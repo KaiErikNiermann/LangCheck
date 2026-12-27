@@ -64,10 +64,8 @@ pub fn detect_language(path: &std::path::Path, config: &Config) -> String {
     };
 
     // User-defined aliases take priority
-    for (lang_id, extensions) in &config.languages.extensions {
-        if extensions.iter().any(|e| e.eq_ignore_ascii_case(ext)) {
-            return resolve_language_id(lang_id).to_string();
-        }
+    if let Some(lang_id) = configured_language(ext, config) {
+        return lang_id.to_string();
     }
 
     // Built-in mappings
@@ -76,6 +74,42 @@ pub fn detect_language(path: &std::path::Path, config: &Config) -> String {
     }
 
     "markdown".to_string()
+}
+
+/// Every extension `languages.extensions` lists, lowercase and without a leading dot,
+/// with the canonical language it is mapped to.
+pub fn configured_extensions(config: &Config) -> impl Iterator<Item = (String, &str)> {
+    config
+        .languages
+        .extensions
+        .iter()
+        .flat_map(|(lang_id, extensions)| {
+            extensions.iter().map(|ext| {
+                let ext = ext.trim_start_matches('.').to_lowercase();
+                (ext, resolve_language_id(lang_id))
+            })
+        })
+}
+
+fn configured_language<'a>(ext: &str, config: &'a Config) -> Option<&'a str> {
+    configured_extensions(config)
+        .find(|(listed, _)| listed.eq_ignore_ascii_case(ext))
+        .map(|(_, lang_id)| lang_id)
+}
+
+/// The canonical language of a document an editor calls `lang_id`.
+///
+/// What the config says of the file's extension wins, as it does on the command line:
+/// an editor has its own name for the format, or none.
+#[must_use]
+pub fn document_language<'a>(
+    lang_id: &'a str,
+    path: Option<&std::path::Path>,
+    config: &'a Config,
+) -> &'a str {
+    path.and_then(|path| path.extension()?.to_str())
+        .and_then(|ext| configured_language(ext, config))
+        .unwrap_or_else(|| resolve_language_id(lang_id))
 }
 
 /// Resolve a language ID to its canonical form.
@@ -103,11 +137,9 @@ pub fn extensions_for_language(lang_id: &str, config: &Config) -> Vec<String> {
         .map(|&(ext, _)| ext.to_string())
         .collect();
 
-    if let Some(extras) = config.languages.extensions.get(lang_id) {
-        for e in extras {
-            if !exts.iter().any(|existing| existing.eq_ignore_ascii_case(e)) {
-                exts.push(e.clone());
-            }
+    for (ext, listed_for) in configured_extensions(config) {
+        if listed_for == lang_id && !exts.contains(&ext) {
+            exts.push(ext);
         }
     }
 
@@ -121,52 +153,20 @@ pub fn extensions_for_language(lang_id: &str, config: &Config) -> Vec<String> {
 pub fn all_file_patterns(config: &Config) -> Vec<(String, String)> {
     let mut seen: HashMap<String, String> = HashMap::new();
 
+    // User-defined patterns, which win here as in `detect_language`
+    for (ext, lang_id) in configured_extensions(config) {
+        seen.entry(ext).or_insert_with(|| lang_id.to_string());
+    }
+
     // Built-in patterns
     for &(ext, lang_id) in BUILTIN_EXTENSIONS {
         seen.entry(ext.to_string())
             .or_insert_with(|| lang_id.to_string());
     }
 
-    // User-defined patterns
-    for (lang_id, extensions) in &config.languages.extensions {
-        let canonical = resolve_language_id(lang_id).to_string();
-        for ext in extensions {
-            seen.entry(ext.to_lowercase())
-                .or_insert_with(|| canonical.clone());
-        }
-    }
-
     seen.into_iter()
         .map(|(ext, lang)| (format!("**/*.{ext}"), lang))
         .collect()
-}
-
-/// Get all language IDs that the extension should register for,
-/// including aliases that VS Code might send.
-#[must_use]
-pub fn all_activation_language_ids(config: &Config) -> Vec<String> {
-    let mut ids: Vec<String> = SUPPORTED_LANGUAGE_IDS
-        .iter()
-        .map(|s| (*s).to_string())
-        .collect();
-
-    // Add known VS Code language ID aliases
-    for &(alias, _) in LANGUAGE_ID_ALIASES {
-        if !ids.iter().any(|id| id == alias) {
-            ids.push(alias.to_string());
-        }
-    }
-
-    // Add any custom aliases from config (the keys themselves)
-    for lang_id in config.languages.extensions.keys() {
-        let canonical = resolve_language_id(lang_id);
-        // If the key is different from canonical, it's an alias VS Code might send
-        if lang_id != canonical && !ids.contains(lang_id) {
-            ids.push(lang_id.clone());
-        }
-    }
-
-    ids
 }
 
 /// Resolve a canonical language ID to its tree-sitter [`Language`](tree_sitter::Language).
@@ -300,6 +300,39 @@ mod tests {
             .extensions
             .insert("markdown".to_string(), vec!["mdx".to_string()]);
         assert_eq!(detect_language(Path::new("page.mdx"), &config), "markdown");
+    }
+
+    #[test]
+    fn an_editors_document_is_read_as_the_config_says() {
+        let config: Config =
+            serde_yaml::from_str("languages: {extensions: {mdx: [.NOTE, md], typst: [txt]}}")
+                .unwrap();
+        for (lang_id, file, language) in [
+            ("plaintext", Some("a.txt"), "typst"),
+            ("plaintext", Some("a.note"), "markdown"),
+            ("restructuredtext", Some("a.rst"), "rst"),
+            ("plaintext", Some("a.log"), "plaintext"),
+            ("latex", None, "latex"),
+        ] {
+            let path = file.map(Path::new);
+            assert_eq!(
+                document_language(lang_id, path, &config),
+                language,
+                "{file:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_walk_reads_a_file_as_its_check_does() {
+        let config: Config =
+            serde_yaml::from_str("languages: {extensions: {latex: [.md]}}").unwrap();
+        let patterns = all_file_patterns(&config);
+        assert_eq!(detect_language(Path::new("a.md"), &config), "latex");
+        assert!(
+            patterns.contains(&("**/*.md".into(), "latex".into())),
+            "{patterns:?}"
+        );
     }
 
     #[test]

@@ -219,7 +219,7 @@ What the checker says about itself has rules too, and can be switched off the sa
 
 | Field        | Type                                  | Default | Description                          |
 |-------------|---------------------------------------|---------|--------------------------------------|
-| `extensions`| `map<string, string[]>`               | `{}`    | Additional file extensions per language ID |
+| `extensions`| `map<string, string[]>`               | `{}`    | File extensions to read as a language, by its ID. They win over the built-in ones, and hold on the command line, in VS Code and for LSP clients |
 | `latex`     | [`LaTeXConfig`](#languages-latex)     | See below | LaTeX-specific settings            |
 
 (languages-latex)=

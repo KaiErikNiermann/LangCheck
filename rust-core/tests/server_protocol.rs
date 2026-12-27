@@ -63,6 +63,45 @@ fn a_well_formed_request_is_answered() {
 }
 
 #[test]
+fn the_server_says_its_version() {
+    let output = Command::new(env!("CARGO_BIN_EXE_language-check-server"))
+        .arg("--version")
+        .output()
+        .expect("the server runs");
+    let said = String::from_utf8(output.stdout).unwrap();
+    let version = env!("CARGO_PKG_VERSION");
+    assert_eq!(said.trim(), format!("language-check-server {version}"));
+}
+
+#[test]
+fn an_editor_learns_of_the_extensions_the_config_maps() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join(".languagecheck.yaml"),
+        "languages: {extensions: {typst: [note]}}\n",
+    )
+    .unwrap();
+    let mut child = server();
+    initialize(&mut child, dir.path(), &dir.path().join("index.db"));
+    let request = request::Payload::GetMetadata(MetadataRequest {});
+    let Some(response::Payload::GetMetadata(answer)) = ask(&mut child, 5, request).payload else {
+        panic!("no metadata");
+    };
+    assert_eq!(answer.schema_extensions, ["note"]);
+    // `#let` is code in Typst and text in Markdown.
+    let text = "#let recieve = 1\n\nThis is seperate.\n";
+    let path = dir.path().join("a.note");
+    let answer = check(&mut child, 6, text, None, path.to_str());
+    child.kill().ok();
+    let found: Vec<_> = answer
+        .diagnostics
+        .iter()
+        .map(|d| &text[d.start_byte as usize..d.end_byte as usize])
+        .collect();
+    assert_eq!(found, ["seperate"]);
+}
+
+#[test]
 fn an_undecodable_request_is_answered_under_its_own_id() {
     let mut child = server();
     let mut body = Request {

@@ -132,7 +132,7 @@ service CheckerProvider {
 message CheckRequest {
   string text = 1;
   string language_id = 2;
-  map<string, string> settings = 3;
+  reserved 3;
   optional string file_path = 4;
   // Check only the prose ranges whose first byte is in this window (a long
   // document's first check, a window at a time: rust-core/src/prose/window.rs).
@@ -303,7 +303,8 @@ message MetadataResponse {
   string version = 2;
   repeated string supported_languages = 3;
   string spell_language = 4;
-  // File extensions, without the dot, that only an SLS schema handles.
+  // File extensions, without the dot, that only an SLS schema handles, and those
+  // `languages.extensions` maps to a language.
   //
   // The editor decides what to send by VS Code's language id, and a schema
   // language has no id there -- so without this the schemas were unreachable

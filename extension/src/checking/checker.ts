@@ -295,7 +295,6 @@ export class Checker {
                 checkProse: {
                     text: textContent,
                     languageId: checkedLanguageId(document),
-                    settings: {},
                     filePath: document.uri.fsPath,
                     ...(window !== undefined && { window: { startByte: window.start, endByte: window.end } }),
                     ...(foreign.length > 0 && { foreign }),

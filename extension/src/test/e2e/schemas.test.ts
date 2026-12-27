@@ -165,6 +165,22 @@ suite('SLS schemas', () => {
 });
 
 suite('a format VS Code has no language for', () => {
+    test('a file with an extension the config maps is read as that language', async function () {
+        this.timeout(3 * BUDGET_MS);
+        const config = fixture('.languagecheck.yaml');
+        const original = Buffer.from(await vscode.workspace.fs.readFile(config)).toString('utf8');
+        const mapped = await openInEditor(fixture('mapped.note'));
+        try {
+            await writeWatched(config, `${original}languages:\n  extensions:\n    typst: [note]\n`);
+            await eventually('the file to be checked', () => (flagged(mapped).has('seperate') ? true : undefined), BUDGET_MS);
+            // It stands in a `#let`, which is code in Typst alone.
+            assert.ok(!flagged(mapped).has('recieve'), 'the file was not read as Typst');
+        } finally {
+            await writeWatched(config, original);
+        }
+        await eventually('the findings to go with the mapping', () => (flagged(mapped).size === 0 ? true : undefined), BUDGET_MS);
+    });
+
     test('a Typst file is checked when it is opened and saved, and has its fixes', async function () {
         this.timeout(2 * BUDGET_MS + 15_000);
         const typst = await openInEditor(fixture('plain.typ'));
