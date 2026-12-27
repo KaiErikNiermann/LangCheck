@@ -93,6 +93,21 @@ impl RuleNormalizer {
     }
 }
 
+/// The severity a `rules:` entry names, `-1` for `off`, or `None` for a name that is none.
+#[must_use]
+pub fn severity_named(name: &str) -> Option<i32> {
+    use crate::checker::Severity;
+    match name.to_lowercase().as_str() {
+        "error" => Some(Severity::Error as i32),
+        "warning" => Some(Severity::Warning as i32),
+        // `information` is what `--fail-on` and the JSON output call it.
+        "info" | "information" => Some(Severity::Information as i32),
+        "hint" => Some(Severity::Hint as i32),
+        "off" => Some(-1),
+        _ => None,
+    }
+}
+
 /// The severity a unified rule category carries, before any config override.
 ///
 /// Severity is a property of the problem, not of the engine that noticed it.

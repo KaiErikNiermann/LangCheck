@@ -661,9 +661,9 @@ pub trait EngineToggle {
 pub struct HarperConfig {
     #[serde(default = "default_true")]
     pub enabled: bool,
-    /// Harper dialect: `American`, `British`, `Canadian` or `Australian`.
+    /// Harper dialect: `American`, `British`, `Canadian`, `Australian` or `Indian`.
     #[serde(default = "default_dialect")]
-    #[schemars(extend("enum" = ["American", "British", "Canadian", "Australian"]))]
+    #[schemars(extend("enum" = ["American", "British", "Canadian", "Australian", "Indian"]))]
     pub dialect: String,
     /// Per-rule toggles. Key is the rule name (e.g. `LongSentences`), value
     /// is `true`/`false`. Omitted rules use the curated default.
@@ -930,7 +930,7 @@ impl Default for EngineConfig {
 #[derive(Debug, Serialize, Deserialize, JsonSchema, Clone)]
 pub struct RuleConfig {
     /// Severity to report this rule at, or `off` to drop it. Case-insensitive.
-    #[schemars(extend("enum" = ["error", "warning", "info", "hint", "off", null]))]
+    #[schemars(extend("enum" = ["error", "warning", "info", "information", "hint", "off", null]))]
     pub severity: Option<String>,
 }
 
@@ -1274,6 +1274,29 @@ impl Config {
         unknown_keys(&value)
     }
 
+    /// The values that cannot be meant, as the key they are under and why.
+    #[must_use]
+    pub fn issues(&self) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = self
+            .rules
+            .iter()
+            .filter_map(|(rule, config)| {
+                let severity = config.severity.as_deref()?;
+                crate::rules::severity_named(severity).is_none().then(|| {
+                    let message = format!(
+                        "\"{severity}\" is not a severity, so the rule keeps its own; use error, \
+                         warning, info, hint or off."
+                    );
+                    (format!("rules.{rule}.severity"), message)
+                })
+            })
+            .collect();
+        out.sort();
+        let typst = self.typst.issues().into_iter();
+        out.extend(typst.map(|(key, message)| (key.to_string(), message)));
+        out
+    }
+
     /// JSON Schema for `.languagecheck.yaml`, for editor completion and validation.
     ///
     /// Every table is closed to unknown keys, which serde drops without a word; see
@@ -1400,7 +1423,7 @@ impl Config {
         };
         // YAML 1.2 is a superset of JSON, so one key scanner covers both formats.
         warn_unknown_keys(&serde_yaml::from_str(&content)?);
-        for (key, message) in config.typst.issues() {
+        for (key, message) in config.issues() {
             warn!("{key}: {message}");
         }
         config.merge_default_excludes();
@@ -2720,6 +2743,19 @@ rulez: {}
                 "rulez",
             ]
         );
+    }
+
+    #[test]
+    fn a_severity_that_is_none_is_reported() {
+        let config: Config = serde_yaml::from_str(
+            "rules:\n  b.b: {severity: loud}\n  a.a: {severity: warn}\n  c: {severity: Information}\n  \
+             d: {severity: off}\n  e: {}\n",
+        )
+        .unwrap();
+        let issues = config.issues();
+        let keys: Vec<_> = issues.iter().map(|(key, _)| key.as_str()).collect();
+        assert_eq!(keys, ["rules.a.a.severity", "rules.b.b.severity"]);
+        assert!(issues[1].1.contains("\"loud\" is not a severity"));
     }
 
     #[test]

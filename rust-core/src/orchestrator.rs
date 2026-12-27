@@ -693,15 +693,7 @@ fn rule_override_severity(config: &Config, rule_id: &str, unified_id: &str) -> O
         .rules
         .get(rule_id)
         .or_else(|| config.rules.get(unified_id))?;
-    let severity = rule_config.severity.as_ref()?;
-    match severity.to_lowercase().as_str() {
-        "error" => Some(Severity::Error as i32),
-        "warning" => Some(Severity::Warning as i32),
-        "info" => Some(Severity::Information as i32),
-        "hint" => Some(Severity::Hint as i32),
-        "off" => Some(-1),
-        _ => None,
-    }
+    crate::rules::severity_named(rule_config.severity.as_ref()?)
 }
 
 #[cfg(test)]

@@ -93,7 +93,7 @@ engines:
 | Field     | Type                | Default      | Description                                                    |
 |-----------|---------------------|--------------|----------------------------------------------------------------|
 | `enabled` | `bool`              | `true`       | Enable the engine                                              |
-| `dialect` | `string`            | `"American"` | `American`, `British`, `Canadian` or `Australian`              |
+| `dialect` | `string`            | `"American"` | `American`, `British`, `Canadian`, `Australian` or `Indian`     |
 | `linters` | `map<string, bool>` | `{}`         | Harper's rules by name, such as `LongSentences: false`; the others keep Harper's own default |
 
 ### LanguageToolConfig
@@ -186,7 +186,7 @@ naming an existing pair under `dictionary_paths`.
 
 | Field      | Type     | Description                              |
 |-----------|----------|------------------------------------------|
-| `severity`| `string` | `"error"`, `"warning"`, `"info"`, `"hint"`, or `"off"` |
+| `severity`| `string` | `"error"`, `"warning"`, `"info"` (or `"information"`), `"hint"`, or `"off"`. Any other name is reported and the rule keeps its own |
 
 ## Auto-Fix
 

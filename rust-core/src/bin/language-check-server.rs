@@ -935,13 +935,13 @@ async fn main() -> Result<()> {
                                     severity: checker::Severity::Warning as i32,
                                 })
                                 .collect::<Vec<_>>();
-                            issues.extend(config.typst.issues().into_iter().map(
-                                |(key, message)| ConfigIssue {
+                            issues.extend(config.issues().into_iter().map(|(key, message)| {
+                                ConfigIssue {
                                     message,
-                                    key: key.to_string(),
+                                    key,
                                     severity: checker::Severity::Warning as i32,
-                                },
-                            ));
+                                }
+                            }));
                             debug!(
                                 id = request_id,
                                 probes = probes.len(),

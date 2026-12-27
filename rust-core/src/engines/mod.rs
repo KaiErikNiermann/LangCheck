@@ -171,23 +171,29 @@ pub struct HarperEngine {
     dict: Lrc<FstDictionary>,
 }
 
+/// The dialect `engines.harper.dialect` names.
+fn dialect_named(name: &str) -> Option<Dialect> {
+    Some(match name {
+        "American" => Dialect::American,
+        "British" => Dialect::British,
+        "Canadian" => Dialect::Canadian,
+        "Australian" => Dialect::Australian,
+        "Indian" => Dialect::Indian,
+        _ => return None,
+    })
+}
+
 impl HarperEngine {
     #[must_use]
     pub fn new(config: &crate::config::HarperConfig) -> Self {
-        let dialect = match config.dialect.as_str() {
-            "British" => Dialect::British,
-            "Canadian" => Dialect::Canadian,
-            "Australian" => Dialect::Australian,
-            "American" => Dialect::American,
-            other => {
-                warn!(
-                    dialect = other,
-                    "Unknown `engines.harper.dialect`; using American. It takes American, \
-                     British, Canadian or Australian."
-                );
-                Dialect::American
-            }
-        };
+        let dialect = dialect_named(&config.dialect).unwrap_or_else(|| {
+            warn!(
+                dialect = config.dialect,
+                "Unknown `engines.harper.dialect`; using American. It takes American, \
+                 British, Canadian, Australian or Indian."
+            );
+            Dialect::American
+        });
         let dict = FstDictionary::curated();
         let mut linter = LintGroup::new_curated(dict.clone(), dialect);
 
@@ -1024,6 +1030,22 @@ pub fn discover_wasm_plugins(plugin_dir: &std::path::Path) -> Vec<(String, PathB
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn every_dialect_the_schema_offers_is_known() {
+        let schema = crate::config::Config::json_schema();
+        let offered = schema
+            .pointer("/definitions/HarperConfig/properties/dialect/enum")
+            .and_then(serde_json::Value::as_array)
+            .unwrap();
+        for name in offered {
+            assert!(
+                super::dialect_named(name.as_str().unwrap()).is_some(),
+                "{name}"
+            );
+        }
+        assert!(offered.iter().any(|name| name == "Indian"));
+    }
 
     #[test]
     fn an_empty_languagetool_url_says_which_setting_is_empty() {
