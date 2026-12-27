@@ -258,3 +258,25 @@ fn a_document_over_the_size_limit_says_that_it_is_not_checked() {
         .collect();
     assert_eq!(codes, ["languagecheck.file-too-large"]);
 }
+
+#[test]
+fn a_burst_of_edits_is_checked_once_when_it_pauses() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = serve(dir.path(), "performance: { debounce_ms: 1000 }\n");
+    let path = dir.path().join("a.md");
+    assert!(open(&mut server, &path, "markdown", "Fine.\n").is_empty());
+    for (version, text) in [
+        (2, "I recieve.\n"),
+        (3, "A sentnce.\n"),
+        (4, "It is seperate.\n"),
+    ] {
+        server.send(
+            &json!({"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {
+                "textDocument": { "uri": file_uri(&path), "version": version },
+                "contentChanges": [{ "text": text }],
+            }}),
+        );
+    }
+    // The first answer is for the last text.
+    assert_eq!(published(&server, &path, "It is seperate.\n"), ["seperate"]);
+}

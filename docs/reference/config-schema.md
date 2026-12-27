@@ -210,7 +210,7 @@ What the checker says about itself has rules too, and can be switched off the sa
 | Field                  | Type     | Default | Description                          |
 |-----------------------|----------|---------|--------------------------------------|
 | `high_performance_mode`| `bool`  | `false` | Check with Harper alone: no LanguageTool, Vale, proselint, Hunspell, external provider or WASM plugin |
-| `debounce_ms`          | `number`| `500`   | Delay after the last keystroke, in milliseconds; `0` checks every change |
+| `debounce_ms`          | `number`| `500`   | Delay after the last keystroke, in milliseconds; `0` checks every change. VS Code and LSP clients follow it; the browser extension always waits 500 ms |
 | `max_file_size`        | `number`| `0`     | The largest file that is checked, in bytes (`0` = any). A larger one is not checked, and a `languagecheck.file-too-large` finding on its first line says so |
 | `result_cache_entries` | `number`| `131072`| Engine answers kept, keyed by the prose that produced them; `0` disables |
 | `max_range_bytes`      | `number`| `2048`  | Longest prose range handed on; longer ones split at sentence bounds. `0` disables |

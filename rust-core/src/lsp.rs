@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use dashmap::DashMap;
 use tokio::sync::Mutex;
@@ -20,8 +20,8 @@ use tower_lsp::lsp_types::{
     DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
     ExecuteCommandOptions, ExecuteCommandParams, InitializeParams, InitializeResult,
     InitializedParams, MessageType, NumberOrString, Position, Range, Registration,
-    ServerCapabilities, ServerInfo, TextDocumentSyncCapability, TextDocumentSyncKind, TextEdit,
-    Url, WorkspaceEdit,
+    ServerCapabilities, ServerInfo, TextDocumentItem, TextDocumentSyncCapability,
+    TextDocumentSyncKind, TextEdit, Url, WorkspaceEdit,
 };
 use tower_lsp::{Client, LanguageServer, LspService, Server};
 use tracing::{debug, info, warn};
@@ -102,9 +102,18 @@ const WATCHED: &[&str] = &[
 
 // ── Document store ──────────────────────────────────────────────────────────
 
-/// In-memory text of open documents (keyed by URI string).
-/// Value is `(text, language_id)`.
-type DocumentStore = DashMap<String, (String, String)>;
+/// A document as it was sent last.
+#[derive(Debug, Clone)]
+struct Document {
+    text: String,
+    language: String,
+    /// Which edit it is of, of all there were: a check that waited runs only when no
+    /// later one came.
+    edit: u64,
+}
+
+/// The open documents by their URI.
+type DocumentStore = DashMap<String, Document>;
 
 // ── Backend ─────────────────────────────────────────────────────────────────
 
@@ -120,19 +129,22 @@ struct Session {
     files: u64,
 }
 
+/// A clone is the same server: what it holds is shared.
+#[derive(Clone)]
 pub struct Backend {
     client: Client,
     orchestrator: Arc<Mutex<Orchestrator>>,
     /// The config, dictionary, ignores, morphology, names, schemas and root,
     /// as one value (see [`crate::workspace_state`]).
-    state: SharedState,
-    documents: DocumentStore,
-    session: Mutex<Session>,
+    state: Arc<SharedState>,
+    documents: Arc<DocumentStore>,
+    edits: Arc<AtomicU64>,
+    session: Arc<Mutex<Session>>,
     /// Whether the client can be asked to report changes to files.
-    watches_files: AtomicBool,
+    watches_files: Arc<AtomicBool>,
     /// A warning held from `initialize` until `initialized`, when the client
     /// is ready to show it.
-    pending_warning: Mutex<Option<String>>,
+    pending_warning: Arc<Mutex<Option<String>>>,
 }
 
 /// Whether the client said the workspace is trusted, through
@@ -173,11 +185,12 @@ impl Backend {
         Self {
             client,
             orchestrator: Arc::new(Mutex::new(Orchestrator::new(Config::default()))),
-            state: SharedState::default(),
-            documents: DashMap::new(),
-            session: Mutex::new(Session::default()),
-            watches_files: AtomicBool::new(false),
-            pending_warning: Mutex::new(None),
+            state: Arc::default(),
+            documents: Arc::default(),
+            edits: Arc::default(),
+            session: Arc::default(),
+            watches_files: Arc::default(),
+            pending_warning: Arc::default(),
         }
     }
 
@@ -382,19 +395,51 @@ impl Backend {
 
     /// Re-diagnose all currently open documents.
     async fn rediagnose_all(&self) {
-        let entries: Vec<(String, String, String)> = self
+        let entries: Vec<(String, Document)> = self
             .documents
             .iter()
-            .map(|r| {
-                let (text, lang_id) = r.value();
-                (r.key().clone(), text.clone(), lang_id.clone())
-            })
+            .map(|r| (r.key().clone(), r.value().clone()))
             .collect();
-        for (uri_str, text, lang_id) in entries {
+        for (uri_str, Document { text, language, .. }) in entries {
             if let Ok(uri) = Url::parse(&uri_str) {
-                self.diagnose(&uri, &text, &lang_id).await;
+                self.diagnose(&uri, &text, &language).await;
             }
         }
+    }
+
+    /// Keep `text` as what `uri` holds now.
+    fn hold(&self, uri: &Url, text: String, language: String) -> Document {
+        let edit = self.edits.fetch_add(1, Ordering::Relaxed);
+        let document = Document {
+            text,
+            language,
+            edit,
+        };
+        self.documents.insert(uri.to_string(), document.clone());
+        document
+    }
+
+    /// Check `document` once `performance.debounce_ms` have passed without another edit.
+    ///
+    /// Not waited for: the messages of the client are handled a few at a time, and one
+    /// that slept would keep the others.
+    async fn check_when_typing_pauses(&self, uri: Url, document: Document) {
+        let pause = self.state.snapshot().config.performance.debounce_ms;
+        if pause == 0 {
+            self.check_document(&uri, &document.text, &document.language)
+                .await;
+            return;
+        }
+        let server = self.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(pause)).await;
+            let latest = server.documents.get(uri.as_str()).map(|held| held.edit);
+            if latest == Some(document.edit) {
+                server
+                    .check_document(&uri, &document.text, &document.language)
+                    .await;
+            }
+        });
     }
 
     /// Run diagnostics on a document and publish them.
@@ -547,12 +592,15 @@ impl LanguageServer for Backend {
     }
 
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
-        let uri = params.text_document.uri;
-        let text = params.text_document.text;
-        let lang_id = params.text_document.language_id.clone();
-        self.documents
-            .insert(uri.to_string(), (text.clone(), lang_id.clone()));
-        self.check_document(&uri, &text, &lang_id).await;
+        let TextDocumentItem {
+            uri,
+            text,
+            language_id,
+            ..
+        } = params.text_document;
+        let document = self.hold(&uri, text, language_id);
+        self.check_document(&uri, &document.text, &document.language)
+            .await;
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
@@ -560,22 +608,23 @@ impl LanguageServer for Backend {
         if let Some(change) = params.content_changes.into_iter().last() {
             // The client named the language at open; a guess from the
             // extension is only for a change to a document never opened.
-            let lang_id = self
+            let language = self
                 .documents
                 .get(uri.as_str())
-                .map_or_else(|| guess_lang_id(&uri), |entry| entry.1.clone());
-            self.documents
-                .insert(uri.to_string(), (change.text.clone(), lang_id.clone()));
-            self.check_document(&uri, &change.text, &lang_id).await;
+                .map_or_else(|| guess_lang_id(&uri), |held| held.language.clone());
+            let document = self.hold(&uri, change.text, language);
+            self.check_when_typing_pauses(uri, document).await;
         }
     }
 
     async fn did_save(&self, params: DidSaveTextDocumentParams) {
         let uri = params.text_document.uri;
-        let key = uri.to_string();
-        let entry = self.documents.get(&key).map(|r| r.value().clone());
-        if let Some((text, lang_id)) = entry {
-            self.check_document(&uri, &text, &lang_id).await;
+        let held = self.documents.get(uri.as_str()).map(|r| r.value().clone());
+        if let Some(document) = held {
+            // Held anew, so that a check still waiting for a pause does not follow.
+            let document = self.hold(&uri, document.text, document.language);
+            self.check_document(&uri, &document.text, &document.language)
+                .await;
         }
     }
 
@@ -643,7 +692,7 @@ impl LanguageServer for Backend {
                 .is_some_and(is_spelling_category)
                 && let Some(doc) = self.documents.get(&uri.to_string())
             {
-                let word = extract_word_at_range(&doc.value().0, diag.range).unwrap_or_default();
+                let word = extract_word_at_range(&doc.text, diag.range).unwrap_or_default();
                 if !word.is_empty() {
                     actions.push(CodeActionOrCommand::CodeAction(CodeAction {
                         title: format!("Add \"{word}\" to dictionary"),
@@ -960,7 +1009,7 @@ mod tests {
                 }],
             })
             .await;
-        assert_eq!(backend.documents.get(uri.as_str()).unwrap().1, "rst");
+        assert_eq!(backend.documents.get(uri.as_str()).unwrap().language, "rst");
     }
 
     /// The titles offered on `word`, found by `rule_id` and sorted into `unified_id`.
@@ -968,9 +1017,7 @@ mod tests {
         let (service, _socket) = LspService::new(Backend::new);
         let backend = service.inner();
         let uri = Url::parse("file:///notes/a.md").unwrap();
-        backend
-            .documents
-            .insert(uri.to_string(), (word.to_string(), "markdown".to_string()));
+        backend.hold(&uri, word.to_string(), "markdown".to_string());
         let found = to_lsp_diagnostic(
             word,
             &checker::Diagnostic {
