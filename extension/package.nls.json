@@ -39,6 +39,8 @@
   "config.names.aggressiveness.conservative": "Only suppress when the evidence is overwhelming.",
   "config.names.aggressiveness.balanced": "Default. A known name plus one corroborating signal, or equivalent.",
   "config.names.aggressiveness.aggressive": "Suppress on weaker evidence. Expect occasional real typos to be missed.",
+  "config.wordLists.showForms": "In a word list, show after each line some of the forms it brings, as a hint that is not part of the file.",
+  "config.wordLists.maxForms": "The most forms a word list hint shows, from 1 to 10. A hint with more ends in an ellipsis. VS Code cuts long hints off at editor.inlayHints.maximumLength.",
   "config.workspace.indexOnOpen": "Run a full workspace index when the project is opened. When disabled (default), only the active document is checked on open/change. Can be overridden per-project in .languagecheck.yaml.",
   "config.workspace.dbPath": "Custom path for the workspace database file. When empty (default), databases are stored in the user data directory (~/.local/share/language-check/dbs/ on Linux).",
   "config.plugins": "WASM plugins to load. Each entry needs a `path` to the .wasm file. Optionally set `enabled`, `name`, and `languages`.",

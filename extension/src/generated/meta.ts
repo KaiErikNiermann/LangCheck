@@ -169,6 +169,8 @@ export type ConfigKey =
   | "languageCheck.dictionaries.paths"
   | "languageCheck.names.enabled"
   | "languageCheck.names.aggressiveness"
+  | "languageCheck.wordLists.showForms"
+  | "languageCheck.wordLists.maxForms"
   | "languageCheck.workspace.indexOnOpen"
   | "languageCheck.workspace.dbPath"
   | "languageCheck.plugins"
@@ -187,6 +189,8 @@ export interface ConfigKeyTypeMap {
   "languageCheck.dictionaries.paths": string[],
   "languageCheck.names.enabled": boolean,
   "languageCheck.names.aggressiveness": ("conservative" | "balanced" | "aggressive"),
+  "languageCheck.wordLists.showForms": boolean,
+  "languageCheck.wordLists.maxForms": number,
   "languageCheck.workspace.indexOnOpen": boolean,
   "languageCheck.workspace.dbPath": string,
   "languageCheck.plugins": { 'path': string; 'enabled'?: boolean; 'name'?: string; 'languages'?: string[] }[],
@@ -206,6 +210,8 @@ export interface ConfigShorthandMap {
   languageCheckDictionariesPaths: "languageCheck.dictionaries.paths",
   languageCheckNamesEnabled: "languageCheck.names.enabled",
   languageCheckNamesAggressiveness: "languageCheck.names.aggressiveness",
+  languageCheckWordListsShowForms: "languageCheck.wordLists.showForms",
+  languageCheckWordListsMaxForms: "languageCheck.wordLists.maxForms",
   languageCheckWorkspaceIndexOnOpen: "languageCheck.workspace.indexOnOpen",
   languageCheckWorkspaceDbPath: "languageCheck.workspace.dbPath",
   languageCheckPlugins: "languageCheck.plugins",
@@ -225,6 +231,8 @@ export interface ConfigShorthandTypeMap {
   languageCheckDictionariesPaths: string[],
   languageCheckNamesEnabled: boolean,
   languageCheckNamesAggressiveness: ("conservative" | "balanced" | "aggressive"),
+  languageCheckWordListsShowForms: boolean,
+  languageCheckWordListsMaxForms: number,
   languageCheckWorkspaceIndexOnOpen: boolean,
   languageCheckWorkspaceDbPath: string,
   languageCheckPlugins: { 'path': string; 'enabled'?: boolean; 'name'?: string; 'languages'?: string[] }[],
@@ -371,6 +379,26 @@ export const configs = {
     default: "balanced",
   } as ConfigItem<"languageCheck.names.aggressiveness">,
   /**
+   * %config.wordLists.showForms%
+   * @key `languageCheck.wordLists.showForms`
+   * @default `false`
+   * @type `boolean`
+   */
+  languageCheckWordListsShowForms: {
+    key: "languageCheck.wordLists.showForms",
+    default: false,
+  } as ConfigItem<"languageCheck.wordLists.showForms">,
+  /**
+   * %config.wordLists.maxForms%
+   * @key `languageCheck.wordLists.maxForms`
+   * @default `3`
+   * @type `number`
+   */
+  languageCheckWordListsMaxForms: {
+    key: "languageCheck.wordLists.maxForms",
+    default: 3,
+  } as ConfigItem<"languageCheck.wordLists.maxForms">,
+  /**
    * %config.workspace.indexOnOpen%
    * @key `languageCheck.workspace.indexOnOpen`
    * @default `false`
@@ -437,6 +465,10 @@ export interface NestedConfigs {
     "names": {
       "enabled": boolean,
       "aggressiveness": ("conservative" | "balanced" | "aggressive"),
+    },
+    "wordLists": {
+      "showForms": boolean,
+      "maxForms": number,
     },
     "workspace": {
       "indexOnOpen": boolean,

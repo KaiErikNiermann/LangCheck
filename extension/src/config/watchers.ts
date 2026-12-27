@@ -16,11 +16,11 @@ import type { StatusBars } from '../ui/statusBars';
 import { spellLanguageOf } from './edits';
 import { CONFIG_FILE_NAMES, readFirstConfig, readTextOrEmpty } from './file';
 import type { ConfigStatusView } from './gutter';
-import { parseDictionaryPaths, parsePackPaths, wordsAdded } from './parsing';
+import { parsePackPaths, wordsAdded } from './parsing';
 import { classifyConfigChange } from './rules';
-import { getSetting, settingId } from './settings';
+import { settingId } from './settings';
 import type { WorkspaceConfigState } from './state';
-import { readChangedWordlist } from './wordlist';
+import { namedWordlists, readChangedWordlist } from './wordlist';
 
 export interface WatcherDeps {
     readonly log: Logger;
@@ -310,17 +310,10 @@ export class ConfigWatchers {
             this.subscriptions.push(watcher);
         }
 
-        const paths = new Set<string>([
-            // The file `Add to dictionary` writes to. The core updates its own
-            // copy when it writes there, but a hand edit is a change like any
-            // other.
-            '.languagecheck/dictionary.txt',
-            ...getSetting('dictionaries.paths'),
-        ]);
+        // The file `Add to dictionary` writes to among them: the core updates its
+        // own copy when it writes there, but a hand edit is a change like any other.
+        const paths = namedWordlists(this.deps.configState);
         if (this.deps.configState.seen.state === 'present') {
-            for (const configured of parseDictionaryPaths(this.deps.configState.seen.text)) {
-                paths.add(configured);
-            }
             this.watchPacks(folder.uri, this.deps.configState.seen.text);
         }
 

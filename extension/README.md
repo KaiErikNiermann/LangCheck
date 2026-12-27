@@ -69,6 +69,8 @@ For completion and validation in `.languagecheck.yaml`, install the [Red Hat YAM
 | `languageCheck.dictionaries.paths` | `[]` | Paths to additional wordlist files (one word per line). Relative paths resolve from the workspace root. |
 | `languageCheck.names.enabled` | `false` | Suppress spelling diagnostics on words detected as human names. Off by default: the risk is hiding a real misspelling, which is harder to notice than a stray squiggle on a surname. Can be overridden per-project in .languagecheck.yaml. |
 | `languageCheck.names.aggressiveness` | `balanced` | How much corroborating evidence a word needs before it is treated as a name. |
+| `languageCheck.wordLists.showForms` | `false` | In a word list, show after each line some of the forms it brings, as a hint that is not part of the file. |
+| `languageCheck.wordLists.maxForms` | `3` | The most forms a word list hint shows, from 1 to 10. A hint with more ends in an ellipsis. VS Code cuts long hints off at editor.inlayHints.maximumLength. |
 | `languageCheck.workspace.indexOnOpen` | `false` | Run a full workspace index when the project is opened. When disabled (default), only the active document is checked on open/change. Can be overridden per-project in .languagecheck.yaml. |
 | `languageCheck.workspace.dbPath` | none | Custom path for the workspace database file. When empty (default), databases are stored in the user data directory (~/.local/share/language-check/dbs/ on Linux). |
 | `languageCheck.plugins` | `[]` | WASM plugins to load. Each entry needs a `path` to the .wasm file. Optionally set `enabled`, `name`, and `languages`. |

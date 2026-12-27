@@ -39,6 +39,8 @@
   "config.names.aggressiveness.conservative": "Nur unterdrücken, wenn die Hinweise eindeutig sind.",
   "config.names.aggressiveness.balanced": "Standard. Ein bekannter Name plus ein bestätigender Hinweis oder gleichwertig.",
   "config.names.aggressiveness.aggressive": "Bei schwächeren Hinweisen unterdrücken. Gelegentlich werden echte Tippfehler übersehen.",
+  "config.wordLists.showForms": "In einer Wortliste hinter jeder Zeile einige der Formen anzeigen, die sie mitbringt, als Hinweis, der nicht Teil der Datei ist.",
+  "config.wordLists.maxForms": "Höchstzahl der Formen in einem Wortlisten-Hinweis, von 1 bis 10. Gibt es mehr, endet der Hinweis mit Auslassungspunkten. VS Code kürzt lange Hinweise nach editor.inlayHints.maximumLength.",
   "config.workspace.indexOnOpen": "Beim Öffnen des Projekts eine vollständige Arbeitsbereich-Indizierung ausführen. Wenn deaktiviert (Standard), wird nur das aktive Dokument beim Öffnen/Ändern geprüft. Kann pro Projekt in .languagecheck.yaml überschrieben werden.",
   "config.workspace.dbPath": "Benutzerdefinierter Pfad für die Arbeitsbereich-Datenbankdatei. Wenn leer (Standard), werden Datenbanken im Benutzerdatenverzeichnis gespeichert (~/.local/share/language-check/dbs/ unter Linux).",
   "config.plugins": "Zu ladende WASM-Plugins. Jeder Eintrag benötigt einen `path` zur .wasm-Datei. Optional: `enabled`, `name` und `languages`.",

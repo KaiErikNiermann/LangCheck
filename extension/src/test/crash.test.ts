@@ -73,7 +73,7 @@ async function booted() {
         spawned.push(next);
         return next.process as unknown as cp.ChildProcess;
     });
-    const hooks = { booted: vi.fn(), replaced: vi.fn(), wordListProblems: vi.fn() };
+    const hooks = { booted: vi.fn(), replaced: vi.fn(), initialized: vi.fn(), wordListProblems: vi.fn() };
     const log = { debug: nothing, info: nothing, warn: nothing, error: nothing, core: nothing } as unknown as Logger;
     const core = new CoreService(
         { extensionMode: ExtensionMode.Test, extensionPath: os.tmpdir() } as never, log,

@@ -29,6 +29,7 @@ import { addWords } from './diagnostics/dictionary';
 import { registerCodeActions } from './providers/codeActions';
 import { registerInlayHints } from './providers/inlayHints';
 import { registerLanguageHints } from './providers/languageHints';
+import { registerWordFormHints } from './providers/wordFormHints';
 import { registerInlineCompletions } from './providers/inlineCompletions';
 import { WordListMarks } from './diagnostics/wordLists';
 import { createServices } from './services';
@@ -102,6 +103,7 @@ export async function activate(context: vscode.ExtensionContext) {
             configStatusView.refresh();
         },
         wordListProblems: problems => wordListMarks.show(problems),
+        initialized: () => inlayHintEmitter.fire(),
     });
     const checker = new Checker({
         core, log, store, suppression, results, statusBars, inspectorLog,
@@ -175,6 +177,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
     registerInlayHints(context.subscriptions, { store, configState, log, emitter: inlayHintEmitter, hintSwitch: inlayHintSwitch });
     registerLanguageHints(context.subscriptions, { results, configStatus: configStatusView, emitter: inlayHintEmitter, hintSwitch: inlayHintSwitch });
+    registerWordFormHints(context.subscriptions, { core, configState, log, emitter: inlayHintEmitter, hintSwitch: inlayHintSwitch });
     registerInlineCompletions(context.subscriptions, { store });
     registerCodeActions(context.subscriptions, { store });
     registerCommands(context.subscriptions, {

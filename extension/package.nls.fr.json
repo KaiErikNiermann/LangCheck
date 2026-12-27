@@ -39,6 +39,8 @@
   "config.names.aggressiveness.conservative": "Ne supprimer que lorsque les indices sont accablants.",
   "config.names.aggressiveness.balanced": "Par défaut. Un nom connu plus un indice corroborant, ou équivalent.",
   "config.names.aggressiveness.aggressive": "Supprimer sur des indices plus faibles. Attendez-vous à manquer occasionnellement de vraies fautes.",
+  "config.wordLists.showForms": "Dans une liste de mots, afficher après chaque ligne quelques-unes des formes qu'elle apporte, sous forme d'indication qui ne fait pas partie du fichier.",
+  "config.wordLists.maxForms": "Nombre maximal de formes dans l'indication d'une liste de mots, de 1 à 10. S'il y en a davantage, l'indication se termine par des points de suspension. VS Code tronque les longues indications selon editor.inlayHints.maximumLength.",
   "config.workspace.indexOnOpen": "Exécuter une indexation complète de l'espace de travail à l'ouverture du projet. Lorsque désactivé (par défaut), seul le document actif est vérifié à l'ouverture/modification. Peut être configuré par projet dans .languagecheck.yaml.",
   "config.workspace.dbPath": "Chemin personnalisé pour le fichier de base de données de l'espace de travail. Lorsque vide (par défaut), les bases de données sont stockées dans le répertoire de données utilisateur (~/.local/share/language-check/dbs/ sous Linux).",
   "config.plugins": "Plugins WASM à charger. Chaque entrée nécessite un `path` vers le fichier .wasm. Optionnel : `enabled`, `name` et `languages`.",

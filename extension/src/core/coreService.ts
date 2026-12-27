@@ -43,6 +43,8 @@ export interface CoreHooks {
      * {@link CoreService.restart}, or by the client after a crash.
      */
     replaced(): void;
+    /** Initialize has been answered: the core reads by what is on disk now. */
+    initialized(): void;
     /** After each Initialize that worked, with what the word lists hold that is of no use. */
     wordListProblems(problems: readonly languagecheck.WordListProblem.$Properties[]): void;
 }
@@ -143,7 +145,10 @@ export class CoreService {
         const generation = client?.processGeneration;
         try {
             await this.sendInitialize(client);
-            if (client && client === this.current) this.initialized = generation!;
+            if (client && client === this.current) {
+                this.initialized = generation!;
+                this.hooks.initialized();
+            }
         } finally {
             if (client && client === this.current) this.settled = generation!;
         }

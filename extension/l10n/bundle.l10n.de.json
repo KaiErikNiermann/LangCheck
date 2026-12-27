@@ -123,5 +123,6 @@
   "Adding to dictionary...": "Wird zum Wörterbuch hinzugefügt...",
   "Hidden by the filter: {0}": "Vom Filter verborgen: {0}",
   "Not added: {0}": "Nicht hinzugefügt: {0}",
-  "Language server is not running.": "Der Sprachserver läuft nicht."
+  "Language server is not running.": "Der Sprachserver läuft nicht.",
+  "Some of the forms this line brings. Nothing is written to the file.": "Einige der Formen, die diese Zeile mitbringt. In die Datei wird nichts geschrieben."
 }
