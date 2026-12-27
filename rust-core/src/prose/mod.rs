@@ -489,7 +489,7 @@ impl ProseRange {
                 blanked.push((local_start, local_end));
             }
         }
-        strip_unmatched_brackets(bytes);
+        strip_orphaned_brackets(bytes, slice.as_bytes());
         reseat_quotes_across_blanks(bytes, &blanked);
         std::borrow::Cow::Owned(buf)
     }
@@ -920,42 +920,42 @@ pub fn is_spelling_category(unified_id: &str) -> bool {
     unified_id.starts_with("spelling.")
 }
 
-/// Replace provably-unmatched brackets `()[]{}` with spaces.
+/// Replace the brackets whose partner was skipped with spaces.
 ///
-/// Uses a single O(n) pass with per-type stacks. Only brackets that have no
-/// matching partner anywhere in the text are replaced — correctly paired
-/// brackets (even across exclusion gaps) are left untouched.
-fn strip_unmatched_brackets(bytes: &mut [u8]) {
-    let mut paren_stack: Vec<usize> = Vec::new();
-    let mut bracket_stack: Vec<usize> = Vec::new();
-    let mut brace_stack: Vec<usize> = Vec::new();
-    let mut unmatched: Vec<usize> = Vec::new();
-
-    for (i, &b) in bytes.iter().enumerate() {
-        match b {
-            b'(' => paren_stack.push(i),
-            b')' if paren_stack.pop().is_none() => {
-                unmatched.push(i);
-            }
-            b'[' => bracket_stack.push(i),
-            b']' if bracket_stack.pop().is_none() => {
-                unmatched.push(i);
-            }
-            b'{' => brace_stack.push(i),
-            b'}' if brace_stack.pop().is_none() => {
-                unmatched.push(i);
-            }
-            _ => {}
+/// `\emph{` skipped and its `}` not would leave the engines a bracket that has no
+/// partner. One that never had any is the author's, `1)` or a mistake to report:
+/// without it, the engines see a space that is not in the document, and their
+/// correction takes the bracket away.
+fn strip_orphaned_brackets(bytes: &mut [u8], written: &[u8]) {
+    let orphans = unmatched_brackets(bytes);
+    if orphans.is_empty() {
+        return;
+    }
+    let authors = unmatched_brackets(written);
+    for at in orphans {
+        // The others are markup in most formats, whose partner may be outside this range.
+        let is_round = matches!(bytes[at], b'(' | b')');
+        if !(is_round && authors.contains(&at)) {
+            bytes[at] = b' ';
         }
     }
+}
 
-    unmatched.extend(paren_stack);
-    unmatched.extend(bracket_stack);
-    unmatched.extend(brace_stack);
-
-    for idx in unmatched {
-        bytes[idx] = b' ';
+/// Where in `bytes` a bracket `()[]{}` has no partner.
+fn unmatched_brackets(bytes: &[u8]) -> Vec<usize> {
+    let mut unmatched = Vec::new();
+    for (open, close) in [(b'(', b')'), (b'[', b']'), (b'{', b'}')] {
+        let mut opened = Vec::new();
+        for (at, &byte) in bytes.iter().enumerate() {
+            if byte == open {
+                opened.push(at);
+            } else if byte == close && opened.pop().is_none() {
+                unmatched.push(at);
+            }
+        }
+        unmatched.append(&mut opened);
     }
+    unmatched
 }
 
 /// Whether the character covering byte `i` is alphanumeric — the neighbour test
@@ -1740,32 +1740,31 @@ Last paragraph after.";
     }
 
     #[test]
-    fn strip_unmatched_orphan_close() {
-        let mut bytes = b"hello } world".to_vec();
-        strip_unmatched_brackets(&mut bytes);
-        assert_eq!(&bytes, b"hello   world");
+    fn a_bracket_goes_when_its_partner_was_skipped() {
+        for (written, blanked, expected) in [
+            // `f(x` skipped.
+            ("see f(x) here", "see    ) here", "see      here"),
+            ("a (b $x)$ c", "a (b     c", "a  b     c"),
+            ("a \\emph{b} c", "a       b} c", "a       b  c"),
+            // The author's own.
+            ("item 1) and $x$", "item 1) and    ", "item 1) and    "),
+            ("(so $x$", "(so    ", "(so    "),
+            ("f(x) and [y] $x$", "f(x) and [y]    ", "f(x) and [y]    "),
+        ] {
+            let mut bytes = blanked.as_bytes().to_vec();
+            strip_orphaned_brackets(&mut bytes, written.as_bytes());
+            assert_eq!(String::from_utf8(bytes).unwrap(), expected, "{written}");
+        }
     }
 
     #[test]
-    fn strip_unmatched_orphan_open() {
-        let mut bytes = b"hello ( world".to_vec();
-        strip_unmatched_brackets(&mut bytes);
-        assert_eq!(&bytes, b"hello   world");
-    }
-
-    #[test]
-    fn strip_unmatched_preserves_matched() {
-        let mut bytes = b"f(x) and [y]".to_vec();
-        strip_unmatched_brackets(&mut bytes);
-        assert_eq!(&bytes, b"f(x) and [y]");
-    }
-
-    #[test]
-    fn strip_unmatched_mixed() {
-        // '}' is unmatched, '(x)' is matched
-        let mut bytes = b"value } is f(x)".to_vec();
-        strip_unmatched_brackets(&mut bytes);
-        assert_eq!(&bytes, b"value   is f(x)");
+    fn a_bracket_without_partner_is_read_the_same_beside_markup() {
+        for lang in ["markdown", "typst"] {
+            let read = shared::checked(lang, "See item 1). It is *very* clear :).");
+            assert_eq!(read, ["See item 1). It is very clear :)."], "{lang}");
+        }
+        let read = shared::checked("latex", "See point a), which is \\emph{very} clear.");
+        assert_eq!(read, ["See point a), which is very clear."]);
     }
 
     #[test]
