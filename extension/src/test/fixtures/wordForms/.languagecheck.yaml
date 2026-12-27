@@ -1,0 +1,8 @@
+# German spelling, so the plain list brings no forms, and a small pack of its own.
+engines:
+  harper: false
+  spell_language: de-DE
+  hunspell:
+    enabled: true
+    languages: [de]
+    search_paths: [packs]

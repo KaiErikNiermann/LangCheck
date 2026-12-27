@@ -187,6 +187,13 @@ export default defineConfig([
         mocha: { ui: 'tdd', timeout: 150_000 },
     },
     {
+        label: 'word-forms',
+        files: 'out/test/e2e/wordForms.test.js',
+        workspaceFolder: './src/test/fixtures/wordForms',
+        launchArgs,
+        mocha: { ui: 'tdd', timeout: 150_000 },
+    },
+    {
         label: 'word-lists',
         files: 'out/test/e2e/wordLists.test.js',
         workspaceFolder: './src/test/fixtures/wordLists',
