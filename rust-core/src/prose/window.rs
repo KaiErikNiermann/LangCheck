@@ -53,6 +53,7 @@ mod tests {
             exclusions: Vec::new(),
             language: None,
             language_span: None,
+            signs: Vec::new(),
         }
     }
 

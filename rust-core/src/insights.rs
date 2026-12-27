@@ -235,6 +235,7 @@ mod tests {
             exclusions: vec![],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         }];
         let from_ranges = ProseInsights::analyze_ranges(doc, &ranges);
         let prose_only = ProseInsights::analyze(&doc[12..54]);

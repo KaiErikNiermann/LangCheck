@@ -185,6 +185,7 @@ mod tests {
             exclusions: vec![(skip, skip_end)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         }
     }
 
@@ -321,6 +322,7 @@ mod tests {
             exclusions: Vec::new(),
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         assert_eq!(
             adopt(

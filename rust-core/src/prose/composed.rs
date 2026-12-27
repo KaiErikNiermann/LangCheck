@@ -7,7 +7,7 @@
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
-use super::Passage;
+use super::{Passage, Sign};
 use crate::checker::Diagnostic;
 
 /// One letter that was composed: where it is in the document, and in the passage.
@@ -62,7 +62,21 @@ impl Passage {
             .iter()
             .map(|&(start, end)| (place(start), place(end)))
             .collect();
-        Some((Self { text, skipped }, Composed(letters)))
+        let signs = self
+            .signs
+            .iter()
+            .map(|sign| Sign {
+                start: place(sign.start),
+                end: place(sign.end),
+                ..*sign
+            })
+            .collect();
+        let read = Self {
+            text,
+            skipped,
+            signs,
+        };
+        Some((read, Composed(letters)))
     }
 }
 
@@ -109,6 +123,7 @@ mod tests {
         Passage {
             text: text.to_string(),
             skipped: skipped.to_vec(),
+            signs: Vec::new(),
         }
     }
 

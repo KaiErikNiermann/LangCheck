@@ -21,7 +21,7 @@ pub mod typst_calls;
 pub mod window;
 
 use anyhow::{Result, anyhow};
-pub use passage::Passage;
+pub use passage::{Passage, Sign};
 use std::borrow::Cow;
 use std::ops::Range;
 use std::path::Path;
@@ -401,6 +401,10 @@ fn apply_type_overrides(
                 .into_iter()
                 .map(|(s, e)| (s + offset, e + offset))
                 .collect();
+            for sign in &mut r.signs {
+                sign.start += offset;
+                sign.end += offset;
+            }
             result.push(r);
         }
     }
@@ -433,6 +437,8 @@ pub struct ProseRange {
     /// and the passage is only where the consequence shows. With no
     /// declaration the prose is all there is to point at.
     pub language_span: Option<LanguageSpan>,
+    /// What is written here with other characters than it is shown with, in order.
+    pub signs: Vec<Sign>,
 }
 
 /// Where a document declared a language, as two spans for two readers.
@@ -454,7 +460,7 @@ impl ProseRange {
     #[must_use]
     pub fn extract_text<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
         let slice = &text[self.start_byte..self.end_byte];
-        if self.exclusions.is_empty() {
+        if self.exclusions.is_empty() && !self.signs.iter().any(Sign::is_space) {
             return std::borrow::Cow::Borrowed(slice);
         }
         // Each exclusion must be a char-aligned byte range: we blank it with
@@ -487,6 +493,11 @@ impl ProseRange {
             if local_start < local_end {
                 bytes[local_start..local_end].fill(b' ');
                 blanked.push((local_start, local_end));
+            }
+        }
+        for sign in self.signs.iter().filter(|sign| sign.is_space()) {
+            if let Some((start, end)) = self.local(sign) {
+                bytes[start..end].fill(b' ');
             }
         }
         strip_orphaned_brackets(bytes, slice.as_bytes());
@@ -738,7 +749,10 @@ fn classify_gap(
         };
     }
     match text.get(lo..hi) {
-        Some(gap) if gap.chars().all(char::is_whitespace) => ExclusionAdjacency::WhitespaceAdjacent,
+        // `~` is a space in Typst, and in no format a word.
+        Some(gap) if gap.chars().all(|c| c.is_whitespace() || c == '~') => {
+            ExclusionAdjacency::WhitespaceAdjacent
+        }
         _ => ExclusionAdjacency::None,
     }
 }
@@ -1140,6 +1154,7 @@ mod tests {
             exclusions: Vec::new(),
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         let out = range.extract_text(text);
         assert!(matches!(out, std::borrow::Cow::Borrowed(_)));
@@ -1157,6 +1172,7 @@ mod tests {
             exclusions: vec![(x, x + 1)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         let out = range.extract_text(text);
         assert_eq!(out, "café   tea");
@@ -1175,6 +1191,7 @@ mod tests {
             exclusions: vec![(dash_start, dash_end)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         let out = range.extract_text(text);
         assert_eq!(out, "a   b");
@@ -1192,6 +1209,7 @@ mod tests {
             exclusions: vec![(dash, dash + '—'.len_utf8())],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         // " — " → space + 3 blanked em-dash bytes + space = 5 spaces.
         let out = range.extract_text(text);
@@ -1206,6 +1224,7 @@ mod tests {
             exclusions: vec![(start, start + excluded.len())],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         }
     }
 
@@ -1265,6 +1284,7 @@ mod tests {
             exclusions: Vec::new(),
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         // "two" is at range-local 4..7.
         let mut diagnostics = vec![diagnostic(4, 7, "spelling.typo")];
@@ -1288,6 +1308,7 @@ mod tests {
             exclusions: vec![(4, 7)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         // Overlapping the skip, and a non-spelling diagnostic beside it.
         let mut diagnostics = vec![
@@ -1309,6 +1330,7 @@ mod tests {
                 exclusions: Vec::new(),
                 language: None,
                 language_span: None,
+                signs: Vec::new(),
             },
             ProseRange {
                 start_byte: 6,
@@ -1316,6 +1338,7 @@ mod tests {
                 exclusions: vec![(6, 10)],
                 language: None,
                 language_span: None,
+                signs: Vec::new(),
             },
         ];
         let texts = range_texts(&ranges, text);
@@ -1372,6 +1395,7 @@ mod tests {
             exclusions: vec![(150, 200)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
 
         // Diagnostic entirely inside exclusion
@@ -1394,6 +1418,7 @@ mod tests {
             exclusions: vec![(2, 6)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         // "is" at [7, 9): one space after the skip → whitespace-adjacent.
         assert_eq!(
@@ -1422,6 +1447,7 @@ mod tests {
             exclusions: vec![(0, 4)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         assert_eq!(
             range.exclusion_adjacency(text, 4, 6),
@@ -1442,6 +1468,7 @@ mod tests {
             exclusions: vec![(3, 6)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         assert_eq!(
             range.exclusion_adjacency(text, 0, 3),
@@ -1463,6 +1490,7 @@ mod tests {
             exclusions: vec![(2, 6)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         // Grammar/typography noise flanking the cut is suppressed...
         assert!(range.suppresses_diagnostic(text, 7, 10, "typography.capitalization"));
@@ -1486,6 +1514,7 @@ mod tests {
                 exclusions: vec![(5, 5 + mark.len())],
                 language: None,
                 language_span: None,
+                signs: Vec::new(),
             };
             assert!(
                 !range.suppresses_diagnostic(&text, 2, 5, "spelling.typo"),
@@ -1503,6 +1532,7 @@ mod tests {
             exclusions: vec![(2, 6)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         assert!(range.suppresses_diagnostic(text, 7, 8, "spelling.typo"));
         assert!(!range.suppresses_diagnostic(text, 9, 13, "spelling.typo"));
@@ -1526,6 +1556,7 @@ mod tests {
             exclusions: vec![(4, 8), (15, 19)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         for (start, end) in [(0, 19), (0, 14), (9, 14)] {
             assert!(!range.suppresses_diagnostic(text, start, end, "style.readability"));
@@ -1547,6 +1578,7 @@ mod tests {
             exclusions: vec![(1, 8), (11, 13)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         assert_eq!(
             range.exclusion_adjacency(text, 8, 11),
@@ -1591,6 +1623,7 @@ mod tests {
                     .collect(),
                 language: None,
                 language_span: None,
+                signs: Vec::new(),
             };
             let start = u32::try_from(at).unwrap();
             assert_eq!(
@@ -1612,6 +1645,7 @@ mod tests {
             exclusions: vec![(0, 3)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         assert_eq!(
             range.exclusion_adjacency(text, 3, 5),
@@ -1631,6 +1665,7 @@ mod tests {
             exclusions: vec![(0, 4)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         assert!(range.suppresses_diagnostic(text, 4, 6, "spelling.typo"));
         // A real word with text between it and the skip is untouched.
@@ -1775,6 +1810,7 @@ Last paragraph after.";
             exclusions: vec![(5, 10)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         // "text } rest" after blanking exclusion [5,10) -> "text      rest"
         // but if original is "text #{x+y} rest", after blanking the #{x+y}

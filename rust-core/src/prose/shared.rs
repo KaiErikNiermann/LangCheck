@@ -71,6 +71,7 @@ pub fn merge_ranges(words: &[(usize, usize)], text: &str, syntax: gap::Syntax) -
                 exclusions: std::mem::take(&mut exclusions),
                 language: None,
                 language_span: None,
+                signs: Vec::new(),
             });
             chunk_start = start;
         }
@@ -83,6 +84,7 @@ pub fn merge_ranges(words: &[(usize, usize)], text: &str, syntax: gap::Syntax) -
         exclusions,
         language: None,
         language_span: None,
+        signs: Vec::new(),
     });
 
     ranges
@@ -358,6 +360,8 @@ fn chunk_of(range: &ProseRange, start: usize, end: usize) -> ProseRange {
             .collect(),
         language: range.language.clone(),
         language_span: None,
+        // The passage leaves out those of the other pieces.
+        signs: range.signs.clone(),
     }
 }
 
@@ -467,6 +471,7 @@ pub fn merge_continuations(
                 prev.exclusions.push((prev.end_byte, next.start_byte));
             }
             prev.exclusions.extend(next.exclusions.iter().copied());
+            prev.signs.extend(next.signs);
             prev.end_byte = next.end_byte;
         } else {
             open = out.len();
@@ -568,6 +573,7 @@ mod tests {
             exclusions: Vec::new(),
             language: None,
             language_span: None,
+            signs: Vec::new(),
         }];
         install_skip_exclusions(&mut ranges, &[(3, 7)], text.as_bytes());
         assert_eq!(ranges[0].exclusions, vec![(3, 7)]);
@@ -585,6 +591,7 @@ mod tests {
             exclusions: Vec::new(),
             language: None,
             language_span: None,
+            signs: Vec::new(),
         }];
         install_skip_exclusions(&mut ranges, &[(3, 5)], text.as_bytes());
         // Grows left over '\n' (byte 2) and right over '\n' (byte 5).
@@ -598,6 +605,7 @@ mod tests {
             exclusions: Vec::new(),
             language: None,
             language_span: None,
+            signs: Vec::new(),
         }
     }
 
@@ -702,6 +710,7 @@ mod tests {
             exclusions: vec![(10, 30), (10, 25), (20, 40), (50, 60)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         }];
         dedup_exclusions(&mut ranges);
         assert_eq!(ranges[0].exclusions, vec![(10, 40), (50, 60)]);
@@ -715,6 +724,7 @@ mod tests {
             exclusions: vec![(10, 20), (20, 30)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         }];
         dedup_exclusions(&mut ranges);
         assert_eq!(ranges[0].exclusions, vec![(10, 30)]);
@@ -728,6 +738,7 @@ mod tests {
             exclusions: vec![(10, 50)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         assert!(is_fully_excluded(&r));
     }
@@ -740,6 +751,7 @@ mod tests {
             exclusions: vec![(10, 30), (35, 50)],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         assert!(!is_fully_excluded(&r));
     }
@@ -752,6 +764,7 @@ mod tests {
             exclusions: vec![],
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         assert!(!is_fully_excluded(&r));
     }
@@ -765,6 +778,7 @@ mod tests {
             exclusions,
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         split_oversized(vec![range], text, limit)
             .iter()
@@ -846,6 +860,7 @@ mod tests {
                 exclusions: vec![math],
                 language: None,
                 language_span: None,
+                signs: Vec::new(),
             }],
             text,
             16,
@@ -868,6 +883,7 @@ mod tests {
                 exclusions: vec![(6, 9), (22, 25), (40, 43)],
                 language: None,
                 language_span: None,
+                signs: Vec::new(),
             }],
             text,
             20,
@@ -897,6 +913,7 @@ mod tests {
                 exclusions: Vec::new(),
                 language: Some("fr".to_string()),
                 language_span: None,
+                signs: Vec::new(),
             }],
             text,
             24,

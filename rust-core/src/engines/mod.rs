@@ -8,7 +8,7 @@ pub use proselint::ProselintEngine;
 pub use vale::ValeEngine;
 
 use crate::checker::{Diagnostic, Severity};
-use crate::prose::Passage;
+use crate::prose::{Passage, Sign};
 use anyhow::Result;
 use extism::{Manifest, Plugin, Wasm};
 use harper_core::{
@@ -389,6 +389,8 @@ struct Pack {
     text: String,
     /// The spans of `text` that stand for something skipped, see [`Passage::skipped`].
     skipped: Vec<(usize, usize)>,
+    /// What it reads as another character, see [`Passage::signs`].
+    signs: Vec<Sign>,
     /// `(index into the caller's texts, byte offset of that text in `text`)`,
     /// ascending by offset.
     members: Vec<(usize, usize)>,
@@ -401,10 +403,19 @@ struct Pack {
 const PACK_SEPARATOR: &str = "\n\n";
 
 impl Pack {
-    /// Add the spans skipped in the member that starts at `offset`.
-    fn skip(&mut self, offset: usize, skipped: &[(usize, usize)]) {
-        self.skipped
-            .extend(skipped.iter().map(|&(s, e)| (offset + s, offset + e)));
+    /// Add the spans skipped and the signs in `member`, which starts at `offset`.
+    fn mark(&mut self, offset: usize, member: &Passage) {
+        self.skipped.extend(
+            member
+                .skipped
+                .iter()
+                .map(|&(s, e)| (offset + s, offset + e)),
+        );
+        self.signs.extend(member.signs.iter().map(|sign| Sign {
+            start: offset + sign.start,
+            end: offset + sign.end,
+            ..*sign
+        }));
     }
 
     /// Split this pack's diagnostics back out per member, rebasing offsets.
@@ -474,13 +485,14 @@ fn pack_texts(texts: &[Passage], limit: usize) -> Vec<Pack> {
                 pack.members
                     .push((idx, pack.text.len() + PACK_SEPARATOR.len()));
                 pack.text.push_str(PACK_SEPARATOR);
-                pack.skip(pack.text.len(), &passage.skipped);
+                pack.mark(pack.text.len(), passage);
                 pack.text.push_str(text);
             }
             None => {
                 current = Some(Pack {
                     text: text.clone(),
                     skipped: passage.skipped.clone(),
+                    signs: passage.signs.clone(),
                     members: vec![(idx, 0)],
                 });
             }
@@ -529,13 +541,13 @@ async fn languagetool_request(
     url: &str,
     base_form: &[(&'static str, String)],
     text: &str,
-    skipped: &[(usize, usize)],
+    parameter: (&'static str, String),
     language: &str,
 ) -> Result<Vec<Diagnostic>> {
     debug!(url = %url, text_len = text.len(), "LanguageTool request");
 
     let mut form_params: Vec<(&str, String)> = Vec::with_capacity(base_form.len() + 1);
-    form_params.push(annotations::parameter(text, skipped));
+    form_params.push(parameter);
     form_params.extend(base_form.iter().map(|(k, v)| (*k, v.clone())));
 
     let request_start = std::time::Instant::now();
@@ -638,7 +650,7 @@ impl Engine for LanguageToolEngine {
             &url,
             &self.base_form(language_id),
             text,
-            &[],
+            ("text", text.to_string()),
             language_id,
         )
         .await
@@ -693,12 +705,13 @@ impl Engine for LanguageToolEngine {
                 // The semaphore is never closed, so acquiring only fails if the
                 // runtime is shutting down — treat that as "no slot, run anyway".
                 let _permit = permits.acquire().await.ok();
+                let pack = &packs[pack_idx];
                 let result = languagetool_request(
                     &client,
                     &url,
                     &base_form,
-                    &packs[pack_idx].text,
-                    &packs[pack_idx].skipped,
+                    &pack.text,
+                    annotations::parameter(&pack.text, &pack.skipped, &pack.signs),
                     &language,
                 )
                 .await;

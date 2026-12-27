@@ -1,6 +1,22 @@
 use super::ProseRange;
 use super::markup_edge::parts_words;
 
+/// Something a format shows with another character than it is written with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Sign {
+    pub start: usize,
+    pub end: usize,
+    /// What it is shown as: a no-break space for the `~` of Typst, `–` for its `--`.
+    pub shown: char,
+}
+
+impl Sign {
+    #[must_use]
+    pub const fn is_space(&self) -> bool {
+        self.shown.is_whitespace()
+    }
+}
+
 /// The text of one prose range, as an engine is given it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Passage {
@@ -10,13 +26,16 @@ pub struct Passage {
     /// Which of those spaces stand for something skipped, in order and apart from each
     /// other. The others are the author's.
     pub skipped: Vec<(usize, usize)>,
+    /// What an engine that can be told so should read as another character, in order and
+    /// apart from what was skipped.
+    pub signs: Vec<Sign>,
 }
 
 impl From<&str> for Passage {
     fn from(text: &str) -> Self {
         Self {
             text: text.to_string(),
-            skipped: Vec::new(),
+            ..Self::default()
         }
     }
 }
@@ -25,12 +44,18 @@ impl From<String> for Passage {
     fn from(text: String) -> Self {
         Self {
             text,
-            skipped: Vec::new(),
+            ..Self::default()
         }
     }
 }
 
 impl ProseRange {
+    /// Where `sign` is in this range's text, or `None` when it is outside it.
+    pub(super) fn local(&self, sign: &Sign) -> Option<(usize, usize)> {
+        (self.start_byte <= sign.start && sign.end <= self.end_byte)
+            .then(|| (sign.start - self.start_byte, sign.end - self.start_byte))
+    }
+
     /// This range of `document`, for an engine.
     #[must_use]
     pub fn passage(&self, document: &str) -> Passage {
@@ -38,9 +63,26 @@ impl ProseRange {
         let mut exclusions = self.exclusions.clone();
         exclusions.sort_unstable();
         let mut skipped: Vec<(usize, usize)> = Vec::with_capacity(exclusions.len());
-        for (start, end) in exclusions {
-            let start = start.saturating_sub(self.start_byte).min(text.len());
-            let end = end.saturating_sub(self.start_byte).min(text.len());
+        let signs: Vec<Sign> = self
+            .signs
+            .iter()
+            .filter_map(|sign| {
+                let (start, end) = self.local(sign)?;
+                Some(Sign {
+                    start,
+                    end,
+                    ..*sign
+                })
+            })
+            .collect();
+        for (start, end) in exclusions
+            .into_iter()
+            .map(|(start, end)| {
+                let local = |at: usize| at.saturating_sub(self.start_byte).min(text.len());
+                (local(start), local(end))
+            })
+            .flat_map(|span| around(span, &signs))
+        {
             // A quote may have been moved into the blanks, to the word it belongs to.
             for run in text[start..end].split_inclusive(|c| c != ' ') {
                 let from = run.as_ptr() as usize - text.as_ptr() as usize;
@@ -65,8 +107,26 @@ impl ProseRange {
             }
         }
         skipped.retain(|(start, end)| start < end);
-        Passage { text, skipped }
+        Passage {
+            text,
+            skipped,
+            signs,
+        }
     }
+}
+
+/// The parts of `start..end` outside `signs`, which are in order.
+fn around((start, end): (usize, usize), signs: &[Sign]) -> Vec<(usize, usize)> {
+    let mut parts = Vec::new();
+    let mut at = start;
+    for sign in signs {
+        if at < sign.end && sign.start < end {
+            parts.push((at, sign.start.max(at)));
+            at = sign.end;
+        }
+    }
+    parts.push((at, end.max(at)));
+    parts
 }
 
 /// Add `start..end` to spans in order, joining it to the last where they meet.
@@ -91,6 +151,7 @@ mod tests {
             exclusions: exclusions.to_vec(),
             language: None,
             language_span: None,
+            signs: Vec::new(),
         }
         .passage(document)
     }

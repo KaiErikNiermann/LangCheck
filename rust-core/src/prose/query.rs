@@ -53,6 +53,7 @@ pub fn extract(
                 exclusions,
                 language: None,
                 language_span: None,
+                signs: Vec::new(),
             });
         }
     }

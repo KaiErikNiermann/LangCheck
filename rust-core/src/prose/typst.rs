@@ -131,17 +131,44 @@ impl<'c, 't> Walk<'c, 't> {
         // Text leaf nodes are the primary prose content
         if kind == "text" {
             let language = lang.map(|d| (d.tag.as_str(), d.span));
-            // A comment after a word is inside the word's text node.
+            // A comment after a word is inside the word's text node, and so is an escape.
             let mut at = node.start_byte();
             let mut cursor = node.walk();
-            for comment in node.children(&mut cursor) {
-                if comment.kind() == "comment" {
-                    self.out.text(at, comment.start_byte(), language);
-                    self.out.skip(comment.start_byte(), comment.end_byte());
-                    at = comment.end_byte();
+            for child in node.children(&mut cursor) {
+                let (start, end) = (child.start_byte(), child.end_byte());
+                let skipped = match child.kind() {
+                    "comment" => end,
+                    // The backslash: `AT\&T` is shown as `AT&T`.
+                    "escape" => start + 1,
+                    _ => continue,
+                };
+                self.out.text(at, start, language);
+                match escaped_char(&self.calls.text[start..end]) {
+                    Some(shown) if child.kind() == "escape" => {
+                        self.out.escaped(start, end, shown);
+                        at = end;
+                    }
+                    _ => {
+                        self.out.skip(start, skipped);
+                        at = skipped;
+                    }
                 }
             }
             self.out.text(at, node.end_byte(), language);
+            return;
+        }
+
+        if kind == "shorthand" {
+            let (start, end) = (node.start_byte(), node.end_byte());
+            let language = lang.map(|d| (d.tag.as_str(), d.span));
+            match &self.calls.text[start..end] {
+                "~" => self.out.sign(start, end, Some('\u{a0}'), language),
+                "--" => self.out.sign(start, end, Some('\u{2013}'), language),
+                "---" => self.out.sign(start, end, Some('\u{2014}'), language),
+                "..." => self.out.sign(start, end, None, language),
+                // `-?`, a place to break a word.
+                _ => self.out.skip(start, end),
+            }
             return;
         }
 
@@ -219,6 +246,14 @@ impl<'c, 't> Walk<'c, 't> {
             }
         }
     }
+}
+
+/// The character of an escape by its number, `\u{e9}`.
+fn escaped_char(escape: &str) -> Option<char> {
+    let number = escape.strip_prefix("\\u{")?.strip_suffix('}')?;
+    u32::from_str_radix(number, 16)
+        .ok()
+        .and_then(char::from_u32)
 }
 
 /// A language Typst declared, and where it said so.
@@ -1062,5 +1097,102 @@ mod tests {
             checked_with("We go #emph[there] now.", &[], &["emph"]),
             ["We go now.", "there"]
         );
+    }
+
+    /// The one range of `text`, as an engine is given it, its signs as they are shown.
+    fn passage_of(text: &str) -> crate::prose::Passage {
+        let mut ranges = typst_extractor()
+            .and_then(|mut e| e.extract(text, "typst", &ExtractOptions::default()))
+            .expect("it extracts");
+        assert_eq!(ranges.len(), 1, "{text}: {ranges:?}");
+        ranges.remove(0).passage(text)
+    }
+
+    #[test]
+    fn a_shorthand_does_not_end_the_sentence() {
+        for (text, read, shown) in [
+            (
+                "Testsatz (\u{a7}~42) *b*.",
+                "Testsatz (\u{a7} 42)  b .",
+                "\u{a0}",
+            ),
+            (
+                "Herr~M\u{fc}ller und Herr~m\u{fc}ller.",
+                "Herr M\u{fc}ller und Herr m\u{fc}ller.",
+                "\u{a0}\u{a0}",
+            ),
+            ("Siehe (S. 5--6) *b*.", "Siehe (S. 5--6)  b .", "\u{2013}"),
+            (
+                "Von (Bonn---Wien) *b*.",
+                "Von (Bonn---Wien)  b .",
+                "\u{2014}",
+            ),
+            (
+                "Er kam (... Dann nicht) *b*.",
+                "Er kam (... Dann nicht)  b .",
+                "",
+            ),
+            (
+                "Er ging *fort*... Dann nicht...",
+                "Er ging  fort ... Dann nicht...",
+                "",
+            ),
+        ] {
+            let passage = passage_of(text);
+            assert_eq!(passage.text, read);
+            let signs: String = passage.signs.iter().map(|sign| sign.shown).collect();
+            assert_eq!(signs, shown, "{text}");
+            for sign in &passage.signs {
+                assert!(text.is_char_boundary(sign.start) && text.is_char_boundary(sign.end));
+            }
+        }
+    }
+
+    #[test]
+    fn a_place_to_break_a_word_leaves_it_whole() {
+        let passage = passage_of("Eine Donau-?dampfschiff.");
+        assert_eq!(passage.skipped, [(10, 12)]);
+    }
+
+    #[test]
+    fn a_shorthand_beside_a_formula_is_no_word() -> Result<()> {
+        // `$x$~is`: what is said of `is` is about the formula that was skipped.
+        let text = "Here $x$~is it.";
+        let range = &typst_extractor()?.extract(text, "typst", &ExtractOptions::default())?[0];
+        assert!(range.suppresses_diagnostic(text, 9, 11, "grammar.agreement"));
+        assert!(!range.suppresses_diagnostic(text, 9, 11, "spelling.typo"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_word_touching_a_shorthand_is_whole() -> Result<()> {
+        for text in [
+            "He came---slwly---to it.",
+            "He slwly... then left.",
+            "Pages 5--slwly.",
+        ] {
+            let range = &typst_extractor()?.extract(text, "typst", &ExtractOptions::default())?[0];
+            let at = u32::try_from(text.find("slwly").unwrap())?;
+            assert!(
+                !range.suppresses_diagnostic(text, at, at + 5, "spelling.typo"),
+                "{text}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn an_escape_is_read_without_its_backslash() {
+        for (text, skipped) in [
+            ("It is AT\\&T here.", vec![(8, 9)]),
+            ("Use snake\\_case.", vec![(9, 10)]),
+            ("He paid 5\\$ then.", vec![(9, 10)]),
+        ] {
+            assert_eq!(passage_of(text).skipped, skipped, "{text}");
+        }
+        let passage = passage_of("Ein Caf\\u{e9} *b*.");
+        assert_eq!(passage.signs.len(), 1);
+        assert_eq!(passage.signs[0].shown, '\u{e9}');
+        assert_eq!((passage.signs[0].start, passage.signs[0].end), (7, 13));
     }
 }

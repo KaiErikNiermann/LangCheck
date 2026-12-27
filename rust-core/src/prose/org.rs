@@ -96,6 +96,7 @@ fn collect_prose(node: Node, text: &str, out: &mut Vec<ProseRange>) {
                 exclusions: inline_markup(&text[start..end], start),
                 language: None,
                 language_span: None,
+                signs: Vec::new(),
             });
         }
         return;
@@ -121,6 +122,7 @@ fn push_trimmed(node: Node, text: &str, out: &mut Vec<ProseRange>) {
             exclusions: inline_markup(&text[start..end], start),
             language: None,
             language_span: None,
+            signs: Vec::new(),
         });
     }
 }

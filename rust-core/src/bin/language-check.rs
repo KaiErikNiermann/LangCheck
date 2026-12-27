@@ -1404,6 +1404,7 @@ mod fixing {
             exclusions: Vec::new(),
             language: None,
             language_span: None,
+            signs: Vec::new(),
         };
         let finding = Diagnostic {
             start_byte: u32::try_from(start).unwrap(),

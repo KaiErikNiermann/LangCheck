@@ -7,6 +7,7 @@
 //! - [`Sentences::text`]: text to check;
 //! - [`Sentences::skip`]: something that stands in the sentence and is not checked, such as
 //!   a citation or a tag. The sentence goes on after it;
+//! - [`Sentences::sign`]: text shown as another character, such as the `--` of Typst;
 //! - [`Sentences::end_block`]: the text before and after is not one sentence;
 //! - [`Sentences::aside`]: something in the sentence with prose of its own, a footnote.
 //!
@@ -17,7 +18,7 @@
 //! markup found by scanning the gaps, use [`super::gap`] instead.
 
 use super::shared::{absorb_linebreak_left, absorb_linebreak_right, dedup_exclusions};
-use super::{LanguageSpan, ProseRange};
+use super::{LanguageSpan, ProseRange, Sign};
 
 /// Characters between two texts that do not end the sentence, besides space.
 #[derive(Clone, Copy)]
@@ -46,6 +47,8 @@ pub struct Sentences<'t> {
     ranges: Vec<ProseRange>,
     /// What was skipped since the last text, in order.
     skipped: Vec<(usize, usize)>,
+    /// The signs among those.
+    escaped: Vec<Sign>,
     /// The next text belongs to another block, whatever is before it.
     block_ended: bool,
     /// Where the last aside since the last text ends.
@@ -60,6 +63,7 @@ impl<'t> Sentences<'t> {
             delimiters,
             ranges: Vec::new(),
             skipped: Vec::new(),
+            escaped: Vec::new(),
             block_ended: false,
             aside_end: None,
         }
@@ -70,6 +74,26 @@ impl<'t> Sentences<'t> {
         if start < end {
             self.skipped.push((start, end));
         }
+    }
+
+    /// `start..end` is text, shown as the character `shown`, or as written when `None`.
+    ///
+    /// Left out before the first text of a sentence.
+    pub fn sign(&mut self, start: usize, end: usize, shown: Option<char>, language: Language) {
+        if self.block_ended || !self.goes_on_at(start, language) {
+            return;
+        }
+        self.text(start, end, language);
+        if let (Some(shown), Some(last)) = (shown, self.ranges.last_mut()) {
+            last.signs.push(Sign { start, end, shown });
+        }
+    }
+
+    /// `start..end` is a character of a word written as `shown` in another way, which only
+    /// some engines can be told.
+    pub fn escaped(&mut self, start: usize, end: usize, shown: char) {
+        self.skip(start, end);
+        self.escaped.push(Sign { start, end, shown });
     }
 
     /// The next text does not go on the sentence of the last.
@@ -110,6 +134,23 @@ impl<'t> Sentences<'t> {
         }
     }
 
+    /// Whether a text from `start` goes on the last sentence, if no block ended.
+    ///
+    /// Only one written in the same language, or the two halves would be checked as one
+    /// under whichever came first.
+    fn goes_on_at(&self, start: usize, language: Language) -> bool {
+        self.ranges.last().is_some_and(|last| {
+            last.language.as_deref() == language.map(|(tag, _)| tag)
+                && is_bridgeable(
+                    self.text,
+                    last.end_byte,
+                    start,
+                    &self.skipped,
+                    self.delimiters,
+                )
+        })
+    }
+
     /// Add the text `start..end` without the space around it, to the last range where
     /// the sentence goes on.
     pub fn text(&mut self, start: usize, end: usize, language: Language) {
@@ -121,25 +162,14 @@ impl<'t> Sentences<'t> {
         }
         let block_ended = std::mem::take(&mut self.block_ended);
         let tag = language.map(|(tag, _)| tag);
-        // Only into a range written in the same language, or the two halves would be
-        // checked as one under whichever came first.
-        let goes_on = !block_ended
-            && self.ranges.last().is_some_and(|last| {
-                last.language.as_deref() == tag
-                    && is_bridgeable(
-                        self.text,
-                        last.end_byte,
-                        start,
-                        &self.skipped,
-                        self.delimiters,
-                    )
-            });
+        let goes_on = !block_ended && self.goes_on_at(start, language);
         if goes_on {
             self.aside_end = None;
         } else {
             self.close_over_aside();
         }
         let skipped = std::mem::take(&mut self.skipped);
+        let escaped = std::mem::take(&mut self.escaped);
         if goes_on && let Some(last) = self.ranges.last_mut() {
             exclude_gap(
                 self.text,
@@ -148,6 +178,7 @@ impl<'t> Sentences<'t> {
                 self.delimiters.excluded,
                 &mut last.exclusions,
             );
+            last.signs.extend(escaped);
             last.end_byte = end;
             return;
         }
@@ -157,6 +188,7 @@ impl<'t> Sentences<'t> {
             exclusions: Vec::new(),
             language: tag.map(str::to_string),
             language_span: language.map(|(_, span)| span),
+            signs: Vec::new(),
         });
     }
 

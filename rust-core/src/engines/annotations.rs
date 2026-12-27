@@ -7,31 +7,50 @@
 
 use serde_json::{Value, json};
 
-/// The request parameter that carries `text`: `text` itself where nothing was skipped in
-/// it, and `data` otherwise.
-pub fn parameter(text: &str, skipped: &[(usize, usize)]) -> (&'static str, String) {
-    if skipped.is_empty() {
+use crate::prose::Sign;
+
+/// The request parameter that carries `text`: `text` itself where nothing in it is
+/// markup, and `data` otherwise.
+pub fn parameter(text: &str, skipped: &[(usize, usize)], signs: &[Sign]) -> (&'static str, String) {
+    if skipped.is_empty() && signs.is_empty() {
         ("text", text.to_string())
     } else {
-        ("data", annotated(text, skipped))
+        ("data", annotated(text, skipped, signs))
     }
 }
 
-/// The `data` parameter for `text`, with `skipped` spans of it as markup.
+/// The `data` parameter for `text`, with `skipped` spans of it as markup, and `signs` as
+/// markup to read as the character shown.
 ///
 /// The space after a skipped span goes with it where there is one before it too, or the
 /// text would have two spaces there that the author did not write.
-fn annotated(text: &str, skipped: &[(usize, usize)]) -> String {
-    let mut parts: Vec<Value> = Vec::with_capacity(2 * skipped.len() + 1);
+fn annotated(text: &str, skipped: &[(usize, usize)], signs: &[Sign]) -> String {
+    let mut marks: Vec<(usize, usize, Option<char>)> = skipped
+        .iter()
+        .map(|&(start, end)| (start, end, None))
+        .chain(signs.iter().map(|s| (s.start, s.end, Some(s.shown))))
+        .collect();
+    marks.sort_unstable();
+    let mut parts: Vec<Value> = Vec::with_capacity(2 * marks.len() + 1);
     let mut at = 0;
     let mut space_before = true;
-    for &(start, end) in skipped {
+    for (start, end, shown) in marks {
         // Taken with the span before this one.
         let start = start.max(at);
         let end = end.max(start);
         if at < start {
             space_before = text[at..start].ends_with(char::is_whitespace);
             parts.push(json!({ "text": &text[at..start] }));
+        }
+        at = start;
+        if let Some(shown) = shown {
+            if start < end {
+                let shown = shown.to_string();
+                space_before = shown.ends_with(char::is_whitespace);
+                parts.push(json!({ "markup": &text[start..end], "interpretAs": shown }));
+                at = end;
+            }
+            continue;
         }
         let end = if space_before {
             end + blanks_at(&text[end..])
@@ -65,7 +84,7 @@ mod tests {
 
     /// What `LanguageTool` reads, and what it is told is markup.
     fn read(text: &str, skipped: &[(usize, usize)]) -> (String, String) {
-        let data: Value = serde_json::from_str(&annotated(text, skipped)).unwrap();
+        let data: Value = serde_json::from_str(&annotated(text, skipped, &[])).unwrap();
         let of = |key: &str| {
             data["annotation"]
                 .as_array()
@@ -105,5 +124,25 @@ mod tests {
     #[test]
     fn an_empty_line_is_kept() {
         assert_eq!(read("One    \n\nTwo.", &[(4, 7)]).0, "One \n\nTwo.");
+    }
+
+    #[test]
+    fn a_sign_is_read_as_what_it_is_shown_as() {
+        let sign = |start, end, shown| Sign { start, end, shown };
+        let signs = [sign(3, 4, '\u{a0}'), sign(6, 9, '\u{2014}')];
+        let sent: Value =
+            serde_json::from_str(&annotated("(\u{a7} 42---x   y", &[(10, 12)], &signs)).unwrap();
+        assert_eq!(
+            sent["annotation"],
+            json!([
+                { "text": "(\u{a7}" },
+                { "markup": " ", "interpretAs": "\u{a0}" },
+                { "text": "42" },
+                { "markup": "---", "interpretAs": "\u{2014}" },
+                { "text": "x" },
+                { "markup": "  " },
+                { "text": " y" },
+            ])
+        );
     }
 }
