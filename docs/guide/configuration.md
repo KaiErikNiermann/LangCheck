@@ -149,6 +149,7 @@ Patterns in `include` and `exclude` start at the workspace folder and use `/` on
 - `*` and `?` never match a `/`; only `**` goes through folders. Up to 0.9.5, `*` did too: a pattern such as `*.md` that is to match in every folder is now `**/*.md`.
 - In `exclude`, `docs/*` also excludes the folders in `docs`. In `include` it selects only the files directly in `docs`.
 - A leading `/`, `..` and a leading `!` do not work. To leave files out, use `exclude`.
+- Links are followed, except one that leads back to a folder it is in.
 
 VS Code underlines a pattern that cannot be read, and an `include` pattern that no file matches. `language-check config files` lists what is selected, and with `--skipped` what is left out and by which key.
 

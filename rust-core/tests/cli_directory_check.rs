@@ -1,11 +1,9 @@
 #![allow(clippy::pedantic)]
 //! The CLI's directory mode, driven as a subprocess.
 //!
-//! Regression coverage for a silent failure: the file list was built from a single
-//! `**/*.{md,markdown}` pattern, and the `glob` crate implements `*`, `**` and `[...]`
-//! but not brace expansion. The braces were matched literally, so every directory run
-//! found zero files, printed "No issues found." and exited 0 — indistinguishable from a
-//! clean corpus.
+//! Regression coverage for a silent failure: a directory run that finds none of the
+//! files it should prints "No issues found." and exits 0, which is indistinguishable
+//! from a clean corpus.
 
 use std::path::Path;
 use std::process::Command;
@@ -199,4 +197,88 @@ fn a_config_that_selects_nothing_is_said_with_its_reason() {
     let (found, said) = check("include: [./docs/**.md]\n");
     assert_eq!(found, 1);
     assert!(!said.contains("no files to check"), "{said}");
+}
+
+/// The files `check` reports a finding in, given that every file has one.
+fn checked(workspace: &Path, target: &str) -> Vec<String> {
+    let output = Command::new(env!("CARGO_BIN_EXE_language-check"))
+        .current_dir(workspace)
+        .args(["check", target, "--format", "json"])
+        .output()
+        .expect("the CLI runs");
+    assert!(output.status.success(), "{output:?}");
+    let found: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|e| panic!("{e} in the output of check {target}: {output:?}"));
+    let mut files: Vec<String> = found
+        .iter()
+        .map(|d| d["file"].as_str().unwrap().replace('\\', "/"))
+        .collect();
+    files.sort();
+    files.dedup();
+    files
+}
+
+/// The patterns are written from the workspace folder, and a path with a `..` in it was
+/// compared with them as it stood.
+#[test]
+fn a_path_is_the_same_file_however_it_is_written() {
+    let workspace = temp_workspace("lang_check_cli_paths");
+    let root = workspace.path().join("project");
+    for file in ["docs/a.md", "docs/deep/b.md", "notes/c.md"] {
+        write(&root, file, "We recieve it.\n");
+    }
+    write(
+        &root,
+        ".languagecheck.yaml",
+        "include: [\"docs/*.md\", notes]\n",
+    );
+
+    let absolute = root.join("docs");
+    for target in [
+        "docs",
+        "./docs",
+        "docs/",
+        "notes/../docs",
+        "../project/docs",
+        absolute.to_str().unwrap(),
+    ] {
+        let files = checked(&root, target);
+        assert_eq!(files.len(), 1, "check {target}: {files:?}");
+        assert!(files[0].ends_with("docs/a.md"), "check {target}: {files:?}");
+    }
+    assert_eq!(checked(&root, "../project/docs/a.md"), ["docs/a.md"]);
+    assert_eq!(checked(&root, "."), ["docs/a.md", "notes/c.md"]);
+}
+
+/// A program reads what `--format json` prints, whatever the config says of the file.
+#[test]
+fn a_file_the_config_leaves_out_is_an_empty_list_in_json() {
+    let workspace = temp_workspace("lang_check_cli_json");
+    write(workspace.path(), "a.md", "We recieve it.\n");
+    write(workspace.path(), ".languagecheck.yaml", "exclude: [a.md]\n");
+    for target in ["a.md", ".languagecheck.yaml", "."] {
+        assert_eq!(checked(workspace.path(), target), [] as [&str; 0]);
+    }
+}
+
+/// The folder a run starts in is a place, not a pattern.
+#[test]
+fn a_folder_named_like_a_pattern_is_checked() {
+    let workspace = temp_workspace("lang_check_cli_brackets");
+    let root = workspace.path().join("[draft] {1}");
+    write(&root, "[a]/README.MD", "We recieve it.\n");
+    assert_eq!(checked(&root, "."), ["[a]/README.MD"]);
+    assert_eq!(checked(&root, "[a]"), ["[a]/README.MD"]);
+}
+
+/// The walk followed the link for as long as the name could grow.
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_folder_above_does_not_go_on_for_ever() {
+    let workspace = temp_workspace("lang_check_cli_loop");
+    write(workspace.path(), "docs/a.md", "We recieve it.\n");
+    for link in ["docs/up", "docs/again"] {
+        std::os::unix::fs::symlink("..", workspace.path().join(link)).unwrap();
+    }
+    assert_eq!(checked(workspace.path(), "."), ["docs/a.md"]);
 }

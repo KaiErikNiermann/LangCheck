@@ -18,7 +18,7 @@ use lang_check::near_words::is_near;
 use lang_check::orchestrator::{CheckContext, too_large};
 use lang_check::packs::{self, PackRegistry, catalogue};
 use lang_check::path_filter::PathFilter;
-use lang_check::selection::select_files;
+use lang_check::selection::{files_under, select_files, under_root};
 use lang_check::sls::SchemaRegistry;
 use lang_check::suppression::{InlineDirectives, SuppressionContext, retain_visible};
 use lang_check::text_util::{safe_slice, snap_range, without_bom};
@@ -476,35 +476,24 @@ impl CliSuppression {
     }
 }
 
-/// The globs a directory run walks.
-///
-/// One glob per extension rather than a single `*.{md,markdown}` alternation:
-/// the `glob` crate implements `*`, `**` and `[...]` but not brace expansion,
-/// so a braced pattern is matched literally and every directory run silently
-/// found nothing.
+/// Whether a directory run takes `file` for its extension.
 ///
 /// Without `--lang`, every extension the grammars know. The language used to
 /// come from `detect_language` on the *directory*, which has no extension and
 /// fell back to Markdown -- so checking a project walked its `.md` files and
 /// silently skipped every `.html`, `.tex` and `.typ` in it, reporting a clean
-/// result for files it never opened. `--lang` still pins the language each
-/// file is *parsed* as; it no longer decides which files exist.
-fn directory_patterns(path: &Path, pinned_lang: Option<&str>, config: &Config) -> Vec<String> {
-    let root = path.to_string_lossy();
+/// result for files it never opened.
+fn is_of_language(file: &Path, pinned_lang: Option<&str>, config: &Config) -> bool {
     let Some(lang) = pinned_lang else {
-        return lang_check::languages::all_file_patterns(config)
-            .into_iter()
-            .map(|(suffix, _)| format!("{root}/{suffix}"))
-            .collect();
+        return lang_check::languages::has_grammar(file, config);
     };
-    let exts = lang_check::languages::extensions_for_language(lang, config);
-    if exts.is_empty() {
-        vec![format!("{root}/**/*.{lang}")]
-    } else {
-        exts.iter()
-            .map(|ext| format!("{root}/**/*.{ext}"))
-            .collect()
+    let mut known = lang_check::languages::extensions_for_language(lang, config);
+    if known.is_empty() {
+        known.push(lang.to_string());
     }
+    file.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| known.iter().any(|k| k.eq_ignore_ascii_case(extension)))
 }
 
 /// The files under `path` this config checks, `path` itself when it is a file.
@@ -517,21 +506,20 @@ fn directory_patterns(path: &Path, pinned_lang: Option<&str>, config: &Config) -
 /// the patterns are written relative to. The file's own parent would make
 /// `drafts/**` fail to match `drafts/d.md`, since the path it saw would be
 /// just `d.md`.
-fn files_to_check(path: &Path, pinned_lang: Option<&str>, config: &Config) -> Result<Vec<PathBuf>> {
+fn files_to_check(path: &Path, pinned_lang: Option<&str>, config: &Config) -> Vec<PathBuf> {
     let workspace_root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let mut files: Vec<PathBuf> = Vec::new();
-    if path.is_file() {
-        files.push(path.to_path_buf());
-    } else {
-        for pattern in &directory_patterns(path, pinned_lang, config) {
-            files.extend(glob::glob(pattern)?.flatten());
-        }
-        files.sort_unstable();
-        files.dedup();
-    }
     let filter = PathFilter::new(config, &workspace_root);
+    let path = under_root(path, &workspace_root);
+    let mut files: Vec<PathBuf> = if path.is_file() {
+        vec![path.strip_prefix(".").unwrap_or(&path).to_path_buf()]
+    } else {
+        files_under(&path, Some(&filter))
+            .filter(|file| is_of_language(file, pinned_lang, config))
+            .collect()
+    };
     files.retain(|file| filter.checks(file));
-    Ok(files)
+    files.sort_unstable();
+    files
 }
 
 /// The language to read `file` as: the one `--lang` pinned, or its own.
@@ -592,10 +580,13 @@ async fn check_path(
     let mut report = Report::default();
     let pretty = matches!(format, OutputFormat::Pretty);
 
-    let files = files_to_check(&path, pinned_lang.as_deref(), &config)?;
+    let files = files_to_check(&path, pinned_lang.as_deref(), &config);
     if files.is_empty() && path.is_file() {
         if pretty {
             println!("{}", why_not_checked(&path));
+        } else {
+            eprintln!("{}", why_not_checked(&path));
+            println!("[]");
         }
         return Ok(report.severities);
     }
@@ -747,7 +738,7 @@ async fn unknown_words(
 ) -> Result<Vec<UnknownWord>> {
     ensure_exists(path)?;
     let pinned = lang.map(|l| lang_check::languages::resolve_language_id(&l).to_string());
-    let files = files_to_check(path, pinned.as_deref(), &config)?;
+    let files = files_to_check(path, pinned.as_deref(), &config);
     if files.is_empty() {
         warn_no_files(path);
     }
@@ -921,7 +912,7 @@ async fn fix_path(
         "{} is not a file: `fix` takes one file at a time",
         path.display()
     );
-    if files_to_check(&path, Some(&lang), &config)?.is_empty() {
+    if files_to_check(&path, Some(&lang), &config).is_empty() {
         println!("{}", why_not_checked(&path));
         return Ok(());
     }
@@ -1317,7 +1308,7 @@ fn list_selected_files(target: &Path, show_skipped: bool, bare: bool) -> Result<
     let search_from = if target == Path::new(".") {
         root.clone()
     } else {
-        root.join(target)
+        root.join(under_root(target, &root))
     };
     let selection = select_files(&config, &root, &search_from, show_skipped);
 

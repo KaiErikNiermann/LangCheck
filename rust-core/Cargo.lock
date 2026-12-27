@@ -3658,7 +3658,6 @@ dependencies = [
  "extism",
  "fs4",
  "fst",
- "glob",
  "harper-core",
  "httpdate",
  "indicatif",

@@ -21,8 +21,6 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use walkdir::WalkDir;
-
 use crate::checker;
 use crate::config::Config;
 use crate::dictionary::Dictionary;
@@ -340,15 +338,7 @@ fn include_probes(config: &Config, root: &Path, deadline: Instant) -> Option<Vec
         })
         .collect();
     let mut any_file = false;
-    let entries = WalkDir::new(root)
-        .follow_links(true)
-        .into_iter()
-        .filter_entry(|entry| {
-            entry.depth() == 0
-                || !entry.file_type().is_dir()
-                || !filter.excludes_folder(entry.path())
-        });
-    for entry in entries {
+    for entry in crate::selection::walk(root, Some(&filter)) {
         if patterns.iter().all(|(.., found)| *found) {
             break;
         }

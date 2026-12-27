@@ -278,7 +278,7 @@ impl SchemaRegistry {
     pub fn find_by_extension(&self, ext: &str) -> Option<&CompiledSchema> {
         self.schemas
             .iter()
-            .find(|s| s.extensions.iter().any(|e| e == ext))
+            .find(|s| s.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext)))
     }
 
     /// Number of loaded schemas.
@@ -325,14 +325,14 @@ impl SchemaRegistry {
             .collect()
     }
 
-    /// Glob patterns for extensions handled only by SLS, preserving built-in precedence.
+    /// The schema that reads the file at `path`, unless a built-in grammar does.
     #[must_use]
-    pub fn fallback_file_patterns(&self) -> Vec<(String, String)> {
-        self.schema_only_extensions()
-            .map(|(schema, ext)| (format!("**/*.{ext}"), schema.name.clone()))
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect()
+    pub fn find_for(&self, path: &std::path::Path) -> Option<&CompiledSchema> {
+        let extension = path.extension()?.to_str()?;
+        if crate::languages::builtin_language_for_extension(extension).is_some() {
+            return None;
+        }
+        self.find_by_extension(extension)
     }
 
     /// Every `(schema, extension)` pair no built-in grammar claims.
@@ -499,7 +499,7 @@ prose_patterns:
     }
 
     #[test]
-    fn fallback_file_patterns_skip_builtins() {
+    fn a_schema_does_not_stand_in_for_a_grammar() {
         let mut registry = SchemaRegistry::new();
         registry.load_yaml(RST_SCHEMA).unwrap();
         registry
@@ -514,18 +514,14 @@ skip_blocks: []
             )
             .unwrap();
 
-        let patterns = registry.fallback_file_patterns();
-
-        assert!(!patterns.iter().any(|(pattern, _)| pattern == "**/*.rst"));
-        assert!(
-            patterns
-                .iter()
-                .any(|(pattern, lang)| pattern == "**/*.adoc" && lang == "asciidoc")
-        );
-        assert!(
-            patterns
-                .iter()
-                .any(|(pattern, lang)| pattern == "**/*.asciidoc" && lang == "asciidoc")
-        );
+        let found = |path: &str| {
+            registry
+                .find_for(std::path::Path::new(path))
+                .map(|schema| schema.name.as_str())
+        };
+        assert_eq!(found("a.rst"), None);
+        assert_eq!(found("a.adoc"), Some("asciidoc"));
+        assert_eq!(found("b/a.ASCIIDOC"), Some("asciidoc"));
+        assert_eq!(found("adoc"), None);
     }
 }

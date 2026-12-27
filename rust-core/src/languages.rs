@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 
 use crate::config::Config;
 
@@ -153,29 +152,6 @@ pub fn extensions_for_language(lang_id: &str, config: &Config) -> Vec<String> {
     }
 
     exts
-}
-
-/// Get all `(glob_pattern, canonical_language_id)` pairs for workspace scanning.
-///
-/// Returns one entry per file extension, e.g. `("**/*.md", "markdown")`.
-#[must_use]
-pub fn all_file_patterns(config: &Config) -> Vec<(String, String)> {
-    let mut seen: HashMap<String, String> = HashMap::new();
-
-    // User-defined patterns, which win here as in `detect_language`
-    for (ext, lang_id) in configured_extensions(config) {
-        seen.entry(ext).or_insert_with(|| lang_id.to_string());
-    }
-
-    // Built-in patterns
-    for &(ext, lang_id) in BUILTIN_EXTENSIONS {
-        seen.entry(ext.to_string())
-            .or_insert_with(|| lang_id.to_string());
-    }
-
-    seen.into_iter()
-        .map(|(ext, lang)| (format!("**/*.{ext}"), lang))
-        .collect()
 }
 
 /// Resolve a canonical language ID to its tree-sitter [`Language`](tree_sitter::Language).
@@ -333,18 +309,6 @@ mod tests {
     }
 
     #[test]
-    fn the_walk_reads_a_file_as_its_check_does() {
-        let config: Config =
-            serde_yaml::from_str("languages: {extensions: {latex: [.md]}}").unwrap();
-        let patterns = all_file_patterns(&config);
-        assert_eq!(detect_language(Path::new("a.md"), &config), "latex");
-        assert!(
-            patterns.contains(&("**/*.md".into(), "latex".into())),
-            "{patterns:?}"
-        );
-    }
-
-    #[test]
     fn user_alias_takes_priority() {
         let mut config = default_config();
         // Map .md to html (weird but tests priority)
@@ -395,44 +359,17 @@ mod tests {
     }
 
     #[test]
-    fn all_file_patterns_includes_builtins() {
-        let config = default_config();
-        let patterns = all_file_patterns(&config);
-        assert!(
-            patterns
-                .iter()
-                .any(|(p, l)| p == "**/*.md" && l == "markdown")
-        );
-        assert!(
-            patterns
-                .iter()
-                .any(|(p, l)| p == "**/*.html" && l == "html")
-        );
-        assert!(
-            patterns
-                .iter()
-                .any(|(p, l)| p == "**/*.tex" && l == "latex")
-        );
-        assert!(
-            patterns
-                .iter()
-                .any(|(p, l)| p == "**/*.tree" && l == "forester")
-        );
-    }
-
-    #[test]
-    fn all_file_patterns_includes_user_aliases() {
+    fn a_grammar_is_known_by_extension_in_any_case() {
         let mut config = default_config();
-        config
-            .languages
-            .extensions
-            .insert("markdown".to_string(), vec!["mdx".to_string()]);
-        let patterns = all_file_patterns(&config);
-        assert!(
-            patterns
-                .iter()
-                .any(|(p, l)| p == "**/*.mdx" && l == "markdown")
-        );
+        for file in ["a.md", "b/page.HTML", "paper.Rnw", "note.tree"] {
+            assert!(has_grammar(Path::new(file), &config), "{file}");
+        }
+        for file in ["md", "a.adoc", ".md"] {
+            assert!(!has_grammar(Path::new(file), &config), "{file}");
+        }
+        let extensions = &mut config.languages.extensions;
+        extensions.insert("markdown".to_string(), vec![".adoc".to_string()]);
+        assert!(has_grammar(Path::new("a.ADOC"), &config));
     }
 
     #[test]

@@ -9,9 +9,10 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use glob::glob;
+use walkdir::{DirEntry, WalkDir};
 
 use crate::config::Config;
+use crate::languages::has_grammar;
 use crate::path_filter::PathFilter;
 
 /// The config list that turned a file away.
@@ -50,7 +51,7 @@ pub struct Selection {
 ///
 /// The grammars decide which extensions are candidates, so this answers for
 /// what the editor and CI will visit and not for every file on disk. Paths
-/// come back as the glob found them, under `search_from`.
+/// come back under `search_from`, as it was written.
 #[must_use]
 pub fn select_files(
     config: &Config,
@@ -58,21 +59,65 @@ pub fn select_files(
     search_from: &Path,
     with_rejected: bool,
 ) -> Selection {
-    let mut patterns = crate::languages::all_file_patterns(config);
-    patterns.sort();
-    patterns.dedup();
-
     let filter = PathFilter::new(config, root);
     let mut selection = Selection::default();
-    for (suffix, _lang) in &patterns {
-        let Ok(entries) = glob(&format!("{}/{}", search_from.to_string_lossy(), suffix)) else {
-            continue;
-        };
-        for found in entries.flatten() {
+    for found in files_under(search_from, (!with_rejected).then_some(&filter)) {
+        if has_grammar(&found, config) {
             selection.sort_in(&filter, found, with_rejected);
         }
     }
     selection.finish()
+}
+
+/// What is in `folder` and below, links followed, less the folders `skip`
+/// excludes as a whole.
+///
+/// A link back to a folder it is in is an error, not a folder: there is no end
+/// to it.
+pub fn walk<'a>(
+    folder: &Path,
+    skip: Option<&'a PathFilter<'a>>,
+) -> impl Iterator<Item = walkdir::Result<DirEntry>> + 'a {
+    WalkDir::new(folder)
+        .follow_links(true)
+        .into_iter()
+        .filter_entry(move |entry| {
+            entry.depth() == 0
+                || !entry.file_type().is_dir()
+                || !skip.is_some_and(|filter| filter.excludes_folder(entry.path()))
+        })
+}
+
+/// The files that [`walk`] comes by.
+pub fn files_under<'a>(
+    folder: &Path,
+    skip: Option<&'a PathFilter<'a>>,
+) -> impl Iterator<Item = PathBuf> + 'a {
+    walk(folder, skip)
+        .flatten()
+        .filter(|entry| entry.file_type().is_file())
+        .map(|entry| {
+            let path = entry.into_path();
+            // `check .` names its files as `check docs` does.
+            path.strip_prefix(".").map(PathBuf::from).unwrap_or(path)
+        })
+}
+
+/// `path` as a place under `root`, where it is one written in another way: with
+/// a `..`, or through a link to `root`. Patterns are compared with that place.
+#[must_use]
+pub fn under_root(path: &Path, root: &Path) -> PathBuf {
+    let goes_up = path.components().any(|part| part == Component::ParentDir);
+    if goes_up || (path.is_absolute() && !path.starts_with(root)) {
+        let real = path.canonicalize().ok().zip(root.canonicalize().ok());
+        if let Some(inside) = real
+            .as_ref()
+            .and_then(|(path, root)| path.strip_prefix(root).ok())
+        {
+            return Path::new(".").join(inside);
+        }
+    }
+    path.to_path_buf()
 }
 
 /// Sort documents with no files on disk, as `select_files` sorts files.
@@ -89,18 +134,10 @@ pub fn select_documents<'a>(
     documents: impl IntoIterator<Item = &'a str>,
     with_rejected: bool,
 ) -> Selection {
-    let claimed: Vec<String> = crate::languages::all_file_patterns(config)
-        .into_iter()
-        .filter_map(|(pattern, _)| pattern.strip_prefix("**/*.").map(str::to_owned))
-        .collect();
     let filter = PathFilter::new(config, root);
     let mut selection = Selection::default();
     for relative in documents.into_iter().filter_map(document_path) {
-        let candidate = relative
-            .extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|ext| claimed.iter().any(|c| c.eq_ignore_ascii_case(ext)));
-        if candidate {
+        if has_grammar(&relative, config) {
             selection.sort_in(&filter, root.join(relative), with_rejected);
         }
     }
@@ -234,6 +271,52 @@ mod tests {
         assert_eq!(relative(dir.path(), selection.selected), ["a.md"]);
         assert_eq!(selection.rejected.len(), 1);
         assert_eq!(selection.rejected[0].1, RejectedBy::FileTypes);
+    }
+
+    #[test]
+    fn an_extension_is_known_in_any_case() {
+        let dir = workspace(&["README.MD", "a.Tex", "b.txt"], "");
+        let config = Config::load(dir.path()).unwrap();
+        let selection = select_files(&config, dir.path(), dir.path(), false);
+        assert_eq!(
+            relative(dir.path(), selection.selected),
+            ["README.MD", "a.Tex"]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_folder_above_ends_the_walk() {
+        use std::os::unix::fs::symlink;
+        let dir = workspace(&["docs/a.md", "notes/b.md"], "");
+        symlink("..", dir.path().join("docs/up")).unwrap();
+        symlink("../notes", dir.path().join("docs/notes")).unwrap();
+        symlink("nowhere", dir.path().join("docs/broken.md")).unwrap();
+        let config = Config::load(dir.path()).unwrap();
+        for with_rejected in [false, true] {
+            let selection = select_files(&config, dir.path(), dir.path(), with_rejected);
+            assert_eq!(
+                relative(dir.path(), selection.selected),
+                ["docs/a.md", "docs/notes/b.md", "notes/b.md"]
+            );
+        }
+    }
+
+    #[test]
+    fn a_path_is_named_from_the_root_however_it_is_written() {
+        let dir = workspace(&["docs/a.md", "notes/b.md"], "");
+        let root = dir.path();
+        for path in ["docs/../docs", "notes/../docs/."] {
+            assert_eq!(
+                under_root(&root.join(path), root),
+                Path::new("./docs"),
+                "{path}"
+            );
+        }
+        // What is there already, or outside, stays as it was written.
+        for path in [Path::new("docs"), &root.join("docs"), root, Path::new("..")] {
+            assert_eq!(under_root(path, root), path);
+        }
     }
 
     #[test]

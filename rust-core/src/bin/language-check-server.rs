@@ -15,7 +15,6 @@ use checker::{
     ProbeConfigResponse, Request, Response, ServerIdentity, SkippedFile, response,
 };
 use config::{Config, NameConfig};
-use glob::glob;
 use hashing::{DiagnosticFingerprint, IgnoreStore};
 use insights::ProseInsights;
 use lang_check::dictionary::{AddError, Added, Dictionary};
@@ -29,7 +28,6 @@ use lang_check::workspace_state::SharedState;
 use lang_check::{checker, config, hashing, insights, orchestrator, prose, workspace};
 use orchestrator::Orchestrator;
 use prost::Message;
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -267,38 +265,34 @@ async fn main() -> Result<()> {
                         .then(|| Arc::new(Mutex::new(Orchestrator::new(config.clone()))));
 
                     let mut tasks = JoinSet::new();
-                    // A file two patterns match is indexed once.
-                    let mut seen = HashSet::new();
-                    let mut file_patterns = lang_check::languages::all_file_patterns(&config);
-                    file_patterns.extend(state.snapshot().schemas.fallback_file_patterns());
-
                     let filter = PathFilter::new(&config, &root);
-                    for (pattern_suffix, lang) in &file_patterns {
-                        let full_pattern = format!("{}/{}", root.to_string_lossy(), pattern_suffix);
-                        if let Ok(entries) = glob(&full_pattern) {
-                            for path in entries.flatten() {
-                                // `include` selects and `exclude` subtracts;
-                                // the editor asks the same question below.
-                                if !filter.checks(&path) || !seen.insert(path.clone()) {
-                                    continue;
-                                }
-
-                                let task_ctx = IndexingContext {
-                                    orchestrator: indexing_orchestrator.clone(),
-                                    state: state.clone(),
-                                    workspace_index: workspace_index_arc.clone(),
-                                };
-                                let lang_id = lang.clone();
-
-                                // The indexing orchestrator checks one file at a
-                                // time regardless; more in flight only holds more
-                                // files in memory and more descriptors open.
-                                if tasks.len() >= INDEXING_CONCURRENCY {
-                                    log_indexing_outcome(tasks.join_next().await);
-                                }
-                                tasks.spawn(process_file_for_indexing(path, task_ctx, lang_id));
-                            }
+                    // `include` selects and `exclude` subtracts; the editor
+                    // asks the same question below.
+                    let files: Vec<PathBuf> =
+                        lang_check::selection::files_under(&root, Some(&filter))
+                            .filter(|path| filter.checks(path))
+                            .collect();
+                    let schemas = state.snapshot().schemas.clone();
+                    for path in files {
+                        let lang_id = if lang_check::languages::has_grammar(&path, &config) {
+                            lang_check::languages::detect_language(&path, &config)
+                        } else if let Some(schema) = schemas.find_for(&path) {
+                            schema.name.clone()
+                        } else {
+                            continue;
+                        };
+                        let task_ctx = IndexingContext {
+                            orchestrator: indexing_orchestrator.clone(),
+                            state: state.clone(),
+                            workspace_index: workspace_index_arc.clone(),
+                        };
+                        // The indexing orchestrator checks one file at a
+                        // time regardless; more in flight only holds more
+                        // files in memory and more descriptors open.
+                        if tasks.len() >= INDEXING_CONCURRENCY {
+                            log_indexing_outcome(tasks.join_next().await);
                         }
+                        tasks.spawn(process_file_for_indexing(path, task_ctx, lang_id));
                     }
 
                     while let Some(outcome) = tasks.join_next().await {
