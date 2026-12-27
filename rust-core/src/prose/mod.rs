@@ -359,8 +359,8 @@ fn declaration_span(text: &str, line: Range<usize>, tag: Option<&str>) -> Langua
 ///
 /// For each type-override region, slices the document text, runs the specified
 /// format's extractor, and rebases the resulting ranges to document-level
-/// offsets. What the base ranges hold of a type-override region is cut from
-/// them and replaced with the re-extracted ranges, which carry the format
+/// offsets. What the ranges read before hold of a type-override region is cut
+/// from them and replaced with the re-extracted ranges, which carry the format
 /// they were read as where it is not the `document`'s.
 fn apply_type_overrides(
     text: &str,
@@ -371,14 +371,16 @@ fn apply_type_overrides(
 ) -> Result<Vec<ProseRange>> {
     // A format that reads on across comments has ranges running into a region.
     let mut result = base_ranges;
+    // The widest first, so that a region is also cut from the one it is in.
+    let mut type_regions = type_regions.to_vec();
+    type_regions.sort_by_key(|region| std::cmp::Reverse(region.byte_range.len()));
+
     for region in type_regions {
         result = result
             .into_iter()
             .flat_map(|range| shared::without(range, &region.byte_range))
             .collect();
-    }
 
-    for region in type_regions {
         let doc_type = region.options.doc_type.as_deref().unwrap();
         let canonical = crate::languages::resolve_language_id(doc_type);
 
@@ -1798,6 +1800,28 @@ Final paragraph.";
                 Some("markdown"),
                 "{language}"
             );
+        }
+    }
+
+    #[test]
+    fn a_region_in_a_region_is_read_once_in_its_own_format() {
+        let text = "Before.\n\n<!-- lang-check-begin type:latex -->\nOuter words\n% lang-check-begin type:typst\nInner words\n% lang-check-end\nLater words\n<!-- lang-check-end -->\n\nAfter.\n";
+        let options = ExtractOptions::default();
+        let ranges = extract_with_fallback(text, "markdown", None, None, &options).unwrap();
+        for (word, format) in [
+            ("Before", None),
+            ("Outer", Some("latex")),
+            ("Inner", Some("typst")),
+            ("Later", Some("latex")),
+            ("After", None),
+        ] {
+            let at = text.find(word).unwrap();
+            let found: Vec<_> = ranges
+                .iter()
+                .filter(|r| (r.start_byte..r.end_byte).contains(&at))
+                .map(|r| r.format)
+                .collect();
+            assert_eq!(found, [format], "{word} in {ranges:?}");
         }
     }
 

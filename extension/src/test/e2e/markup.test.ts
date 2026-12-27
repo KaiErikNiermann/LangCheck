@@ -40,6 +40,12 @@ suite('prose across markup', () => {
         });
     }
 
+    test('a misspelling in a region inside a region is marked once', async () => {
+        const document = await openInEditor(fixture('regions.md'));
+        await eventually('findings in regions.md', () => ourDiagnostics(document.uri).length > 0, BUDGET_MS);
+        assert.deepStrictEqual(marked(document, /spell|Did you mean/u), ['recieve', 'seperate', 'occured']);
+    });
+
     test('listing a Typst function as an aside takes its text out of the sentence at once', async () => {
         const original = Buffer.from(await vscode.workspace.fs.readFile(fixture('.languagecheck.yaml'))).toString('utf8');
         const document = await openInEditor(fixture('functions.typ'));
