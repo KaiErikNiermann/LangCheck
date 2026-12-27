@@ -210,10 +210,15 @@ impl PackRegistry {
         self
     }
 
-    /// Add a directory to search after the overrides and before the defaults.
+    /// Add the directories a config names, searched in the order given, after the
+    /// overrides and before the defaults.
     #[must_use]
-    pub fn with_search_path(mut self, path: impl Into<PathBuf>) -> Self {
-        self.search_paths.insert(0, path.into());
+    pub fn with_search_paths<P: Into<PathBuf>>(
+        mut self,
+        paths: impl IntoIterator<Item = P>,
+    ) -> Self {
+        self.search_paths
+            .splice(0..0, paths.into_iter().map(Into::into));
         self
     }
 
@@ -244,10 +249,7 @@ impl PackRegistry {
     /// would find, or it will serve an answer from before a pack was there.
     #[must_use]
     pub fn for_hunspell(config: &crate::config::HunspellConfig) -> Self {
-        let mut registry = Self::new();
-        for dir in &config.search_paths {
-            registry = registry.with_search_path(dir);
-        }
+        let mut registry = Self::new().with_search_paths(&config.search_paths);
         for (language, path) in &config.dictionary_paths {
             registry = registry.with_override(language, path);
         }
@@ -925,6 +927,20 @@ mod tests {
             .resolve("he")
             .unwrap();
         assert!(pack.aff.starts_with(first.path()));
+    }
+
+    #[test]
+    fn the_folders_a_config_names_are_searched_in_its_order() {
+        let first = pack_dir(&["he_IL"], &[]);
+        let second = pack_dir(&["he_IL"], &[]);
+        let config = crate::config::HunspellConfig {
+            search_paths: [&first, &second]
+                .map(|dir| dir.path().to_string_lossy().into_owned())
+                .to_vec(),
+            ..Default::default()
+        };
+        let pack = PackRegistry::for_hunspell(&config).resolve("he").unwrap();
+        assert!(pack.aff.starts_with(first.path()), "{pack:?}");
     }
 
     #[test]

@@ -18,7 +18,7 @@ use lang_check::packs::PackRegistry;
 fn registry() -> PackRegistry {
     std::env::var("LANG_CHECK_TEST_PACKS").map_or_else(
         |_| PackRegistry::new(),
-        |dir| PackRegistry::new().with_search_path(dir),
+        |dir| PackRegistry::new().with_search_paths([dir]),
     )
 }
 
