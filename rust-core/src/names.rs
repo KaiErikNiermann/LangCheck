@@ -62,6 +62,19 @@ pub enum Aggressiveness {
     Aggressive,
 }
 
+impl std::str::FromStr for Aggressiveness {
+    type Err = String;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        match name {
+            "conservative" => Ok(Self::Conservative),
+            "balanced" => Ok(Self::Balanced),
+            "aggressive" => Ok(Self::Aggressive),
+            _ => Err(format!("\"{name}\" is not a level of name detection")),
+        }
+    }
+}
+
 impl Aggressiveness {
     const fn threshold(self) -> f32 {
         match self {

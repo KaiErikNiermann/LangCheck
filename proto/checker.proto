@@ -43,6 +43,9 @@ message InitializeRequest {
   // VS Code global setting: additional wordlist files to load. Used as a
   // fallback when .languagecheck.yaml doesn't set dictionaries.paths.
   repeated string dictionaries_paths = 7;
+  // VS Code global setting: conservative, balanced or aggressive. Used as a
+  // fallback when .languagecheck.yaml doesn't set names.aggressiveness.
+  optional string names_aggressiveness = 8;
 }
 
 // The forms that lines of a word list bring, for the editor to show beside them.

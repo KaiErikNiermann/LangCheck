@@ -85,12 +85,27 @@ pub struct Config {
 #[derive(Debug, Serialize, Deserialize, JsonSchema, Clone, Default)]
 pub struct NameConfig {
     /// Whether to drop spelling diagnostics on tokens detected as human names.
+    /// Default: what the editor's own setting says, else `false`.
     #[serde(default)]
-    pub enabled: bool,
+    pub enabled: Option<bool>,
     /// How much corroborating evidence a name needs before its diagnostic is dropped.
-    /// Default: `balanced`.
+    /// Default: what the editor's own setting says, else `balanced`.
     #[serde(default)]
-    pub aggressiveness: crate::names::Aggressiveness,
+    pub aggressiveness: Option<crate::names::Aggressiveness>,
+}
+
+impl NameConfig {
+    /// How names are looked for, or `None` when they are not. `editor` is what the
+    /// editor's settings say, which counts for the keys that are not written here.
+    #[must_use]
+    pub fn level(&self, editor: &Self) -> Option<crate::names::Aggressiveness> {
+        let enabled = self.enabled.or(editor.enabled).unwrap_or_default();
+        enabled.then(|| {
+            self.aggressiveness
+                .or(editor.aggressiveness)
+                .unwrap_or_default()
+        })
+    }
 }
 
 /// Acceptance of words built by affixation on material already known.
@@ -292,9 +307,10 @@ fn not_a_function_name(name: &str) -> Option<String> {
 #[derive(Debug, Serialize, Deserialize, JsonSchema, Clone, Default)]
 pub struct WorkspaceConfig {
     /// Whether to run a full workspace index when the project is opened.
-    /// Default: false (only check documents on open/change).
+    /// Default: what the editor's own setting says, else `false` (only check documents
+    /// on open/change).
     #[serde(default)]
-    pub index_on_open: bool,
+    pub index_on_open: Option<bool>,
     /// Custom path for the workspace database file. When empty (default),
     /// databases are stored in the user data directory.
     #[serde(default)]
@@ -2757,6 +2773,25 @@ rulez: {}
         let keys: Vec<_> = issues.iter().map(|(key, _)| key.as_str()).collect();
         assert_eq!(keys, ["rules.a.a.severity", "rules.b.b.severity"]);
         assert!(issues[1].1.contains("\"loud\" is not a severity"));
+    }
+
+    #[test]
+    fn what_the_config_says_of_names_beats_the_editor() {
+        use crate::names::Aggressiveness::{Aggressive, Balanced, Conservative};
+        let editor = NameConfig {
+            enabled: Some(true),
+            aggressiveness: Some(Aggressive),
+        };
+        for (yaml, with_editor, alone) in [
+            ("{}", Some(Aggressive), None),
+            ("{enabled: false}", None, None),
+            ("{enabled: true}", Some(Aggressive), Some(Balanced)),
+            ("{aggressiveness: conservative}", Some(Conservative), None),
+        ] {
+            let config: NameConfig = serde_yaml::from_str(yaml).unwrap();
+            assert_eq!(config.level(&editor), with_editor, "{yaml}");
+            assert_eq!(config.level(&NameConfig::default()), alone, "{yaml}");
+        }
     }
 
     #[test]

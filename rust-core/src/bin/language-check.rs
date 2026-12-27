@@ -8,7 +8,7 @@
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
-use config::Config;
+use config::{Config, NameConfig};
 use console::style;
 use indicatif::{ProgressBar, ProgressStyle};
 use lang_check::dictionary::{AddError, Added, Dictionary};
@@ -449,8 +449,8 @@ impl CliSuppression {
 
         let names = config
             .names
-            .enabled
-            .then(|| NameFilter::new(config.names.aggressiveness, &config.engines.spell_language));
+            .level(&NameConfig::default())
+            .map(|level| NameFilter::new(level, &config.engines.spell_language));
 
         Self {
             dictionary,

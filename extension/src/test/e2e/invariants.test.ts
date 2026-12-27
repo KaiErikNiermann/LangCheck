@@ -32,6 +32,20 @@ suite('invariants around config changes', () => {
         const config = vscode.workspace.getConfiguration('languageCheck');
         await config.update('check.trigger', undefined, vscode.ConfigurationTarget.Workspace);
         await config.update('names.enabled', undefined, vscode.ConfigurationTarget.Workspace);
+        await config.update('names.aggressiveness', undefined, vscode.ConfigurationTarget.Workspace);
+    });
+
+    test('how readily a word is taken for a name follows the setting', async function () {
+        this.timeout(150_000);
+        const document = await openInEditor(fixture('name.md'));
+        const flagged = () => ourDiagnostics(document.uri).some(d => document.getText(d.range) === 'Vohrabinder');
+        const config = vscode.workspace.getConfiguration('languageCheck');
+        await eventually('the name to be flagged at first', () => flagged() || undefined, 45_000);
+        await config.update('names.enabled', true, vscode.ConfigurationTarget.Workspace);
+        await config.update('names.aggressiveness', 'aggressive', vscode.ConfigurationTarget.Workspace);
+        await eventually('the name to be accepted', () => !flagged() || undefined, 45_000);
+        await config.update('names.aggressiveness', 'conservative', vscode.ConfigurationTarget.Workspace);
+        await eventually('the name to be flagged again', () => flagged() || undefined, 45_000);
     });
 
     test('a config change re-checks what is open instead of leaving it stale', async function () {

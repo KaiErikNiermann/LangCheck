@@ -320,14 +320,15 @@
       "properties": {
         "dialect": {
           "default": "American",
-          "description": "Harper dialect: `American`, `British`, `Canadian` or `Australian`.",
+          "description": "Harper dialect: `American`, `British`, `Canadian`, `Australian` or `Indian`.",
           "enum": [
             "American",
             "British",
             "Canadian",
-            "Australian"
+            "Australian",
+            "Indian"
           ],
-          "markdownDescription": "Harper dialect: `American`, `British`, `Canadian` or `Australian`.",
+          "markdownDescription": "Harper dialect: `American`, `British`, `Canadian`, `Australian` or `Indian`.",
           "type": "string"
         },
         "enabled": {
@@ -627,20 +628,26 @@
       "markdownDescription": "Opt-in suppression of spelling diagnostics on human names.\n\nOff by default: the failure mode is silently hiding a real misspelling, which is\nmuch harder to notice than a stray squiggle on a surname.\n\n```yaml\nnames:\n  enabled: true\n  aggressiveness: balanced   # conservative | balanced | aggressive\n```",
       "properties": {
         "aggressiveness": {
-          "allOf": [
+          "anyOf": [
             {
               "$ref": "#/definitions/Aggressiveness"
+            },
+            {
+              "type": "null"
             }
           ],
-          "default": "balanced",
-          "description": "How much corroborating evidence a name needs before its diagnostic is dropped.\nDefault: `balanced`.",
-          "markdownDescription": "How much corroborating evidence a name needs before its diagnostic is dropped.\nDefault: `balanced`."
+          "default": null,
+          "description": "How much corroborating evidence a name needs before its diagnostic is dropped.\nDefault: what the editor's own setting says, else `balanced`.",
+          "markdownDescription": "How much corroborating evidence a name needs before its diagnostic is dropped.\nDefault: what the editor's own setting says, else `balanced`."
         },
         "enabled": {
-          "default": false,
-          "description": "Whether to drop spelling diagnostics on tokens detected as human names.",
-          "markdownDescription": "Whether to drop spelling diagnostics on tokens detected as human names.",
-          "type": "boolean"
+          "default": null,
+          "description": "Whether to drop spelling diagnostics on tokens detected as human names.\nDefault: what the editor's own setting says, else `false`.",
+          "markdownDescription": "Whether to drop spelling diagnostics on tokens detected as human names.\nDefault: what the editor's own setting says, else `false`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -666,9 +673,9 @@
         },
         "max_file_size": {
           "default": 0,
-          "description": "Maximum file size in bytes to check (0 = unlimited).",
+          "description": "The largest file that is checked, in bytes (0 = any). A larger one is not checked\nat all, and says so.",
           "format": "uint",
-          "markdownDescription": "Maximum file size in bytes to check (0 = unlimited).",
+          "markdownDescription": "The largest file that is checked, in bytes (0 = any). A larger one is not checked\nat all, and says so.",
           "minimum": 0,
           "type": "integer"
         },
@@ -735,6 +742,7 @@
             "error",
             "warning",
             "info",
+            "information",
             "hint",
             "off",
             null
@@ -888,10 +896,13 @@
           ]
         },
         "index_on_open": {
-          "default": false,
-          "description": "Whether to run a full workspace index when the project is opened.\nDefault: false (only check documents on open/change).",
-          "markdownDescription": "Whether to run a full workspace index when the project is opened.\nDefault: false (only check documents on open/change).",
-          "type": "boolean"
+          "default": null,
+          "description": "Whether to run a full workspace index when the project is opened.\nDefault: what the editor's own setting says, else `false` (only check documents\non open/change).",
+          "markdownDescription": "Whether to run a full workspace index when the project is opened.\nDefault: what the editor's own setting says, else `false` (only check documents\non open/change).",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -1052,8 +1063,8 @@
         }
       ],
       "default": {
-        "aggressiveness": "balanced",
-        "enabled": false
+        "aggressiveness": null,
+        "enabled": null
       }
     },
     "performance": {
@@ -1096,7 +1107,7 @@
       ],
       "default": {
         "db_path": null,
-        "index_on_open": false
+        "index_on_open": null
       }
     }
   },

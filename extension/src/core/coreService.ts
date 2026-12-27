@@ -160,15 +160,16 @@ export class CoreService {
             const indexOnOpen = getSetting('workspace.indexOnOpen');
             const dbPath = getSetting('workspace.dbPath') || null;
             const detectNames = getSetting('names.enabled');
+            const namesAggressiveness = getSetting('names.aggressiveness');
             const dictionariesBundled = getSetting('dictionaries.bundled');
             const dictionariesDisabled = getSetting('dictionaries.disabled');
             const dictionariesPaths = getSetting('dictionaries.paths');
-            this.log.debug('Sending Initialize request', { workspaceRoot: root, indexOnOpen, dbPath, detectNames, dictionariesBundled, dictionariesDisabled, dictionariesPaths });
+            this.log.debug('Sending Initialize request', { workspaceRoot: root, indexOnOpen, dbPath, detectNames, namesAggressiveness, dictionariesBundled, dictionariesDisabled, dictionariesPaths });
             this.inspectorLog.push('info', 'initialize', `Initializing (indexOnOpen=${indexOnOpen}, detectNames=${detectNames})`);
             const t0 = performance.now();
             const response = await client.sendRequest({
                 initialize: {
-                    workspaceRoot: root, indexOnOpen, dbPath, detectNames,
+                    workspaceRoot: root, indexOnOpen, dbPath, detectNames, namesAggressiveness,
                     dictionariesBundled, dictionariesDisabled, dictionariesPaths
                 }
             });

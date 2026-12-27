@@ -1244,6 +1244,42 @@ fn a_site_dictionary_that_cannot_be_kept_is_used_and_reported() {
     child.kill().ok();
 }
 
+/// The editor's settings count for what the config leaves out, and an explicit `false`
+/// there stands.
+#[test]
+fn the_config_beats_the_editor_on_names() {
+    const TEXT: &str = "We met Rakesh Vohrabinder at the cafe.\n";
+    let hides_the_name = |yaml: &str, enabled: bool, level: Option<&str>| {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join(".languagecheck.yaml"), yaml).unwrap();
+        let mut child = server();
+        let request = request::Payload::Initialize(InitializeRequest {
+            workspace_root: dir.path().to_string_lossy().into_owned(),
+            db_path: Some(dir.path().join("index.db").to_string_lossy().into_owned()),
+            detect_names: Some(enabled),
+            names_aggressiveness: level.map(Into::into),
+            ..Default::default()
+        });
+        ask(&mut child, 1, request);
+        let answer = check(&mut child, 10, TEXT, None, None);
+        child.kill().ok();
+        rules_at(&answer, TEXT, "Vohrabinder").is_empty()
+    };
+    assert!(!hides_the_name("", false, None));
+    assert!(hides_the_name("", true, Some("aggressive")));
+    assert!(!hides_the_name("", true, Some("conservative")));
+    assert!(!hides_the_name(
+        "names: {enabled: false}\n",
+        true,
+        Some("aggressive")
+    ));
+    assert!(hides_the_name(
+        "names: {aggressiveness: aggressive}\n",
+        true,
+        Some("conservative")
+    ));
+}
+
 /// Indexes the workspace at `root`, and returns once the server says it is done.
 fn index_workspace(root: &std::path::Path, db: &std::path::Path) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_language-check-server"))

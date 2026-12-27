@@ -49,6 +49,7 @@ const CORE_SETTINGS = ([
     'dictionaries.disabled',
     'dictionaries.paths',
     'names.enabled',
+    'names.aggressiveness',
     'workspace.indexOnOpen',
     'workspace.dbPath',
 ] as const).map(key => settingId(key));

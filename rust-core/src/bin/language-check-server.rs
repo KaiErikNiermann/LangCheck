@@ -14,7 +14,7 @@ use checker::{
     ExtractionProseRange, InitializeResponse, ListConfigFilesResponse, MetadataResponse,
     ProbeConfigResponse, Request, Response, ServerIdentity, SkippedFile, response,
 };
-use config::Config;
+use config::{Config, NameConfig};
 use glob::glob;
 use hashing::{DiagnosticFingerprint, IgnoreStore};
 use insights::ProseInsights;
@@ -479,24 +479,26 @@ async fn main() -> Result<()> {
                             warn!("Could not load dictionary: {e}");
                         }
                     }
-                    // The VS Code global acts as a fallback when the workspace config
-                    // doesn't set it, mirroring workspace.index_on_open.
                     next.morphology = config
                         .morphology
                         .enabled
                         .then(|| Arc::new(AffixAnalyzer::new(&config.engines.spell_language)));
 
-                    let names_enabled = config.names.enabled || req.detect_names.unwrap_or(false);
-                    next.names = names_enabled.then(|| {
+                    // What the editor sets counts where the workspace config is silent, as
+                    // for workspace.index_on_open: an explicit `false` there stands.
+                    let editor_names = NameConfig {
+                        enabled: req.detect_names,
+                        aggressiveness: req.names_aggressiveness.as_deref().and_then(|name| {
+                            name.parse().inspect_err(|e| warn!("Initialize: {e}")).ok()
+                        }),
+                    };
+                    next.names = config.names.level(&editor_names).map(|level| {
                         info!(
-                            aggressiveness = ?config.names.aggressiveness,
+                            aggressiveness = ?level,
                             language = config.engines.spell_language,
                             "Name detection enabled"
                         );
-                        Arc::new(NameFilter::new(
-                            config.names.aggressiveness,
-                            &config.engines.spell_language,
-                        ))
+                        Arc::new(NameFilter::new(level, &config.engines.spell_language))
                     });
 
                     match IgnoreStore::load(&root_path) {
@@ -555,8 +557,11 @@ async fn main() -> Result<()> {
                                 ));
                             }
                             *workspace_index_arc.lock().await = Some(opened.index);
-                            let should_index = config.workspace.index_on_open
-                                || req.index_on_open.unwrap_or(false);
+                            let should_index = config
+                                .workspace
+                                .index_on_open
+                                .or(req.index_on_open)
+                                .unwrap_or(false);
                             if should_index {
                                 info!("Workspace indexing enabled — starting background index");
                                 indexing_notify.notify_one();

@@ -27,7 +27,7 @@ use tower_lsp::{Client, LanguageServer, LspService, Server};
 use tracing::{debug, info, warn};
 
 use crate::checker;
-use crate::config::{AddTarget, AddTargetName, Config};
+use crate::config::{AddTarget, AddTargetName, Config, NameConfig};
 use crate::dictionary::{AddError, Dictionary};
 use crate::hashing::{DiagnosticFingerprint, IgnoreStore};
 use crate::morphology::AffixAnalyzer;
@@ -260,15 +260,9 @@ impl Backend {
             .morphology
             .enabled
             .then(|| Arc::new(AffixAnalyzer::new(&config.engines.spell_language)));
-        next.names = config.names.enabled.then(|| {
-            info!(
-                aggressiveness = ?config.names.aggressiveness,
-                "LSP: name detection enabled"
-            );
-            Arc::new(NameFilter::new(
-                config.names.aggressiveness,
-                &config.engines.spell_language,
-            ))
+        next.names = config.names.level(&NameConfig::default()).map(|level| {
+            info!(aggressiveness = ?level, "LSP: name detection enabled");
+            Arc::new(NameFilter::new(level, &config.engines.spell_language))
         });
         if let Ok(store) = IgnoreStore::load(root) {
             next.ignores = Arc::new(store);
@@ -315,10 +309,10 @@ impl Backend {
         }
         if let Some(ref names) = settings.names {
             if let Some(v) = names.enabled {
-                config.names.enabled = v;
+                config.names.enabled = Some(v);
             }
             if let Some(v) = names.aggressiveness {
-                config.names.aggressiveness = v;
+                config.names.aggressiveness = Some(v);
             }
         }
         if let Some(ref dicts) = settings.dictionaries {
@@ -345,12 +339,10 @@ impl Backend {
             .morphology
             .enabled
             .then(|| Arc::new(AffixAnalyzer::new(&config.engines.spell_language)));
-        next.names = config.names.enabled.then(|| {
-            Arc::new(NameFilter::new(
-                config.names.aggressiveness,
-                &config.engines.spell_language,
-            ))
-        });
+        next.names = config
+            .names
+            .level(&NameConfig::default())
+            .map(|level| Arc::new(NameFilter::new(level, &config.engines.spell_language)));
         // The wordlists loaded, and the forms accepted for them, are the language's.
         let respelled = config.engines.spell_language != next.config.engines.spell_language;
         if (settings.dictionaries.is_some() || respelled)
