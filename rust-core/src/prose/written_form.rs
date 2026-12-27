@@ -1,30 +1,47 @@
 //! An engine's findings, adjusted to how the document's format is written.
 //!
-//! Some formats turn what is typed into the right mark themselves. An engine reads the
-//! source and does not know.
+//! Some formats turn what is typed into the right mark themselves, and some spell a
+//! character their own way. An engine reads the source and knows neither.
 
 use std::ops::Range;
 
 use crate::checker::Diagnostic;
+
+const NO_BREAK_SPACE: char = '\u{a0}';
 
 /// The ways `LaTeX` and babel's German shorthands write a pair of quotes.
 ///
 /// A mark comes before any that is its prefix.
 const LATEX_MARKS: [(&str, &str); 4] = [("\"`", "\"'"), ("\"<", "\">"), ("``", "''"), ("`", "'")];
 
-/// Drop the findings about what `language` sets right by itself.
+/// Drop what `language` sets right by itself, and write suggestions as it would.
 ///
 /// `text` is the whole document, the offsets are its own, and `language` is canonical.
 pub(super) fn adapt(language: &str, text: &str, diagnostics: &mut Vec<Diagnostic>) {
     match language {
         "typst" => diagnostics.retain(|d| !typst_sets_it(text, d)),
         "latex" | "sweave" => diagnostics.retain(|d| !latex_sets_it(text, d)),
-        _ => {}
+        _ => return,
+    }
+    for diagnostic in diagnostics {
+        write_ties(text, diagnostic);
     }
 }
 
 fn found<'a>(text: &'a str, diagnostic: &Diagnostic) -> Option<&'a str> {
     text.get(diagnostic.start_byte as usize..diagnostic.end_byte as usize)
+}
+
+/// Write an added no-break space as `~`, which shows in the source where U+00A0 does not.
+fn write_ties(text: &str, diagnostic: &mut Diagnostic) {
+    if found(text, diagnostic).is_none_or(|found| found.contains(NO_BREAK_SPACE)) {
+        return;
+    }
+    for suggestion in &mut diagnostic.suggestions {
+        if suggestion.contains(NO_BREAK_SPACE) {
+            *suggestion = suggestion.replace(NO_BREAK_SPACE, "~");
+        }
+    }
 }
 
 const fn is_straight_quote(c: char) -> bool {
@@ -317,6 +334,31 @@ mod tests {
             ("``a'' b", "''", 0, &["'',"]),
         ] {
             assert!(kept("latex", text, on, nth, suggestions), "{text} {on}");
+        }
+    }
+
+    #[test]
+    fn an_added_no_break_space_is_written_as_a_tie() {
+        for (language, written) in [
+            ("typst", "z.~B."),
+            ("latex", "z.~B."),
+            ("sweave", "z.~B."),
+            ("markdown", "z.\u{a0}B."),
+            ("html", "z.\u{a0}B."),
+        ] {
+            let text = "Äpfel, z.B. Birnen";
+            let mut diagnostics = vec![finding(text, "z.B.", 0, &["z.\u{a0}B."])];
+            adapt(language, text, &mut diagnostics);
+            assert_eq!(diagnostics[0].suggestions, [written], "{language}");
+        }
+    }
+
+    #[test]
+    fn other_spaces_and_those_already_there_stay() {
+        for (on, suggestion) in [("5km", "5\u{202f}km"), ("5\u{a0}k m", "5\u{a0}km")] {
+            let mut diagnostics = vec![finding(on, on, 0, &[suggestion])];
+            adapt("typst", on, &mut diagnostics);
+            assert_eq!(diagnostics[0].suggestions, [suggestion]);
         }
     }
 }

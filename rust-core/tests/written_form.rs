@@ -80,8 +80,20 @@ fn check_fits_findings_to_the_format() {
     let workspace = workspace();
     let path = workspace.path();
     for typst in ["doc.typ", "doc.txt"] {
-        assert_eq!(offered(path, typst), ["z.\u{a0}B."], "{typst}");
+        assert_eq!(offered(path, typst), ["z.~B."], "{typst}");
     }
-    assert_eq!(offered(path, "doc.tex"), ["z.\u{a0}B.", "\u{201e}"]);
+    assert_eq!(offered(path, "doc.tex"), ["z.~B.", "\u{201e}"]);
     assert_eq!(offered(path, "doc.md"), ["z.\u{a0}B.", "\u{201e}"]);
+}
+
+#[test]
+fn fix_writes_a_tie_in_typst() {
+    let workspace = workspace();
+    let file = workspace.path().join("doc.typ");
+    std::fs::write(&file, TEXT).unwrap();
+    run(workspace.path(), &["fix", "doc.typ"]);
+    assert_eq!(
+        std::fs::read_to_string(file).unwrap(),
+        TEXT.replace("z.B.", "z.~B.")
+    );
 }
