@@ -133,6 +133,14 @@ export class DiagnosticStore implements vscode.Disposable, Iterable<[UriKey, Ext
         this.collection.delete(documentUri);
     }
 
+    /** The documents with findings at `uri`: that file, or the files in that folder. */
+    urisAt(uri: vscode.Uri): vscode.Uri[] {
+        const at = uriKey(uri);
+        return [...this.byUri.keys()]
+            .filter(key => key === at || key.startsWith(`${at}/`))
+            .map(key => vscode.Uri.parse(key));
+    }
+
     /** Drop everything, silently: used before a full re-check that will publish afresh. */
     clear(): void {
         this.collection.clear();
