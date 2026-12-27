@@ -145,4 +145,32 @@ mod tests {
             ])
         );
     }
+
+    proptest::proptest! {
+        /// Whatever the document, the parts sent are the passage, byte for byte: a finding
+        /// is placed by counting through them.
+        #[test]
+        fn the_parts_of_a_typst_passage_add_up_to_it(pieces in proptest::collection::vec(
+            proptest::sample::select(vec![
+                "~", "--", "---", "...", "-?", " ", "\n", "\n\n", "Wort", "\u{e9}t\u{e9}", "a", "(", ")",
+                "*", "_", "\"", "'", "$x$", "@ref", "\\&", "\\u{e9}", "\\u{a0}", "\\", "// c\n",
+                "#emph[", "]", "#footnote[", "= ", "- ", "5", ".", "o\u{308}",
+            ]), 1..24)) {
+            let text = pieces.concat();
+            let ranges = crate::prose::extract_with_fallback(
+                &text, "typst", None, None, &crate::prose::ExtractOptions::default(),
+            ).unwrap();
+            for range in &ranges {
+                let written = range.passage(&text);
+                proptest::prop_assert_eq!(written.text.len(), range.end_byte - range.start_byte);
+                let read = written.composed().map_or(written, |(read, _)| read);
+                let data: Value =
+                    serde_json::from_str(&annotated(&read.text, &read.skipped, &read.signs)).unwrap();
+                let sent: String = data["annotation"].as_array().unwrap().iter()
+                    .filter_map(|part| part["text"].as_str().or(part["markup"].as_str()))
+                    .collect();
+                proptest::prop_assert_eq!(&sent, &read.text);
+            }
+        }
+    }
 }
