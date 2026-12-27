@@ -19,7 +19,7 @@ const LATEX_MARKS: [(&str, &str); 4] = [("\"`", "\"'"), ("\"<", "\">"), ("``", "
 /// `text` is the whole document, the offsets are its own, and `language` is canonical.
 pub(super) fn adapt(language: &str, text: &str, diagnostics: &mut Vec<Diagnostic>) {
     match language {
-        "typst" => diagnostics.retain(|d| !typst_sets_it(text, d)),
+        "typst" => diagnostics.retain(|d| !typst_sets_it(text, d) && !is_typst_shorthand(text, d)),
         "latex" | "sweave" => diagnostics.retain(|d| !latex_sets_it(text, d)),
         _ => return,
     }
@@ -69,6 +69,19 @@ fn any_quote(text: &str) -> String {
     text.chars()
         .map(|c| if is_quote(c) { '"' } else { c })
         .collect()
+}
+
+/// Whether a finding only asks for the sign that Typst prints for a shorthand.
+///
+/// The shorthands Typst has: <https://typst.app/docs/reference/symbols/#shorthands>.
+fn is_typst_shorthand(text: &str, diagnostic: &Diagnostic) -> bool {
+    let shown = match found(text, diagnostic) {
+        Some("...") => "\u{2026}",
+        Some("--") => "\u{2013}",
+        Some("---") => "\u{2014}",
+        _ => return false,
+    };
+    !diagnostic.suggestions.is_empty() && diagnostic.suggestions.iter().all(|s| s == shown)
 }
 
 /// Whether a finding only asks for the quotes Typst prints for straight ones anyway.
@@ -278,6 +291,19 @@ mod tests {
         assert!(kept("typst", "a \" b", "\"", 0, &["'"]));
         // Escaped, so printed as it is.
         assert!(kept("typst", "a \\\"x b", "\"", 0, &["“"]));
+    }
+
+    #[test]
+    fn typst_prints_its_shorthands_itself() {
+        let text = "Wait... pages 5--6---no.";
+        for (on, shown) in [("...", "\u{2026}"), ("--", "\u{2013}"), ("---", "\u{2014}")] {
+            assert!(!kept("typst", text, on, 0, &[shown]), "{on}");
+            assert!(kept("markdown", text, on, 0, &[shown]), "{on}");
+        }
+        // Another sign, a space that is missing, and nothing to put there.
+        assert!(kept("typst", text, "--", 0, &["\u{2014}"]));
+        assert!(kept("typst", text, "...", 0, &["\u{a0}\u{2026}"]));
+        assert!(kept("typst", text, "...", 0, &[]));
     }
 
     #[test]
