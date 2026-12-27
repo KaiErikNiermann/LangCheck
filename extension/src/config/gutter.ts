@@ -389,7 +389,7 @@ export class ConfigStatusView implements vscode.Disposable {
         // once rather than filling in from empty.
         if (fallback === 'pending' && probes.length === 0) {
             for (const key of parsed.spans.keys()) {
-                if (!PROBE_WORTHY.test(key)) continue;
+                if (!PROBE_WORTHY.some(worthy => worthy.test(key))) continue;
                 const span = parsed.spans.get(key);
                 if (span) mark(lineOf(span), key, 'pending', '');
             }
@@ -505,7 +505,12 @@ export class ConfigStatusView implements vscode.Disposable {
  * The core decides what it probes; this only has to know which lines are
  * going to get an answer, so it can show that one is coming.
  */
-const PROBE_WORTHY = /^engines\.(harper|languagetool|vale|proselint|hunspell|spell_language)(\.(url|config|mother_tongue|linters\.[^.]+))?$/;
+const PROBE_WORTHY = [
+    /^engines\.(harper|languagetool|vale|proselint|spell_language)(\.(url|config|mother_tongue|linters\.[^.]+))?$/,
+    /^engines\.hunspell\.(search_paths|dictionary_paths)\.[^.]+$/,
+    /^engines\.wasm_plugins\.\d+\.path$/,
+    /^dictionaries\.paths\.\d+$/,
+];
 
 function squiggle(
     document: vscode.TextDocument,

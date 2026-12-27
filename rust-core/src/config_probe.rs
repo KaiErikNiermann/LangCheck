@@ -23,7 +23,9 @@ use std::time::Duration;
 
 use crate::checker;
 use crate::config::Config;
+use crate::dictionary::Dictionary;
 use crate::languages::primary_subtag;
+use crate::packs::{PackRegistry, catalogue};
 
 /// How long any one probe may take before it is called down.
 ///
@@ -121,12 +123,23 @@ impl Probe {
 /// network round trip, so running them in sequence would add their latencies
 /// for no reason.
 pub async fn probe_config(config: &Config, workspace_root: &Path) -> Vec<Probe> {
-    let (harper, languagetool, vale, proselint, spell) = tokio::join!(
+    let files = {
+        let (config, root) = (config.clone(), workspace_root.to_path_buf());
+        // Folders are listed and word lists read, on whatever disk they are.
+        tokio::task::spawn_blocking(move || {
+            let mut probes = probe_hunspell(&config);
+            probes.extend(probe_wordlists(&config, &root));
+            probes.extend(probe_plugins(&config));
+            probes
+        })
+    };
+    let (harper, languagetool, vale, proselint, spell, files) = tokio::join!(
         probe_harper(config),
         probe_languagetool(config),
         probe_vale(config),
         probe_proselint(config),
         probe_spell_language(config),
+        files,
     );
 
     let mut out = Vec::new();
@@ -135,6 +148,7 @@ pub async fn probe_config(config: &Config, workspace_root: &Path) -> Vec<Probe> 
     out.extend(vale);
     out.extend(proselint);
     out.extend(spell);
+    out.extend(files.unwrap_or_default());
     out.push(probe_site_dictionary(
         config,
         workspace_root,
@@ -142,6 +156,138 @@ pub async fn probe_config(config: &Config, workspace_root: &Path) -> Vec<Probe> 
     ));
     out.push(probe_add_to(config, workspace_root));
     out
+}
+
+/// The folders and dictionaries the config names for Hunspell.
+///
+/// Also with the engine off: a word list takes the forms of its model words from them.
+/// Then they do not count towards the engine's own line, which says nothing is on.
+fn probe_hunspell(config: &Config) -> Vec<Probe> {
+    let hunspell = &config.engines.hunspell;
+    let engine = if hunspell.enabled { "hunspell" } else { "" };
+    let mut probes = Vec::new();
+
+    for (index, folder) in hunspell.search_paths.iter().enumerate() {
+        let key = format!("engines.hunspell.search_paths.{index}");
+        let (status, detail) = probe_pack_folder(Path::new(folder));
+        probes.push(Probe::new(key, engine, status, detail));
+    }
+
+    let mut named: Vec<_> = hunspell.dictionary_paths.iter().collect();
+    named.sort_unstable();
+    for (language, path) in named {
+        let key = format!("engines.hunspell.dictionary_paths.{language}");
+        let registry = PackRegistry::new().with_override(language, path);
+        // Down, unlike a folder to look in: this names the one dictionary to use, and
+        // no other is used in its place.
+        let (status, detail) = match registry.resolve(language) {
+            Ok(pack) => (ProbeStatus::Ok, format!("Uses {}.", pack.aff.display())),
+            Err(error) => (ProbeStatus::Down, sentence(&error.to_string())),
+        };
+        probes.push(Probe::new(key, engine, status, detail));
+    }
+
+    if hunspell.enabled {
+        let registry = PackRegistry::for_hunspell(hunspell);
+        for (index, language) in hunspell.languages.iter().enumerate() {
+            let key = format!("engines.hunspell.languages.{index}");
+            let (status, detail) = match registry.resolve(language) {
+                Ok(pack) => (
+                    ProbeStatus::Ok,
+                    format!("\"{language}\" is checked with {}.", pack.aff.display()),
+                ),
+                Err(error) if error.is_installable() && catalogue::find(language).is_some() => (
+                    ProbeStatus::Down,
+                    format!(
+                        "No Hunspell dictionary for \"{language}\" was found. Install it with \
+                         `language-check packs install {}`.",
+                        primary_subtag(language)
+                    ),
+                ),
+                Err(error) => (ProbeStatus::Down, sentence(&error.to_string())),
+            };
+            probes.push(Probe::new(key, engine, status, detail));
+        }
+    }
+    probes
+}
+
+/// Whether there are dictionaries in `folder`.
+///
+/// Never worse than degraded: a config shared between machines may name a folder only
+/// one of them has, and the other places are still looked in.
+fn probe_pack_folder(folder: &Path) -> (ProbeStatus, String) {
+    let shown = folder.display();
+    if !folder.is_dir() {
+        let what = if folder.exists() {
+            format!("{shown} is a file, not a folder with dictionaries.")
+        } else {
+            format!("There is no folder {shown}, so no dictionary is read from it.")
+        };
+        return (ProbeStatus::Degraded, what);
+    }
+    let packs = PackRegistry::new()
+        .with_only_search_paths(vec![folder.to_path_buf()])
+        .installed();
+    if packs.is_empty() {
+        let what = format!(
+            "There is no Hunspell dictionary in {shown}: one is an .aff and a .dic file of the \
+             same name."
+        );
+        return (ProbeStatus::Degraded, what);
+    }
+    let names: Vec<&str> = packs.iter().map(|pack| pack.stem.as_str()).collect();
+    (
+        ProbeStatus::Ok,
+        format!("Dictionaries in {shown}: {}.", names.join(", ")),
+    )
+}
+
+/// The word lists of `dictionaries.paths`: one that cannot be read accepts no word.
+fn probe_wordlists(config: &Config, root: &Path) -> Vec<Probe> {
+    let lists = config.dictionaries.paths.iter().enumerate();
+    lists
+        .map(|(index, path)| {
+            let key = format!("dictionaries.paths.{index}");
+            let read = Dictionary::wordlist_path(Path::new(path), root)
+                .and_then(|file| Ok(std::fs::read_to_string(file)?));
+            let (status, detail) = match read {
+                Ok(_) => (ProbeStatus::Ok, format!("Words are read from {path}.")),
+                // The first word added creates it.
+                Err(_)
+                    if config.dictionaries.add_to.path() == Some(path.as_str())
+                        && !root.join(path).exists() =>
+                {
+                    let what = format!("{path} is created with the first word added.");
+                    (ProbeStatus::Skipped, what)
+                }
+                Err(error) => {
+                    let what = format!("No word is read from {path}: {error}");
+                    (ProbeStatus::Down, sentence(&what))
+                }
+            };
+            Probe::new(key, "", status, detail)
+        })
+        .collect()
+}
+
+/// The plugin files: one that is not there leaves its checks out, and only a log says so.
+fn probe_plugins(config: &Config) -> Vec<Probe> {
+    let plugins = config.engines.wasm_plugins.iter().enumerate();
+    plugins
+        .map(|(index, plugin)| {
+            let key = format!("engines.wasm_plugins.{index}.path");
+            readable_file(&key, "", &plugin.path, "plugin")
+        })
+        .collect()
+}
+
+/// An error message as a sentence.
+fn sentence(error: &str) -> String {
+    let mut chars = error.chars();
+    let first = chars.next().map(char::to_uppercase);
+    let text: String = first.into_iter().flatten().chain(chars).collect();
+    format!("{}.", text.trim_end_matches('.'))
 }
 
 /// Where "Add to dictionary" puts a word, or why it cannot.
@@ -1043,6 +1189,103 @@ mod tests {
         let probe = find(&probes, "engines.languagetool.url").expect("the url is reported");
         assert_eq!(probe.status, ProbeStatus::Down);
         assert!(probe.detail.contains("v2/languages"), "{}", probe.detail);
+    }
+
+    /// The outcome for `key` under `yaml`, in a workspace with these files.
+    async fn outcome(files: &[&str], yaml: &str, key: &str) -> Option<Probe> {
+        let dir = tempfile::tempdir().unwrap();
+        for file in files {
+            let path = dir.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let config = Config::parse_text(yaml, dir.path(), "yaml").unwrap();
+        let probes = probe_config(&config, dir.path()).await;
+        probes.into_iter().find(|probe| probe.key == key)
+    }
+
+    #[tokio::test]
+    async fn a_folder_without_dictionaries_is_reported_with_the_engine_off_too() {
+        const PACK: &[&str] = &["packs/de_DE.aff", "packs/de_DE.dic"];
+        let cases: &[(&[&str], ProbeStatus, &str)] = &[
+            (PACK, ProbeStatus::Ok, "de_DE"),
+            (&[], ProbeStatus::Degraded, "no folder"),
+            (&["packs"], ProbeStatus::Degraded, "is a file"),
+            (
+                &["packs/de_DE.aff"],
+                ProbeStatus::Degraded,
+                "an .aff and a .dic",
+            ),
+        ];
+        for (enabled, engine) in [(true, "hunspell"), (false, "")] {
+            for (files, status, detail) in cases {
+                let yaml = format!(
+                    "engines:\n  hunspell: {{enabled: {enabled}, search_paths: [packs]}}\n"
+                );
+                let probe = outcome(files, &yaml, "engines.hunspell.search_paths.0").await;
+                let probe = probe.unwrap();
+                assert_eq!(probe.status, *status, "{probe:?}");
+                assert!(probe.detail.contains(detail), "{probe:?}");
+                assert_eq!(probe.engine, engine);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_named_dictionary_that_is_not_there_is_an_error() {
+        const KEY: &str = "engines.hunspell.dictionary_paths.la";
+        let yaml =
+            |path: &str| format!("engines:\n  hunspell: {{dictionary_paths: {{la: {path}}}}}\n");
+        let files = &[
+            "latin/la.aff",
+            "latin/la.dic",
+            "greek/el.aff",
+            "greek/el.dic",
+        ];
+        for (path, status) in [
+            ("latin", ProbeStatus::Ok),
+            ("latin/la", ProbeStatus::Ok),
+            ("greek", ProbeStatus::Down),
+            ("nowhere", ProbeStatus::Down),
+        ] {
+            let probe = outcome(files, &yaml(path), KEY).await.unwrap();
+            assert_eq!(probe.status, status, "{probe:?}");
+            assert!(
+                probe.detail.contains(path.split('/').next().unwrap()),
+                "{probe:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_language_hunspell_has_no_dictionary_for_is_reported() {
+        const KEY: &str = "engines.hunspell.languages.0";
+        let yaml = |enabled: bool| {
+            format!(
+                "engines:\n  hunspell: {{enabled: {enabled}, languages: [zxx], search_paths: [packs]}}\n"
+            )
+        };
+        let probe = outcome(&[], &yaml(true), KEY).await.unwrap();
+        assert_eq!(probe.status, ProbeStatus::Down, "{probe:?}");
+        let files = &["packs/zxx.aff", "packs/zxx.dic"];
+        let probe = outcome(files, &yaml(true), KEY).await.unwrap();
+        assert_eq!(probe.status, ProbeStatus::Ok, "{probe:?}");
+        assert_eq!(outcome(&[], &yaml(false), KEY).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_word_list_or_plugin_that_is_not_there_is_reported() {
+        let yaml = "dictionaries: {paths: [terms.txt, gone.txt, new.txt], add_to: new.txt}\n\
+                    engines:\n  wasm_plugins: [{name: p, path: gone.wasm}]\n";
+        for (key, status) in [
+            ("dictionaries.paths.0", ProbeStatus::Ok),
+            ("dictionaries.paths.1", ProbeStatus::Down),
+            ("dictionaries.paths.2", ProbeStatus::Skipped),
+            ("engines.wasm_plugins.0.path", ProbeStatus::Down),
+        ] {
+            let probe = outcome(&["terms.txt"], yaml, key).await.unwrap();
+            assert_eq!(probe.status, status, "{probe:?}");
+        }
     }
 
     #[test]

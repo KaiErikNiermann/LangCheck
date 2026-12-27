@@ -120,6 +120,8 @@ own license, and that is a decision to put to you rather than make for you.
 Every failure names the file and the reason, in the editor rather than only in
 a log.
 
+**A path that leads nowhere.** The config file marks it, also with the engine switched off. A folder of `search_paths` that is missing or holds no dictionary is a warning, since another machine may have it. A `dictionary_paths` entry that finds nothing is an error: no other dictionary is used in its place. A folder that appears, or gets its name back, is noticed without a reload.
+
 **No pack for a language.** The passage is reported as unchecked instead of
 passing as clean, and the editor offers to install one where a download exists.
 
