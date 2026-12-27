@@ -45,12 +45,13 @@ suite('other checkers', () => {
                 CONFIG,
                 `engines:\n  harper: false\n  languagetool:\n    enabled: true\n    url: "${languageTool.url}"\n`,
             );
-            for (const file of ['breaks.html', 'breaks.typ']) {
+            // The tie of Typst is read as the space it is.
+            for (const [file, space] of [['breaks.html', ' '], ['breaks.typ', NO_BREAK_SPACE]] as const) {
                 const before = languageTool.read.length;
                 await openInEditor(fixture(file));
                 const text = await eventually(`LanguageTool to be sent ${file}`, () =>
                     languageTool.read.slice(before).find(sent => sent.includes('late')), BUDGET_MS);
-                assert.strictEqual(text.trim(), 'We sent the letter today and unbelievably late.', file);
+                assert.strictEqual(text.trim(), `We sent the letter${space}today and unbelievably late.`, file);
             }
         } finally {
             await writeWatched(CONFIG, config);
