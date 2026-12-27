@@ -105,6 +105,25 @@ suite('deactivating a rule', () => {
         assert.match(written, /harper\.Capitalization:[ \t]*\n\s*severity:\s*"off"/);
     });
 
+    test('a file over the size limit says so, until that rule is silenced', async function () {
+        this.timeout(2 * BUDGET_MS + 30_000);
+        const limited = `${originalConfig.trimEnd()}\nperformance:\n  max_file_size: 20\n`;
+        await writeWatched(configUri, limited);
+        const codes = () => ourDiagnostics(document.uri).map(d => d.code);
+        await eventually(
+            'the notice to stand alone',
+            () => (codes().join() === 'languagecheck.file-too-large' ? true : undefined),
+            BUDGET_MS,
+        );
+        await vscode.commands.executeCommand('language-check.deactivateRule', 'languagecheck.file-too-large');
+        await eventually('the notice to go', () => (codes().length === 0 ? true : undefined), BUDGET_MS);
+        // Saved, so that the core is asked again and not only the editor's own filter.
+        await document.save();
+        await vscode.commands.executeCommand('language-check.checkDocument');
+        await new Promise(resolve => setTimeout(resolve, 3_000));
+        assert.deepStrictEqual(codes(), []);
+    });
+
     test('silencing a rule by hand in the config also skips the re-check', async function () {
         this.timeout(BUDGET_MS + 30_000);
         await vscode.window.showTextDocument(document, { preview: false });
