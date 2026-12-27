@@ -76,6 +76,15 @@ pub fn detect_language(path: &std::path::Path, config: &Config) -> String {
     "markdown".to_string()
 }
 
+/// Whether a grammar reads files with this path's extension.
+#[must_use]
+pub fn has_grammar(path: &std::path::Path, config: &Config) -> bool {
+    let extension = path.extension().and_then(|e| e.to_str());
+    extension.is_some_and(|ext| {
+        configured_language(ext, config).is_some() || builtin_language_for_extension(ext).is_some()
+    })
+}
+
 /// Every extension `languages.extensions` lists, lowercase and without a leading dot,
 /// with the canonical language it is mapped to.
 pub fn configured_extensions(config: &Config) -> impl Iterator<Item = (String, &str)> {

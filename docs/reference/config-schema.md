@@ -24,9 +24,9 @@ Other editors running `yaml-language-server` can load the schema with a modeline
 |---------------|-----------------------------|-----------------------|-------------------------------|
 | `engines`     | [`EngineConfig`](#engines)  | See below             | Checker engine configuration  |
 | `rules`       | `map<string, RuleConfig>`   | `{}`                  | Per-rule severity overrides   |
-| `include`     | `string[]`                  | `[]`                  | Glob patterns to check (empty: every file) |
+| `include`     | `string[]`                  | `[]`                  | [Patterns](../guide/configuration.md#patterns) of the files to check (empty: every file) |
 | `file_types`  | `string[]`                  | `[]`                  | Extensions to check, no leading dot (empty: every type) |
-| `exclude`     | `string[]`                  | See below             | Glob patterns to skip         |
+| `exclude`     | `string[]`                  | See below             | [Patterns](../guide/configuration.md#patterns) of the files to skip |
 | `auto_fix`    | [`AutoFixRule[]`](#auto-fix)| `[]`                  | Custom find/replace rules     |
 | `performance` | [`PerformanceConfig`](#performance)| See below     | Performance tuning            |
 | `typst`       | [`TypstConfig`](#typst)     | See below             | How functions of your own are read in Typst |
@@ -54,9 +54,9 @@ exclude:
   - "**/venv/**"
   - "**/.tox/**"
   - "**/.mypy_cache/**"
-  - "*.min.js"
-  - "*.min.css"
-  - "*.bundle.js"
+  - "**/*.min.js"
+  - "**/*.min.css"
+  - "**/*.bundle.js"
   - "package-lock.json"
   - "yarn.lock"
   - "pnpm-lock.yaml"

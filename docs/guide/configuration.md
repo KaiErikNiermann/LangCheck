@@ -106,14 +106,12 @@ rules:
 
 ## Exclude Patterns
 
-Glob patterns to skip during workspace checking:
+[Patterns](#patterns) of the files to skip:
 
 ```yaml
 exclude:
-  - "node_modules/**"
-  - ".git/**"
-  - "vendor/**"
-  - "*.min.js"
+  - "drafts"                    # a folder and all that is in it
+  - "**/CHANGELOG.md"           # a file name, in every folder
 ```
 
 ## Include and file types
@@ -128,11 +126,31 @@ exclude:
   - "docs/_build/**"
 ```
 
-`include` is a list of workspace-relative globs. `file_types` takes extensions without the leading dot, matched case-insensitively, and a leading dot is accepted and ignored. The built-in `exclude` list stays in force, and the patterns you write are added to it.
+`include` is a list of [patterns](#patterns). `file_types` takes extensions without the leading dot, matched case-insensitively, and a leading dot is accepted and ignored. The built-in `exclude` list stays in force, and the patterns you write are added to it.
 
 The config file itself (`.languagecheck.yaml`, `.languagecheck.yml` or `.languagecheck.json`, in any folder) is never checked, whatever these keys say.
 
 In the browser extension a site's documents have no files on disk. Each check carries the document's place in its project instead, such as `chapters/intro.tex` on Overleaf, and these three keys match that path as they match a file in VS Code. See [the sites](../web/sites.md).
+
+### Patterns
+
+Patterns in `include` and `exclude` start at the workspace folder and use `/` on every platform:
+
+| Pattern | Stands for |
+|---------|------------|
+| `docs`, `docs/`, `./docs`, `docs/**` | Everything in the folder `docs`, at any depth |
+| `docs/*.md` | The Markdown files directly in `docs` |
+| `docs/**/*.md`, `docs/**.md` | The Markdown files in `docs`, at any depth |
+| `**/drafts` | Every folder called `drafts`, wherever it is |
+| `docs/*.{md,typ}` | Files with either extension |
+| `chapter-?.typ` | `?` is one character: `chapter-1.typ` |
+| `[[]draft[]].md` | A character in brackets is itself: `[draft].md` |
+
+- `*` and `?` never match a `/`; only `**` goes through folders. Up to 0.9.5, `*` did too: a pattern such as `*.md` that is to match in every folder is now `**/*.md`.
+- In `exclude`, `docs/*` also excludes the folders in `docs`. In `include` it selects only the files directly in `docs`.
+- A leading `/`, `..` and a leading `!` do not work. To leave files out, use `exclude`.
+
+VS Code underlines a pattern that cannot be read, and an `include` pattern that no file matches. `language-check config files` lists what is selected, and with `--skipped` what is left out and by which key.
 
 ## Auto-Fix Rules
 

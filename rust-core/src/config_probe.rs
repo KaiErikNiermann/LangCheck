@@ -19,13 +19,16 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use walkdir::WalkDir;
 
 use crate::checker;
 use crate::config::Config;
 use crate::dictionary::Dictionary;
 use crate::languages::primary_subtag;
 use crate::packs::{PackRegistry, ResolvedPack, catalogue};
+use crate::path_filter::{List, PathFilter, relative, single_pattern};
 
 /// How long any one probe may take before it is called down.
 ///
@@ -133,13 +136,14 @@ pub async fn probe_config(config: &Config, workspace_root: &Path) -> Vec<Probe> 
             probes
         })
     };
-    let (harper, languagetool, vale, proselint, spell, files) = tokio::join!(
+    let (harper, languagetool, vale, proselint, spell, files, include) = tokio::join!(
         probe_harper(config),
         probe_languagetool(config),
         probe_vale(config),
         probe_proselint(config),
         probe_spell_language(config),
         files,
+        probe_include(config, workspace_root),
     );
 
     let mut out = Vec::new();
@@ -149,6 +153,7 @@ pub async fn probe_config(config: &Config, workspace_root: &Path) -> Vec<Probe> 
     out.extend(proselint);
     out.extend(spell);
     out.extend(files.unwrap_or_default());
+    out.extend(include);
     out.push(probe_site_dictionary(
         config,
         workspace_root,
@@ -303,6 +308,88 @@ fn probe_wordlists(config: &Config, root: &Path) -> Vec<Probe> {
             Probe::new(key, "", status, detail)
         })
         .collect()
+}
+
+/// Whether each pattern of `include` selects a file, when that is known in time.
+async fn probe_include(config: &Config, root: &Path) -> Vec<Probe> {
+    if config.include.is_empty() {
+        return Vec::new();
+    }
+    let (config, root) = (config.clone(), root.to_path_buf());
+    let deadline = Instant::now() + PROBE_TIMEOUT;
+    let walk = move || include_probes(&config, &root, deadline);
+    let probes = tokio::task::spawn_blocking(walk).await;
+    probes.ok().flatten().unwrap_or_default()
+}
+
+/// Walk the workspace until every pattern has a file, or `None` past `deadline`.
+///
+/// Also `None` in a folder without any file that could be checked: a browser
+/// site's documents are not on disk.
+fn include_probes(config: &Config, root: &Path, deadline: Instant) -> Option<Vec<Probe>> {
+    let filter = PathFilter::new(config, root);
+    // One that cannot be read is reported as an issue of the config.
+    let mut patterns: Vec<_> = (config.include.iter().enumerate())
+        .filter_map(|(index, pattern)| {
+            Some((
+                index,
+                pattern,
+                single_pattern(pattern, List::Include)?,
+                false,
+            ))
+        })
+        .collect();
+    let mut any_file = false;
+    let files = WalkDir::new(root)
+        .follow_links(true)
+        .into_iter()
+        .filter_entry(|entry| {
+            entry.depth() == 0
+                || !entry.file_type().is_dir()
+                || !filter.excludes_folder(entry.path())
+        })
+        .flatten()
+        .filter(|entry| entry.file_type().is_file() && !Config::is_config_file(entry.path()));
+    for file in files {
+        if patterns.iter().all(|(.., found)| *found) {
+            break;
+        }
+        if Instant::now() > deadline {
+            return None;
+        }
+        any_file |= crate::languages::has_grammar(file.path(), config);
+        if !filter.excludes(file.path()) {
+            let path = relative(file.path(), root);
+            for (_, _, files, found) in &mut patterns {
+                *found |= files.is_match(&path);
+            }
+        }
+    }
+    if !any_file {
+        return None;
+    }
+    let probe = |(index, pattern, _, found): (usize, &String, _, bool)| {
+        let (status, detail) = if found {
+            let what = "Selects files of this workspace.".to_string();
+            (ProbeStatus::Ok, what)
+        } else {
+            (ProbeStatus::Degraded, selects_nothing(pattern, root))
+        };
+        Probe::new(format!("include.{index}"), "", status, detail)
+    };
+    Some(patterns.into_iter().map(probe).collect())
+}
+
+/// What to say of a pattern that selects no file, with what was probably meant.
+fn selects_nothing(pattern: &str, root: &Path) -> String {
+    let hint = if pattern.starts_with('!') {
+        " To leave files out, write them in exclude, without the !."
+    } else if pattern.contains('[') && root.join(pattern).exists() {
+        " Brackets stand for one of the characters in them; write [[] for a [ of the name."
+    } else {
+        ""
+    };
+    format!("No file that is checked matches \"{pattern}\".{hint}")
 }
 
 /// The plugin files: one that is not there leaves its checks out, and only a log says so.
@@ -932,6 +1019,46 @@ mod tests {
 
     fn find<'a>(probes: &'a [Probe], key: &str) -> Option<&'a Probe> {
         probes.iter().find(|p| p.key == key)
+    }
+
+    fn include_outcomes(files: &[&str], yaml: &str) -> Option<Vec<(ProbeStatus, String)>> {
+        let dir = tempfile::tempdir().unwrap();
+        for file in files {
+            let path = dir.path().join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "Prose.").unwrap();
+        }
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let probes = include_probes(&config_from(yaml), dir.path(), deadline)?;
+        Some(probes.into_iter().map(|p| (p.status, p.detail)).collect())
+    }
+
+    #[test]
+    fn an_include_pattern_without_a_file_is_pointed_out() {
+        let yaml = "include: [./Abschnitte/**.typ, Kapitel, 'docs/[ab', '!main.typ', '[slug]']\n\
+                    exclude: [Kapitel/alt]\n";
+        let files = [
+            "Abschnitte/tief/1.typ",
+            "Kapitel/alt/1.typ",
+            "[slug]/a.md",
+            "main.typ",
+        ];
+        let found = include_outcomes(&files, yaml).unwrap();
+        let statuses: Vec<ProbeStatus> = found.iter().map(|(status, _)| *status).collect();
+        // The third cannot be read, which is an issue of the config and no probe.
+        let nothing = ProbeStatus::Degraded;
+        assert_eq!(statuses, [ProbeStatus::Ok, nothing, nothing, nothing]);
+        assert!(
+            found[2].1.contains("in exclude, without the !"),
+            "{found:?}"
+        );
+        assert!(found[3].1.contains("write [[]"), "{found:?}");
+    }
+
+    #[test]
+    fn a_folder_with_nothing_to_check_says_nothing_of_include() {
+        let files = [".languagecheck.yaml", "photo.png"];
+        assert_eq!(include_outcomes(&files, "include: [docs]\n"), None);
     }
 
     #[test]

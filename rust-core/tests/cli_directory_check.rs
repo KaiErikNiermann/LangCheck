@@ -170,3 +170,33 @@ fn the_config_file_is_not_checked_when_named() {
         ".languagecheck.yaml is a config file, never checked."
     );
 }
+
+/// A run that opens no file looks like a clean one unless it says so.
+#[test]
+fn a_config_that_selects_nothing_is_said_with_its_reason() {
+    let workspace = temp_workspace("lang_check_cli_nothing");
+    write(workspace.path(), "docs/a.md", "A mispeling.\n");
+    let check = |config: &str| {
+        write(workspace.path(), ".languagecheck.yaml", config);
+        let output = Command::new(env!("CARGO_BIN_EXE_language-check"))
+            .current_dir(workspace.path())
+            .args(["check", ".", "--format", "json"])
+            .output()
+            .expect("the CLI runs");
+        let found: Vec<serde_json::Value> =
+            serde_json::from_slice(&output.stdout).expect("valid JSON array");
+        (found.len(), String::from_utf8(output.stderr).unwrap())
+    };
+
+    let (found, said) = check("include: [/docs]\n");
+    assert_eq!(found, 0);
+    assert!(said.contains("no files to check"), "{said}");
+    assert!(
+        said.contains("patterns start at the workspace folder"),
+        "{said}"
+    );
+
+    let (found, said) = check("include: [./docs/**.md]\n");
+    assert_eq!(found, 1);
+    assert!(!said.contains("no files to check"), "{said}");
+}

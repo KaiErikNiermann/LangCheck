@@ -368,6 +368,20 @@ suite('config status, live', () => {
         );
     });
 
+    test('a pattern that selects nothing is squiggled, and one that does is marked', async function () {
+        this.timeout(BUDGET_MS + 30_000);
+        await write(
+            'include:\n  - "**.md"\n  - "Kapitel/**.typ"\n  - "/docs"\nexclude:\n  - "docs/[ab"\n',
+        );
+        const none = await squiggleMatching(/No file that is checked matches/);
+        assert.strictEqual(configDocument.getText(none.range), '"Kapitel/**.typ"');
+        const absolute = await squiggleMatching(/patterns start at the workspace folder/);
+        assert.strictEqual(configDocument.getText(absolute.range), '"/docs"');
+        const unreadable = await squiggleMatching(/cannot be read/);
+        assert.strictEqual(configDocument.getText(unreadable.range), '"docs/[ab"');
+        await marked('include.0', 'ok');
+    });
+
     test('a setting an engine does not have is squiggled where it stands', async function () {
         this.timeout(BUDGET_MS + 30_000);
         // Was offered once and never did anything.

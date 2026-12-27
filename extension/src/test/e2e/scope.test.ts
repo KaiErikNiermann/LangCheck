@@ -145,6 +145,22 @@ suite('what the config selects', () => {
         );
     });
 
+    test('a pattern is read however it is usually written', async function () {
+        this.timeout(3 * BUDGET_MS);
+        for (const pattern of ['./docs/**.md', 'docs', './docs/', '**/guide.{md,typ}']) {
+            await useConfig(`${BASE}include: ["${pattern}"]\n`);
+            await settles(
+                `${pattern} to select docs/guide.md alone`,
+                () => reported(docsGuide) && !reported(srcNotes) && !reported(srcHtml),
+            );
+            await useConfig(`${BASE}exclude: ["${pattern}"]\n`);
+            await settles(
+                `${pattern} to exclude docs/guide.md alone`,
+                () => !reported(docsGuide) && reported(srcNotes) && reported(srcHtml),
+            );
+        }
+    });
+
     test('an empty include is no opinion, not an empty selection', async function () {
         this.timeout(BUDGET_MS + 30_000);
         // The opposite reading turns an accidental empty list into a checker

@@ -21,6 +21,7 @@ use insights::ProseInsights;
 use lang_check::dictionary::{AddError, Added, Dictionary};
 use lang_check::morphology::AffixAnalyzer;
 use lang_check::names::NameFilter;
+use lang_check::path_filter::PathFilter;
 use lang_check::sls::SchemaRegistry;
 use lang_check::suppression::{InlineDirectives, retain_visible};
 use lang_check::word_list_problem::WordListProblem;
@@ -271,13 +272,14 @@ async fn main() -> Result<()> {
                     let mut file_patterns = lang_check::languages::all_file_patterns(&config);
                     file_patterns.extend(state.snapshot().schemas.fallback_file_patterns());
 
+                    let filter = PathFilter::new(&config, &root);
                     for (pattern_suffix, lang) in &file_patterns {
                         let full_pattern = format!("{}/{}", root.to_string_lossy(), pattern_suffix);
                         if let Ok(entries) = glob(&full_pattern) {
                             for path in entries.flatten() {
                                 // `include` selects and `exclude` subtracts;
                                 // the editor asks the same question below.
-                                if !config.checks(&path, &root) || !seen.insert(path.clone()) {
+                                if !filter.checks(&path) || !seen.insert(path.clone()) {
                                     continue;
                                 }
 

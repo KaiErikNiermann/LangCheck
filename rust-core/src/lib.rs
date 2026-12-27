@@ -35,6 +35,7 @@ pub mod native_host;
 pub mod near_words;
 pub mod orchestrator;
 pub mod packs;
+pub mod path_filter;
 pub mod prose;
 pub mod rules;
 pub mod scoping;

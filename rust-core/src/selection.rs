@@ -12,6 +12,7 @@ use std::path::{Component, Path, PathBuf};
 use glob::glob;
 
 use crate::config::Config;
+use crate::path_filter::PathFilter;
 
 /// The config list that turned a file away.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -41,7 +42,7 @@ impl RejectedBy {
 pub struct Selection {
     pub selected: Vec<PathBuf>,
     /// Each rejected path with the list that rejected it. Empty unless asked
-    /// for, since collecting it walks every candidate twice over.
+    /// for, since there can be very many.
     pub rejected: Vec<(PathBuf, RejectedBy)>,
 }
 
@@ -61,13 +62,14 @@ pub fn select_files(
     patterns.sort();
     patterns.dedup();
 
+    let filter = PathFilter::new(config, root);
     let mut selection = Selection::default();
     for (suffix, _lang) in &patterns {
         let Ok(entries) = glob(&format!("{}/{}", search_from.to_string_lossy(), suffix)) else {
             continue;
         };
         for found in entries.flatten() {
-            selection.sort_in(config, root, found, with_rejected);
+            selection.sort_in(&filter, found, with_rejected);
         }
     }
     selection.finish()
@@ -91,6 +93,7 @@ pub fn select_documents<'a>(
         .into_iter()
         .filter_map(|(pattern, _)| pattern.strip_prefix("**/*.").map(str::to_owned))
         .collect();
+    let filter = PathFilter::new(config, root);
     let mut selection = Selection::default();
     for relative in documents.into_iter().filter_map(document_path) {
         let candidate = relative
@@ -98,7 +101,7 @@ pub fn select_documents<'a>(
             .and_then(|e| e.to_str())
             .is_some_and(|ext| claimed.iter().any(|c| c.eq_ignore_ascii_case(ext)));
         if candidate {
-            selection.sort_in(config, root, root.join(relative), with_rejected);
+            selection.sort_in(&filter, root.join(relative), with_rejected);
         }
     }
     selection.finish()
@@ -142,22 +145,15 @@ pub const MAX_DOCUMENT_PATH_BYTES: usize = 1024;
 impl Selection {
     /// Put `path` with the files `config` checks, or with those it turned
     /// away (when they are wanted), naming the list that did it.
-    fn sort_in(&mut self, config: &Config, root: &Path, path: PathBuf, with_rejected: bool) {
+    fn sort_in(&mut self, filter: &PathFilter, path: PathBuf, with_rejected: bool) {
         if Config::is_config_file(&path) {
             // No list turned it away, so there is no key to name.
             return;
         }
-        if config.checks(&path, root) {
-            self.selected.push(path);
-        } else if with_rejected {
-            let by = if !config.admits_type(&path) {
-                RejectedBy::FileTypes
-            } else if config.includes(&path, root) {
-                RejectedBy::Exclude
-            } else {
-                RejectedBy::Include
-            };
-            self.rejected.push((path, by));
+        match filter.rejected_by(&path) {
+            None => self.selected.push(path),
+            Some(by) if with_rejected => self.rejected.push((path, by)),
+            Some(_) => {}
         }
     }
 

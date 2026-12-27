@@ -17,6 +17,7 @@ use lang_check::names::NameFilter;
 use lang_check::near_words::is_near;
 use lang_check::orchestrator::{CheckContext, too_large};
 use lang_check::packs::{self, PackRegistry, catalogue};
+use lang_check::path_filter::PathFilter;
 use lang_check::selection::select_files;
 use lang_check::sls::SchemaRegistry;
 use lang_check::suppression::{InlineDirectives, SuppressionContext, retain_visible};
@@ -528,7 +529,8 @@ fn files_to_check(path: &Path, pinned_lang: Option<&str>, config: &Config) -> Re
         files.sort_unstable();
         files.dedup();
     }
-    files.retain(|file| config.checks(file, &workspace_root));
+    let filter = PathFilter::new(config, &workspace_root);
+    files.retain(|file| filter.checks(file));
     Ok(files)
 }
 
@@ -566,6 +568,16 @@ fn ensure_exists(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Say that nothing under `path` is checked, which looks like a clean result otherwise.
+fn warn_no_files(path: &Path) {
+    eprintln!(
+        "{} no files to check at {}: none of a known type, or the config's include, exclude or \
+         file_types leaves them all out. `language-check config files --skipped` says which.",
+        style("warning:").yellow(),
+        path.display()
+    );
+}
+
 async fn check_path(
     path: PathBuf,
     // The language `--lang` pinned, or None to take each file's own.
@@ -586,6 +598,9 @@ async fn check_path(
             println!("{}", why_not_checked(&path));
         }
         return Ok(report.severities);
+    }
+    if files.is_empty() {
+        warn_no_files(&path);
     }
 
     let bar = progress_bar(&files, pretty);
@@ -734,11 +749,7 @@ async fn unknown_words(
     let pinned = lang.map(|l| lang_check::languages::resolve_language_id(&l).to_string());
     let files = files_to_check(path, pinned.as_deref(), &config)?;
     if files.is_empty() {
-        eprintln!(
-            "{} no files to check at {}: none of a known type, or all excluded by the config",
-            style("warning:").yellow(),
-            path.display()
-        );
+        warn_no_files(path);
     }
 
     let mut orchestrator = Orchestrator::new(config.clone());

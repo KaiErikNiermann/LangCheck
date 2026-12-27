@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use tracing::warn;
 
+use crate::path_filter::{PathFilter, pattern_problem};
+
 #[derive(Debug, Serialize, Deserialize, JsonSchema, Clone)]
 pub struct Config {
     /// The workspace this is the config of. Not a key of the file: it is where the engines'
@@ -29,6 +31,9 @@ pub struct Config {
     /// selects, exclude subtracts from the selection -- so narrowing to
     /// `docs/**` and then dropping `docs/_build/**` needs no knowledge of
     /// what else is in the tree.
+    ///
+    /// `*` and `?` stay within one folder and `**` goes through any number of
+    /// them; `docs`, `docs/` and `./docs` are everything in that folder.
     #[serde(default)]
     pub include: Vec<String>,
     /// Which file types to check, as extensions without the leading dot.
@@ -43,7 +48,7 @@ pub struct Config {
     /// because `.md` is how half of everyone will write it.
     #[serde(default)]
     pub file_types: Vec<String>,
-    /// Paths not to check, as workspace-relative globs.
+    /// Paths not to check, as workspace-relative globs, written as in `include`.
     ///
     /// The built-in list is always in force; anything written here is added
     /// to it. Replacing it instead was the obvious reading and the wrong one:
@@ -980,9 +985,9 @@ fn default_exclude() -> Vec<String> {
         "**/venv/**".to_string(),
         "**/.tox/**".to_string(),
         "**/.mypy_cache/**".to_string(),
-        "*.min.js".to_string(),
-        "*.min.css".to_string(),
-        "*.bundle.js".to_string(),
+        "**/*.min.js".to_string(),
+        "**/*.min.css".to_string(),
+        "**/*.bundle.js".to_string(),
         "package-lock.json".to_string(),
         "yarn.lock".to_string(),
         "pnpm-lock.yaml".to_string(),
@@ -1020,16 +1025,11 @@ impl Config {
 
     /// Whether `exclude` covers this path.
     ///
-    /// `path` may be absolute or already relative to `workspace_root`; it is
-    /// reduced to the workspace-relative form the patterns are written
-    /// against, because `node_modules/**` is how a user thinks about it and
-    /// an absolute path would never match.
-    ///
-    /// An unparseable pattern excludes nothing. Refusing to check a file
-    /// because a glob had a typo is the worse of the two failures.
+    /// Relative to the workspace, as [`PathFilter`] reads the patterns. To ask about
+    /// many files, make one of those.
     #[must_use]
     pub fn excludes(&self, path: &Path, workspace_root: &Path) -> bool {
-        matches_any(&self.exclude, path, workspace_root)
+        PathFilter::new(self, workspace_root).excludes(path)
     }
 
     /// Whether `include` selects this path.
@@ -1038,7 +1038,7 @@ impl Config {
     /// the key behaves as it always did.
     #[must_use]
     pub fn includes(&self, path: &Path, workspace_root: &Path) -> bool {
-        self.include.is_empty() || matches_any(&self.include, path, workspace_root)
+        PathFilter::new(self, workspace_root).includes(path)
     }
 
     /// Whether `file_types` admits this path's extension.
@@ -1064,34 +1064,8 @@ impl Config {
     /// whatever the lists say.
     #[must_use]
     pub fn checks(&self, path: &Path, workspace_root: &Path) -> bool {
-        !Self::is_config_file(path)
-            && self.admits_type(path)
-            && self.includes(path, workspace_root)
-            && !self.excludes(path, workspace_root)
+        PathFilter::new(self, workspace_root).checks(path)
     }
-}
-
-/// Whether any of `patterns` matches `path`, relative to the workspace.
-///
-/// Separators are normalised because the patterns are written with `/` --
-/// `node_modules/**` is how anyone writes it, on any platform -- while the
-/// path arrives with the platform's own. Without this, `exclude` matched
-/// nothing at all on Windows and said nothing about why.
-fn matches_any(patterns: &[String], path: &Path, workspace_root: &Path) -> bool {
-    if patterns.is_empty() {
-        return false;
-    }
-    let relative = path.strip_prefix(workspace_root).unwrap_or(path);
-    let as_text = relative.to_string_lossy().replace('\\', "/");
-    let options = glob::MatchOptions {
-        require_literal_separator: false,
-        require_literal_leading_dot: false,
-        case_sensitive: true,
-    };
-    patterns
-        .iter()
-        .filter_map(|pattern| glob::Pattern::new(pattern).ok())
-        .any(|pattern| pattern.matches_with(&as_text, options))
 }
 
 impl Config {
@@ -1309,6 +1283,11 @@ impl Config {
             })
             .collect();
         out.sort();
+        for (list, patterns) in [("include", &self.include), ("exclude", &self.exclude)] {
+            out.extend(patterns.iter().enumerate().filter_map(|(index, pattern)| {
+                Some((format!("{list}.{index}"), pattern_problem(pattern)?))
+            }));
+        }
         let typst = self.typst.issues().into_iter();
         out.extend(typst.map(|(key, message)| (key.to_string(), message)));
         out
@@ -2082,18 +2061,41 @@ dictionaries:
     }
 
     #[test]
-    fn a_star_crosses_directory_separators_in_both_lists() {
-        // Pinned because it is the one place these globs differ from a
-        // type-checker's, and the difference decides what `include: ["*.md"]`
-        // means: every Markdown file in the tree, not the ones beside the
-        // config. Write `docs/**` to anchor.
-        let config = Config {
+    fn a_star_stays_in_its_folder_in_both_lists() {
+        let root = Path::new("/ws");
+        let include = Config {
             include: vec!["*.md".to_string()],
-            exclude: Vec::new(),
             ..Config::default()
         };
+        assert!(include.checks(&root.join("note.md"), root));
+        assert!(!include.checks(&root.join("deep/note.md"), root));
+        let exclude = Config {
+            exclude: vec!["*.md".to_string()],
+            ..Config::default()
+        };
+        assert!(!exclude.checks(&root.join("note.md"), root));
+        assert!(exclude.checks(&root.join("deep/note.md"), root));
+    }
+
+    #[test]
+    fn the_built_in_excludes_of_file_names_hold_in_every_folder() {
         let root = Path::new("/ws");
-        assert!(config.checks(&root.join("deep/nested/note.md"), root));
+        for name in ["a.min.js", "a.min.css", "a.bundle.js"] {
+            assert!(Config::default().excludes(&root.join(name), root), "{name}");
+            let deep = root.join("web/lib").join(name);
+            assert!(Config::default().excludes(&deep, root), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_pattern_that_cannot_be_read_is_an_issue_at_its_place() {
+        let config = Config {
+            include: vec!["docs".into(), "/docs".into()],
+            exclude: vec!["docs/[ab".into()],
+            ..Config::default()
+        };
+        let keys: Vec<String> = config.issues().into_iter().map(|(key, _)| key).collect();
+        assert_eq!(keys, ["include.1", "exclude.0"]);
     }
 
     #[test]
