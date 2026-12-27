@@ -1,4 +1,3 @@
-
 use crate::config::Config;
 
 /// Built-in file extension → canonical language ID mappings.
