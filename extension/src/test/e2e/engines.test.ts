@@ -9,11 +9,14 @@ import * as assert from 'node:assert';
 import * as vscode from 'vscode';
 
 import { startFakeLanguageTool } from '../fakeLanguageTool';
-import { eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
+import { codeActions, eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
 
 const BUDGET_MS = 45_000;
 const CONFIG = '.languagecheck.yaml';
 const SCRIPT = 'tools/check.sh';
+const NO_BREAK_SPACE = '\u00a0';
+const OPENING_QUOTE = '\u201c';
+const CLOSING_QUOTE = '\u201d';
 
 const read = async (file: string): Promise<string> =>
     Buffer.from(await vscode.workspace.fs.readFile(fixture(file))).toString('utf8');
@@ -49,6 +52,43 @@ suite('other checkers', () => {
                     languageTool.read.slice(before).find(sent => sent.includes('late')), BUDGET_MS);
                 assert.strictEqual(text.trim(), 'We sent the letter today and unbelievably late.', file);
             }
+        } finally {
+            await writeWatched(CONFIG, config);
+            await languageTool.close();
+        }
+    });
+
+    test('Typst sets straight quotes itself and writes a no-break space as a tilde', async () => {
+        const config = await read(CONFIG);
+        const languageTool = await startFakeLanguageTool({
+            finds: [
+                { text: 'z.B.', ruleId: 'ABKUERZUNG_LEERZEICHEN', issueType: 'typographical', replacements: [`z.${NO_BREAK_SPACE}B.`] },
+                { text: '"Kiwi"', ruleId: 'EN_QUOTES', issueType: 'typographical', replacements: [`${OPENING_QUOTE}Kiwi${CLOSING_QUOTE}`] },
+            ],
+        });
+        const underlined = async (file: string, count: number): Promise<vscode.Diagnostic[]> => {
+            const document = await openInEditor(fixture(file));
+            return eventually(`${count} findings in ${file}`, () => {
+                const found = ourDiagnostics(document.uri);
+                const fromLanguageTool = found.length === count
+                    && found.every(d => d.message.includes(' on '));
+                return fromLanguageTool ? found : undefined;
+            }, BUDGET_MS);
+        };
+        try {
+            await writeWatched(
+                CONFIG,
+                `engines:\n  harper: false\n  languagetool:\n    enabled: true\n    url: "${languageTool.url}"\n`,
+            );
+            // Markdown prints what is typed, so the quotes there are a finding.
+            await underlined('written.md', 2);
+            const [spacing] = await underlined('written.typ', 1);
+            assert.ok(spacing);
+            const uri = fixture('written.typ');
+            const document = await openInEditor(uri);
+            assert.strictEqual(document.getText(spacing.range), 'z.B.');
+            const titles = (await codeActions(uri, spacing.range)).map(action => action.title);
+            assert.ok(titles.includes('Fix: "z.~B."'), JSON.stringify(titles));
         } finally {
             await writeWatched(CONFIG, config);
             await languageTool.close();
