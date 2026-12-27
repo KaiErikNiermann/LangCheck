@@ -27,17 +27,22 @@ impl std::fmt::Debug for WordsLike {
     }
 }
 
+/// The places of the pairs whose model gives the word nothing.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Idle {
+    /// The model is no entry of the dictionary.
+    pub unknown: Vec<usize>,
+    /// The model is an entry that has no other form and is in no compound.
+    pub formless: Vec<usize>,
+}
+
 impl WordsLike {
-    /// The `pairs` of a word and its model in `pack`, and the places of the pairs whose
-    /// model is no entry of the dictionary.
+    /// The `pairs` of a word and its model in `pack`, and which of them are of no use.
     ///
     /// # Errors
     ///
     /// When the pack cannot be read or parsed.
-    pub fn new(
-        pack: &ResolvedPack,
-        pairs: &[(String, String)],
-    ) -> Result<(Self, Vec<usize>), PackError> {
+    pub fn new(pack: &ResolvedPack, pairs: &[(String, String)]) -> Result<(Self, Idle), PackError> {
         let malformed = |detail: String| PackError::Malformed {
             path: pack.aff.clone(),
             detail,
@@ -47,31 +52,45 @@ impl WordsLike {
             |dic: &str| spellbook::Dictionary::new(&aff, dic).map_err(|e| malformed(e.to_string()));
         let without = parse(&dic)?;
 
-        let plurals: Vec<(String, String)> = if primary_subtag(&pack.language) == "de" {
+        let plurals: Vec<(usize, (String, String))> = if primary_subtag(&pack.language) == "de" {
             pairs
                 .iter()
-                .flat_map(|(word, model)| umlaut_plurals(word, model))
+                .enumerate()
+                .flat_map(|(index, (word, model))| {
+                    let plurals = umlaut_plurals(word, model).into_iter();
+                    plurals.map(move |plural| (index, plural))
+                })
                 // `Läufer` is no plural of `Lauf`: it has a genitive, as a noun of its own.
-                .filter(|(_, plural)| !without.check(&format!("{plural}s")))
+                .filter(|(_, (_, plural))| !without.check(&format!("{plural}s")))
                 .collect()
         } else {
             Vec::new()
         };
+        let of_plurals = plurals.iter().map(|(_, pair)| pair);
         let models = pairs
             .iter()
-            .chain(&plurals)
+            .chain(of_plurals)
             .flat_map(|(_, model)| [Some(model.clone()), with_other_first_case(model)])
             .flatten();
         let flags = flags_of(&dic, models);
         let mut lines = Vec::new();
-        let mut unknown = Vec::new();
-        for (index, (word, model)) in pairs.iter().chain(&plurals).enumerate() {
+        let mut idle = Idle::default();
+        let mut brings = vec![false; pairs.len()];
+        let restricting = Restricting::of(&aff);
+        let of_pairs = pairs
+            .iter()
+            .enumerate()
+            .map(|(index, pair)| (index, pair, false));
+        let of_plurals = plurals.iter().map(|(index, pair)| (*index, pair, true));
+        for (index, (word, model), plural) in of_pairs.chain(of_plurals) {
             let Some(own) = flags.get(model).filter(|entries| !entries.is_empty()) else {
-                if index < pairs.len() {
-                    unknown.push(index);
+                if !plural {
+                    idle.unknown.push(index);
                 }
                 continue;
             };
+            // A plural with an umlaut is a form by itself.
+            brings[index] |= plural || own.iter().any(|flags| !restricting.are_all_of(flags));
             lines.extend(own.iter().map(|flags| format!("{word}/{flags}")));
             // German lists `haus` beside `Haus`, for the end of a compound. An entry
             // that is a word by itself (`Arm` and `arm`) is another word.
@@ -80,9 +99,14 @@ impl WordsLike {
                 && !without.check(&model)
             {
                 let entries = flags.get(&model).into_iter().flatten();
+                let before = lines.len();
                 lines.extend(entries.map(|flags| format!("{word}/{flags}")));
+                brings[index] |= lines.len() > before;
             }
         }
+        idle.formless = (0..pairs.len())
+            .filter(|index| !brings[*index] && !idle.unknown.contains(index))
+            .collect();
 
         let alone = parse(&format!("{}\n{}\n", lines.len(), lines.join("\n")))?;
         let mut with = without.clone();
@@ -96,7 +120,7 @@ impl WordsLike {
                 with,
                 cut_off: super::cut_off(&dic),
             },
-            unknown,
+            idle,
         ))
     }
 
@@ -111,6 +135,79 @@ impl WordsLike {
     #[must_use]
     pub fn accepts(&self, word: &str) -> bool {
         self.alone.check(word) || (self.with.check(word) && !self.without.check(word))
+    }
+}
+
+/// The flags of a dictionary that only restrict a word: they give it no form, and let it
+/// into no compound.
+struct Restricting {
+    flags: Vec<String>,
+    kind: FlagKind,
+    /// What `AF` lines number: an entry then has the number and not the flags.
+    aliases: Vec<String>,
+}
+
+/// How flags are written one after the other, from the `FLAG` line.
+enum FlagKind {
+    Letter,
+    TwoLetters,
+    Number,
+}
+
+impl Restricting {
+    fn of(aff: &str) -> Self {
+        const NAMES: &[&str] = &[
+            "FORBIDDENWORD",
+            "KEEPCASE",
+            "NEEDAFFIX",
+            "NOSUGGEST",
+            "ONLYINCOMPOUND",
+            "WARN",
+        ];
+        let mut found = Self {
+            flags: Vec::new(),
+            kind: FlagKind::Letter,
+            aliases: Vec::new(),
+        };
+        for line in aff.lines() {
+            let mut fields = line.split_whitespace();
+            let (Some(name), Some(value)) = (fields.next(), fields.next()) else {
+                continue;
+            };
+            match name {
+                "FLAG" if value.eq_ignore_ascii_case("long") => found.kind = FlagKind::TwoLetters,
+                "FLAG" if value.eq_ignore_ascii_case("num") => found.kind = FlagKind::Number,
+                "AF" => found.aliases.push(value.to_string()),
+                name if NAMES.contains(&name) => found.flags.push(value.to_string()),
+                _ => {}
+            }
+        }
+        found
+    }
+
+    /// Whether `flags`, as an entry has them, are nothing but such flags. A flag that is
+    /// not known counts as one that does something.
+    fn are_all_of(&self, flags: &str) -> bool {
+        // The first `AF` line has their number, so the aliases count from 1.
+        let flags = match flags.parse::<usize>() {
+            Ok(alias) if !self.aliases.is_empty() => {
+                self.aliases.get(alias).map_or(flags, String::as_str)
+            }
+            _ => flags,
+        };
+        let known = |flag: &str| self.flags.iter().any(|known| known == flag);
+        match self.kind {
+            FlagKind::Letter => flags
+                .chars()
+                .all(|flag| known(flag.encode_utf8(&mut [0; 4]))),
+            FlagKind::TwoLetters => {
+                let letters: Vec<char> = flags.chars().collect();
+                letters
+                    .chunks(2)
+                    .all(|flag| known(&flag.iter().collect::<String>()))
+            }
+            FlagKind::Number => flags.is_empty() || flags.split(',').all(known),
+        }
     }
 }
 
@@ -215,7 +312,11 @@ mod tests {
         Mann/Sx\nMänner/x\nmänner/oz\nHof/S\nHöfe\nVogel\nVögel\nSaal\nSäle\nArzt\nÄrzte\n\
         Lauf\nLäufe\nLäufer\nLäufers\nBar\nBär\nBaum\nBäume\nFreund\nFreunde\n";
 
-    fn like(pairs: &[(&str, &str)]) -> (WordsLike, Vec<usize>) {
+    fn like(pairs: &[(&str, &str)]) -> (WordsLike, Idle) {
+        like_in(AFF, DIC, pairs)
+    }
+
+    fn like_in(aff: &str, dic: &str, pairs: &[(&str, &str)]) -> (WordsLike, Idle) {
         let dir = tempfile::tempdir().unwrap();
         let pack = ResolvedPack {
             language: "de".to_string(),
@@ -224,8 +325,8 @@ mod tests {
             dic: dir.path().join("de_DE.dic"),
             source: PackSource::Configured,
         };
-        std::fs::write(&pack.aff, AFF).unwrap();
-        std::fs::write(&pack.dic, DIC).unwrap();
+        std::fs::write(&pack.aff, aff).unwrap();
+        std::fs::write(&pack.dic, dic).unwrap();
         let pairs: Vec<_> = pairs
             .iter()
             .map(|(word, model)| ((*word).to_string(), (*model).to_string()))
@@ -249,7 +350,7 @@ mod tests {
             ("Zorblauf", "Lauf", &["Zorbläufe"]),
         ] {
             let (words, unknown) = like(&[(word, model)]);
-            assert_eq!(unknown, [0usize; 0], "{word}");
+            assert_eq!(unknown, Idle::default(), "{word}");
             for form in forms {
                 assert!(words.accepts(form), "{form}");
             }
@@ -273,7 +374,7 @@ mod tests {
     #[test]
     fn a_word_gets_the_forms_and_the_compounds_of_its_model() {
         let (words, unknown) = like(&[("Zorbhaus", "Haus")]);
-        assert!(unknown.is_empty());
+        assert_eq!(unknown, Idle::default());
         for word in [
             "Zorbhaus",
             "ZORBHAUS",
@@ -312,8 +413,55 @@ mod tests {
 
     #[test]
     fn a_model_without_an_entry_is_told_apart() {
-        let (words, unknown) = like(&[("Quux", "Blorp"), ("Zorbtür", "Tür")]);
-        assert_eq!(unknown, [0]);
+        let (words, idle) = like(&[("Quux", "Blorp"), ("Zorbtür", "Tür")]);
+        assert_eq!((idle.unknown, idle.formless), (vec![0], vec![]));
         assert!(words.accepts("Zorbtür") && !words.accepts("Quux"));
+    }
+
+    #[test]
+    fn a_model_that_brings_nothing_is_told_apart() {
+        for (word, model, formless) in [
+            ("Zorbalt", "alt", true),
+            // Compounds only.
+            ("Zorbtür", "Tür", false),
+            // A plural that is an entry of its own.
+            ("Zorbsaal", "Saal", false),
+            // Its forms are those of the entry with the other first letter.
+            ("Zorbhaus", "Haus", false),
+        ] {
+            let (_, idle) = like(&[(word, model)]);
+            assert_eq!(idle.unknown, [] as [usize; 0], "{model}");
+            assert_eq!(idle.formless == [0], formless, "{model}");
+        }
+    }
+
+    #[test]
+    fn flags_that_only_restrict_bring_nothing() {
+        const RULES: &str = "SFX S Y 1\nSFX S 0 s .\n";
+        // How flags are written, and an entry that is only restricted, one with a form too,
+        // and one with a flag the file does not explain.
+        for (head, restricted, inflected, unexplained) in [
+            ("NOSUGGEST n\nKEEPCASE w\n", "nw", "nS", "nq"),
+            ("FLAG UTF-8\nNOSUGGEST ñ\n", "ñ", "ñS", "ñq"),
+            (
+                "FLAG long\nNOSUGGEST nn\nKEEPCASE ww\n",
+                "nnww",
+                "nnSS",
+                "nnSn",
+            ),
+            ("FLAG num\nNOSUGGEST 1\nKEEPCASE 22\n", "1,22", "1,7", "1,2"),
+            ("NOSUGGEST n\nAF 3\nAF n\nAF nS\nAF nq\n", "1", "2", "3"),
+        ] {
+            let rules = match head {
+                h if h.contains("long") => RULES.replace(" S ", " SS "),
+                h if h.contains("num") => RULES.replace(" S ", " 7 "),
+                _ => RULES.to_string(),
+            };
+            let dic = format!("3\none/{restricted}\ntwo/{inflected}\nsix/{unexplained}\n");
+            let pairs = [("xone", "one"), ("xtwo", "two"), ("xsix", "six")];
+            let (words, idle) = like_in(&format!("SET UTF-8\n{head}{rules}"), &dic, &pairs);
+            assert_eq!(idle.formless, [0], "{head}");
+            assert!(words.accepts("xtwos") && !words.accepts("xones"), "{head}");
+        }
     }
 }

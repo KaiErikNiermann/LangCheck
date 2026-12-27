@@ -60,6 +60,26 @@ suite('word lists for one language', () => {
         await settlesTo(['Blorp', 'Zorbhasu', 'Zorbhaus', 'Zorbhauser', 'Zorbhäuser', 'Zorbhauses']);
     });
 
+    test('a model word that brings nothing is marked with the reason, and one that helps is not', async () => {
+        await settlesTo(BASELINE);
+        // In the dictionary of the fixture `steht` has no flags, and `foo` is not in it.
+        await writeWatched(LIST, 'Zorbhaus/Haus\nZorbfoo/foo\nZorbung/steht\n*Blorp\n');
+        const marks = await eventually('two marked lines', () => {
+            const found = ourDiagnostics(fixture(LIST));
+            return found.length === 2 ? found : undefined;
+        }, BUDGET_MS);
+        const [unknown, formless] = [...marks].sort((a, b) => a.range.start.line - b.range.start.line);
+        assert.strictEqual(unknown!.range.start.line, 1);
+        assert.ok(unknown!.message.includes('no entry of the "de" dictionary'), unknown!.message);
+        assert.strictEqual(formless!.range.start.line, 2);
+        assert.ok(formless!.message.includes('no other forms in the "de" dictionary'), formless!.message);
+        await vscode.workspace.openTextDocument(fixture(LIST));
+        for (const { range } of marks) {
+            const titles = (await codeActions(fixture(LIST), range)).map(action => action.title);
+            assert.ok(!titles.some(title => title.startsWith('Install')), JSON.stringify(titles));
+        }
+    });
+
     test('a slip in a listed word is offered that word first', async () => {
         await settlesTo(BASELINE);
         const titles = await eventually('a fix for the slip', async () => {

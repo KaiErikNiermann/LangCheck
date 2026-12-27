@@ -377,7 +377,7 @@ A `dictionary.txt` that is a link to a file outside the workspace is read, and n
 | `*Quuxs`         | Never this word, whatever another list says                             |
 
 - Capitals count. `quux` also accepts `Quux` and `QUUX`; `Quux` accepts itself and `QUUX`, and `quux` is reported.
-- The model word after `/` is any known word that behaves the same way, in its base form.
+- The model word after `/` is any known word that behaves the same way, in its base form. A line whose model word is not in the dictionary, or has no other forms there, is reported: only the word as written is accepted then.
 - The language says how a model word inflects, and nothing more. The words are accepted in every passage, whatever its language.
 - `*` stops LangCheck from accepting a word. It does not make an engine report a word it knows.
 - A line that cannot work is reported with its line number, on the command line and in the server log.

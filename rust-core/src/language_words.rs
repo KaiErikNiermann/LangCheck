@@ -235,7 +235,7 @@ impl LanguageWords {
         let loaded = packs
             .resolve(tag)
             .and_then(|pack| Ok((WordsLike::new(&pack, &pairs)?, pack)));
-        let ((words, unknown), pack) = match loaded {
+        let ((words, idle), pack) = match loaded {
             Ok(loaded) => loaded,
             Err(error) => {
                 problems.push(WordListProblem {
@@ -266,13 +266,25 @@ impl LanguageWords {
                 ..WordListProblem::of_lines(path, lines, message)
             });
         } else {
-            problems.extend(unknown.into_iter().map(|index| {
-                let why = format!(
-                    "the model word is no entry of the \"{tag}\" dictionary; use one in its \
-                     base form{AS_WRITTEN}"
+            let mut report = |index: usize, why: String| {
+                let why = format!("{why}{AS_WRITTEN}");
+                problems.push(WordListProblem::of_lines(path, vec![lines[index]], why));
+            };
+            for index in idle.unknown {
+                report(
+                    index,
+                    format!(
+                        "the model word is no entry of the \"{tag}\" dictionary; use one in its \
+                         base form"
+                    ),
                 );
-                WordListProblem::of_lines(path, vec![lines[index]], why)
-            }));
+            }
+            for index in idle.formless {
+                report(
+                    index,
+                    format!("the model word has no other forms in the \"{tag}\" dictionary"),
+                );
+            }
         }
         self.like.push(Arc::new(words));
     }
