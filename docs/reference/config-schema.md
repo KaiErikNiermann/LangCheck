@@ -188,6 +188,14 @@ naming an existing pair under `dictionary_paths`.
 |-----------|----------|------------------------------------------|
 | `severity`| `string` | `"error"`, `"warning"`, `"info"` (or `"information"`), `"hint"`, or `"off"`. Any other name is reported and the rule keeps its own |
 
+What the checker says about itself has rules too, and can be switched off the same way:
+
+| Rule | Said when |
+|------|-----------|
+| `languagecheck.no-provider` | No enabled engine reads the language of a passage |
+| `languagecheck.engine-error` | Every engine failed on a passage |
+| `languagecheck.file-too-large` | The file is over `performance.max_file_size` |
+
 ## Auto-Fix
 
 | Field        | Type     | Required | Description                         |
@@ -203,7 +211,7 @@ naming an existing pair under `dictionary_paths`.
 |-----------------------|----------|---------|--------------------------------------|
 | `high_performance_mode`| `bool`  | `false` | Check with Harper alone: no LanguageTool, Vale, proselint, Hunspell, external provider or WASM plugin |
 | `debounce_ms`          | `number`| `500`   | Delay after the last keystroke, in milliseconds; `0` checks every change |
-| `max_file_size`        | `number`| `0`     | Max file size in bytes (0=unlimited)|
+| `max_file_size`        | `number`| `0`     | The largest file that is checked, in bytes (`0` = any). A larger one is not checked, and a `languagecheck.file-too-large` finding on its first line says so |
 | `result_cache_entries` | `number`| `131072`| Engine answers kept, keyed by the prose that produced them; `0` disables |
 | `max_range_bytes`      | `number`| `2048`  | Longest prose range handed on; longer ones split at sentence bounds. `0` disables |
 

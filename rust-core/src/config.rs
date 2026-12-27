@@ -314,7 +314,8 @@ pub struct PerformanceConfig {
     /// whatever it is handed, whenever it is handed it.
     #[serde(default = "default_debounce_ms")]
     pub debounce_ms: u64,
-    /// Maximum file size in bytes to check (0 = unlimited).
+    /// The largest file that is checked, in bytes (0 = any). A larger one is not checked
+    /// at all, and says so.
     #[serde(default)]
     pub max_file_size: usize,
     /// How many engine answers to keep, keyed by the prose that produced them.

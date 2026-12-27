@@ -33,7 +33,7 @@
 
 **Solutions:**
 1. Set `performance.high_performance_mode: true` in `.languagecheck.yaml` to check with Harper alone. The VS Code setting of a similar name only simplifies the SpeedFix panel.
-2. Set `performance.max_file_size` to skip large files.
+2. Set `performance.max_file_size` to leave large files unchecked.
 3. Add large directories to `exclude` patterns.
 
 ### SpeedFix panel is blank

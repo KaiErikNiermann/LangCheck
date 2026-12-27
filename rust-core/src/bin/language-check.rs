@@ -15,7 +15,7 @@ use lang_check::dictionary::{AddError, Added, Dictionary};
 use lang_check::morphology::AffixAnalyzer;
 use lang_check::names::NameFilter;
 use lang_check::near_words::is_near;
-use lang_check::orchestrator::CheckContext;
+use lang_check::orchestrator::{CheckContext, too_large};
 use lang_check::packs::{self, PackRegistry, catalogue};
 use lang_check::selection::select_files;
 use lang_check::sls::SchemaRegistry;
@@ -629,6 +629,11 @@ async fn visible_findings(
     suppression: &CliSuppression,
     schema_registry: &SchemaRegistry,
 ) -> Result<(Vec<prose::ProseRange>, Vec<Diagnostic>)> {
+    if let Some(mut said) = too_large(orchestrator.get_config(), text) {
+        let directives = InlineDirectives::parse(text);
+        retain_visible(&mut said, text, &suppression.context(&directives));
+        return Ok((Vec::new(), said));
+    }
     let ranges = prose::extract_with_fallback(
         text,
         lang,
@@ -947,6 +952,12 @@ async fn fix_file(
 ) -> Result<()> {
     let mut text = fs::read_to_string(path)?;
     println!("Fixing {}...", style(path.to_string_lossy()).cyan());
+    if let Some(said) = too_large(orchestrator.get_config(), &text) {
+        for notice in said {
+            println!("  {}", notice.message);
+        }
+        return Ok(());
+    }
 
     let mut total_fixes = 0;
     let mut skipped = 0;

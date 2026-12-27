@@ -297,25 +297,8 @@ impl Orchestrator {
         language: &str,
         context: &CheckContext,
     ) -> Result<Vec<Vec<Diagnostic>>> {
-        // Texts over max_file_size are skipped, but keep their slot so the
-        // caller's results still line up one-to-one with its inputs.
-        let max = self.config.performance.max_file_size;
-        let skipped: Vec<bool> = texts
-            .iter()
-            .map(|t| max > 0 && t.text.len() > max)
-            .collect();
-        let subset: Option<Vec<Passage>> = skipped.iter().any(|&s| s).then(|| {
-            texts
-                .iter()
-                .zip(&skipped)
-                .filter(|&(_, &s)| !s)
-                .map(|(t, _)| t.clone())
-                .collect()
-        });
-        let batch: &[Passage] = subset.as_deref().unwrap_or(texts);
-
         let spell_language = language.to_string();
-        let mut per_text: Vec<Vec<Diagnostic>> = vec![Vec::new(); batch.len()];
+        let mut per_text: Vec<Vec<Diagnostic>> = vec![Vec::new(); texts.len()];
         let mut engines_ran = 0u32;
         // Engines that ran and failed outright, with why. A failure that only
         // reaches the log leaves the prose looking checked and clean, which is
@@ -341,10 +324,10 @@ impl Orchestrator {
 
             // Serve what this engine has already answered for and ask only for
             // the rest. On a keystroke that is one range out of a hundred.
-            let mut results: Vec<Option<Result<Vec<Diagnostic>>>> = Vec::with_capacity(batch.len());
+            let mut results: Vec<Option<Result<Vec<Diagnostic>>>> = Vec::with_capacity(texts.len());
             let mut misses: Vec<Passage> = Vec::new();
             let mut miss_slots: Vec<usize> = Vec::new();
-            for (slot, text) in batch.iter().enumerate() {
+            for (slot, text) in texts.iter().enumerate() {
                 let cached = self.results.get(engine_name, &spell_language, text);
                 if cached.is_none() {
                     miss_slots.push(slot);
@@ -352,7 +335,7 @@ impl Orchestrator {
                 }
                 results.push(cached.map(Ok));
             }
-            let hits = batch.len() - misses.len();
+            let hits = texts.len() - misses.len();
 
             let fresh = if misses.is_empty() {
                 Vec::new()
@@ -365,7 +348,7 @@ impl Orchestrator {
                     self.results.put(
                         engine_name,
                         &spell_language,
-                        &batch[slot],
+                        &texts[slot],
                         diagnostics.clone(),
                     );
                 }
@@ -458,66 +441,99 @@ impl Orchestrator {
             // English) and one that declines it on the wire (LanguageTool
             // without the language module).
             if engines_ran == 0 && all_diagnostics.is_empty() {
-                all_diagnostics.push(Diagnostic {
-                    start_byte: 0,
-                    end_byte: 0,
-                    message: format!(
+                all_diagnostics.extend(notice(
+                    &self.config,
+                    "languagecheck.no-provider",
+                    Severity::Information,
+                    format!(
                         "No enabled engine reads \"{spell_language}\", \
                          so this passage went unchecked."
                     ),
-                    suggestions: Vec::new(),
-                    rule_id: "languagecheck.no-provider".to_string(),
-                    severity: Severity::Information as i32,
-                    unified_id: "languagecheck.no-provider".to_string(),
-                    confidence: 1.0,
+                    &spell_language,
                     // Carried rather than left for the editor to recover from
                     // the message: a tag parsed out of prose is exactly where a
                     // spurious install prompt would come from.
-                    language: spell_language.clone(),
-                    pack_installable: installable,
-                });
+                    installable,
+                ));
             } else if !engine_failures.is_empty() && all_diagnostics.is_empty() {
                 // Every engine that took this on failed. Without this the
                 // passage reads as clean and the reason is a line in a log the
                 // user has no reason to open -- a broken dictionary would
                 // silently stop checking a language and look like success.
-                all_diagnostics.push(Diagnostic {
-                    start_byte: 0,
-                    end_byte: 0,
-                    message: format!(
+                all_diagnostics.extend(notice(
+                    &self.config,
+                    "languagecheck.engine-error",
+                    Severity::Warning,
+                    format!(
                         "This passage went unchecked: {}",
                         engine_failures.join("; ")
                     ),
-                    suggestions: Vec::new(),
-                    rule_id: "languagecheck.engine-error".to_string(),
-                    severity: Severity::Warning as i32,
-                    unified_id: "languagecheck.engine-error".to_string(),
-                    confidence: 1.0,
-                    language: spell_language.clone(),
+                    &spell_language,
                     // A pack that is present and broken is not fixed by
                     // fetching it again, so nothing is offered.
-                    pack_installable: false,
-                });
+                    false,
+                ));
             }
             *all_diagnostics = merge_duplicates(std::mem::take(all_diagnostics));
         }
 
-        if subset.is_none() {
-            return Ok(per_text);
-        }
-        // Re-expand: skipped texts get an empty result in their original slot.
-        let mut checked = per_text.into_iter();
-        Ok(skipped
-            .into_iter()
-            .map(|s| {
-                if s {
-                    Vec::new()
-                } else {
-                    checked.next().unwrap_or_default()
-                }
-            })
-            .collect())
+        Ok(per_text)
     }
+}
+
+/// A finding of our own about what was not checked, unless the config switches it off.
+/// It stands at the start of its passage.
+fn notice(
+    config: &Config,
+    rule: &str,
+    severity: Severity,
+    message: String,
+    language: &str,
+    pack_installable: bool,
+) -> Option<Diagnostic> {
+    let mut notice = Diagnostic {
+        message,
+        rule_id: rule.to_string(),
+        unified_id: rule.to_string(),
+        severity: severity as i32,
+        confidence: 1.0,
+        language: language.to_string(),
+        pack_installable,
+        ..Diagnostic::default()
+    };
+    assign_severity(config, &mut notice);
+    (notice.severity != -1).then_some(notice)
+}
+
+/// What is said of a document over `performance.max_file_size`, which is then not
+/// checked, or `None` for one within it. Nothing is said when the config switches the
+/// notice off.
+#[must_use]
+pub fn too_large(config: &Config, text: &str) -> Option<Vec<Diagnostic>> {
+    let max = config.performance.max_file_size;
+    if max == 0 || text.len() <= max {
+        return None;
+    }
+    let mut said = notice(
+        config,
+        "languagecheck.file-too-large",
+        Severity::Information,
+        format!(
+            "This file has {} bytes and `performance.max_file_size` is {max}, so it was not \
+             checked.",
+            text.len()
+        ),
+        &config.engines.spell_language,
+        false,
+    );
+    if let Some(notice) = &mut said {
+        // The first line with text, which is in view when the file is opened.
+        let start = text.len() - text.trim_start().len();
+        let line = text[start..].lines().next().unwrap_or_default().trim_end();
+        let at = |offset: usize| u32::try_from(offset).unwrap_or(u32::MAX);
+        (notice.start_byte, notice.end_byte) = (at(start), at(start + line.len()));
+    }
+    Some(said.into_iter().collect())
 }
 
 /// How severe a severity is, which is not the order the numbers are in.
@@ -872,21 +888,19 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn check_batch_keeps_a_slot_for_oversized_texts() {
-        // Callers zip results against their ranges, so a text skipped for size
-        // must still occupy its position rather than shift everything after it.
+    #[test]
+    fn a_document_is_too_large_as_a_whole_or_not_at_all() {
         let mut config = Config::default();
-        config.performance.max_file_size = 5;
-        let mut orchestrator = orchestrator_with_echo(config);
-        let texts = [
-            "ok".to_string(),
-            "far too long".to_string(),
-            "fine".to_string(),
-        ];
-        let batch = orchestrator.check_batch(&texts, "en-US").await.unwrap();
+        assert_eq!(too_large(&config, &"a".repeat(10_000)), None);
+        config.performance.max_file_size = 12;
+        assert_eq!(too_large(&config, "twelve bytes"), None);
+        let said = too_large(&config, "\nGrößer\nals zwölf\n").unwrap();
+        assert_eq!((said[0].start_byte, said[0].end_byte), (1, 9));
+        assert!(said[0].message.contains("21 bytes"), "{}", said[0].message);
 
-        assert_eq!(messages(&batch), vec![Some("ok"), None, Some("fine")]);
+        let mut off = config_with_rule("languagecheck.file-too-large", "off");
+        off.performance.max_file_size = 12;
+        assert_eq!(too_large(&off, "more than twelve bytes"), Some(Vec::new()));
     }
 
     #[tokio::test]
@@ -1233,6 +1247,29 @@ mod tests {
         let batch = orchestrator.check_batch(&texts, "he").await.unwrap();
         assert_eq!(batch[0][0].unified_id, "languagecheck.no-provider");
         assert!(batch[0][0].message.contains("he"));
+    }
+
+    #[tokio::test]
+    async fn a_notice_has_the_severity_the_config_gives_it() {
+        for (rule, engine) in [
+            (
+                "languagecheck.no-provider",
+                Box::new(DecliningEngine) as Box<dyn Engine + Send>,
+            ),
+            ("languagecheck.engine-error", Box::new(FailingEngine)),
+        ] {
+            let mut orchestrator = Orchestrator::new(config_with_rule(rule, "hint"));
+            orchestrator.engines = vec![engine];
+            let texts = ["alpha".to_string()];
+            let batch = orchestrator.check_batch(&texts, "he").await.unwrap();
+            assert_eq!(batch[0][0].severity, Severity::Hint as i32, "{rule}");
+
+            let engines = std::mem::take(&mut orchestrator.engines);
+            orchestrator.update_config(config_with_rule(rule, "off"));
+            orchestrator.engines = engines;
+            let batch = orchestrator.check_batch(&texts, "he").await.unwrap();
+            assert_eq!(batch, [Vec::new()], "{rule}");
+        }
     }
 
     #[tokio::test]

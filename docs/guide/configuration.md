@@ -156,7 +156,7 @@ Tune performance for large workspaces:
 performance:
   high_performance_mode: false  # Check with Harper alone, no other engine or plugin
   debounce_ms: 300              # VS Code: wait this long after the last keystroke
-  max_file_size: 1048576        # Skip files larger than 1MB (0 = unlimited)
+  max_file_size: 1048576        # Do not check files larger than 1 MB (0 = unlimited)
 ```
 
 ## Long documents

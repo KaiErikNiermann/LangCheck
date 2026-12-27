@@ -108,6 +108,9 @@ async fn process_file_for_indexing(
     let state = state.snapshot();
 
     let text = fs::read_to_string(&file_path).await?;
+    if lang_check::orchestrator::too_large(&state.config, &text).is_some() {
+        return Ok(());
+    }
 
     // Check if file is unchanged since last indexing (cache hit)
     if let Some(file_path_str) = file_path.to_str()
@@ -609,6 +612,20 @@ async fn main() -> Result<()> {
                     if place.is_some_and(|path| !state.selects(&path)) {
                         debug!(id = request_id, file = ?file_path, document = ?document_path, "CheckProse: not selected by config");
                         break 'check Some(response::Payload::CheckProse(CheckResponse::default()));
+                    }
+
+                    if let Some(mut said) =
+                        lang_check::orchestrator::too_large(&state.config, &req.text)
+                    {
+                        // Said once for a check that comes in windows.
+                        said.retain(|_| req.window.is_none_or(|window| window.start_byte == 0));
+                        let directives = InlineDirectives::parse(&req.text);
+                        retain_visible(&mut said, &req.text, &state.suppression(&directives));
+                        break 'check Some(response::Payload::CheckProse(CheckResponse {
+                            diagnostics: said,
+                            window: req.window,
+                            ..Default::default()
+                        }));
                     }
 
                     debug!(

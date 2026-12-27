@@ -233,3 +233,28 @@ fn a_spell_language_from_the_editor_counts_as_one_from_the_config() {
     let found = open(&mut server, &dir.path().join("a.md"), "markdown", text);
     assert_eq!(found, ["recieve"]);
 }
+
+#[test]
+fn a_document_over_the_size_limit_says_that_it_is_not_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = serve(dir.path(), "performance: { max_file_size: 20 }\n");
+    let path = dir.path().join("a.md");
+    let uri = file_uri(&path);
+    let text = "I recieve it.\n\nI recieve it.\n";
+    server.send(
+        &json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+            "textDocument": {
+                "uri": uri, "languageId": "markdown", "version": 1, "text": text,
+            },
+        }}),
+    );
+    let messages = server.until(|m| m["params"]["uri"] == uri.as_str());
+    let found = messages.last().unwrap()["params"]["diagnostics"].clone();
+    let codes: Vec<_> = found
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| &d["code"])
+        .collect();
+    assert_eq!(codes, ["languagecheck.file-too-large"]);
+}

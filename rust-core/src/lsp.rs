@@ -420,6 +420,16 @@ impl Backend {
             return;
         }
 
+        let directives = InlineDirectives::parse(text);
+        if let Some(mut said) = crate::orchestrator::too_large(&state.config, text) {
+            retain_visible(&mut said, text, &state.suppression(&directives));
+            let said = said.iter().map(|d| to_lsp_diagnostic(text, d)).collect();
+            self.client
+                .publish_diagnostics(uri.clone(), said, None)
+                .await;
+            return;
+        }
+
         let extraction = prose::extract_with_fallback(
             text,
             canonical,
@@ -438,7 +448,6 @@ impl Backend {
 
         let mut all_diagnostics: Vec<Diagnostic> = Vec::new();
 
-        let directives = InlineDirectives::parse(text);
         let batch = {
             let mut orch = self.orchestrator.lock().await;
             let units =

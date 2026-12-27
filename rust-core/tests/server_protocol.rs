@@ -669,6 +669,26 @@ fn the_windows_of_a_tiling_add_up_to_the_whole_check() {
 /// bytes) change nothing: ranges start on characters, and are owned by
 /// their start.
 #[test]
+fn a_file_over_the_size_limit_says_so_once_however_it_is_asked_for() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join(".languagecheck.yaml"),
+        "engines: {harper: true}\nperformance: {max_file_size: 50}\n",
+    )
+    .unwrap();
+    let mut child = server();
+    initialize(&mut child, dir.path(), &dir.path().join("index.db"));
+    let said = [(0, 28, "languagecheck.file-too-large".to_string())];
+    let whole = check(&mut child, 10, PARAGRAPHS, None, None);
+    assert_eq!(findings(&whole), said);
+    let first = check(&mut child, 11, PARAGRAPHS, Some((0, 40)), None);
+    assert_eq!(findings(&first), said);
+    let second = check(&mut child, 12, PARAGRAPHS, Some((40, 200)), None);
+    assert_eq!(findings(&second), []);
+    child.kill().ok();
+}
+
+#[test]
 fn windows_cutting_through_characters_still_add_up() {
     const TEXT: &str = "Teh café ☕ opens at nine.\n\nI recieve 😀 the naïve résumé.\n\n日本語の文。 Then seperately, teh end.\n";
     let dir = tempfile::tempdir().expect("tempdir");
