@@ -38,9 +38,16 @@ export function checkedLanguageId(document: vscode.TextDocument): string {
     return LANGUAGE_OF_EXTENSION.get(extensionOf(document)) ?? document.languageId;
 }
 
-/** A glob for every file there is a grammar or a schema for. */
+/**
+ * A glob for every file there is a grammar or a schema for.
+ *
+ * A glob tells `README.MD` from `README.md`, which nothing else here does, so
+ * each letter is written in both cases.
+ */
 export function checkableFilesGlob(schemaExtensions: ReadonlySet<string>): string {
-    const extensions = [...LANGUAGE_OF_EXTENSION.keys(), 'Rnw', ...schemaExtensions];
+    const inAnyCase = (extension: string) =>
+        extension.replace(/[a-z]/giu, letter => `[${letter.toLowerCase()}${letter.toUpperCase()}]`);
+    const extensions = [...LANGUAGE_OF_EXTENSION.keys(), ...schemaExtensions].map(extension => inAnyCase(extension));
     return `**/*.{${extensions.join(',')}}`;
 }
 

@@ -29,13 +29,17 @@ describe('checkedLanguageId', () => {
         expect(core.length).toBeGreaterThan(10);
         for (const [, extension, language] of core) {
             expect([extension, checkedLanguageId(document(`/w/a.${extension}`, 'plaintext'))]).toEqual([extension, language]);
-            expect(checkableFilesGlob(new Set()).split(/[{},]/)).toContain(extension);
+            expect(path.matchesGlob(`w/a.${extension}`, checkableFilesGlob(new Set()))).toBe(true);
         }
     });
 });
 
 it('checkableFilesGlob takes in the extensions schemas add', () => {
-    expect(checkableFilesGlob(new Set(['adoc']))).toMatch(/^\*\*\/\*\.\{md,.*,typ,.*,adoc\}$/);
+    const glob = checkableFilesGlob(new Set(['adoc']));
+    for (const file of ['a.adoc', 'b/a.md', 'README.MD', 'paper.Rnw', 'b/a.Typ']) {
+        expect([file, path.matchesGlob(file, glob)]).toEqual([file, true]);
+    }
+    expect(path.matchesGlob('a.txt', glob)).toBe(false);
 });
 
 describe('isCheckableIn', () => {
