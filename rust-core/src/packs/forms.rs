@@ -9,22 +9,12 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
+use super::flags::{Flag, FlagSyntax};
 use super::like::{WordsLike, umlaut_plurals};
 
 /// More than any entry of a real dictionary has (the German one has hundreds), and
 /// enough to end a pathological `.aff` whose rules multiply with each other.
 const MAX_CANDIDATES: usize = 5_000;
-
-/// A flag of any of Hunspell's `FLAG` types.
-type Flag = u64;
-
-#[derive(Debug, Clone, Copy, Default)]
-enum FlagType {
-    #[default]
-    Single,
-    Long,
-    Number,
-}
 
 /// One character of a condition: `a`, `.`, `[abc]` or `[^abc]`.
 #[derive(Debug)]
@@ -59,9 +49,7 @@ struct Affix {
 /// The affixes of an `.aff` file.
 #[derive(Debug, Default)]
 pub(super) struct AffixRules {
-    flag_type: FlagType,
-    /// The `AF` lines: an entry then names its flags by their number, from 1.
-    aliases: Vec<String>,
+    syntax: FlagSyntax,
     prefixes: HashMap<Flag, Affix>,
     suffixes: HashMap<Flag, Affix>,
 }
@@ -75,24 +63,10 @@ struct Suffixed {
 
 impl AffixRules {
     pub(super) fn parse(aff: &str) -> Self {
-        let mut rules = Self::default();
-        // Both say how flags are written, and may come after the first rule.
-        let mut aliases_header = false;
-        for line in aff.lines() {
-            let mut fields = line.split_whitespace();
-            match fields.next() {
-                Some("FLAG") => match fields.next() {
-                    Some("long") => rules.flag_type = FlagType::Long,
-                    Some("num") => rules.flag_type = FlagType::Number,
-                    _ => {}
-                },
-                Some("AF") if !aliases_header => aliases_header = true,
-                Some("AF") => rules
-                    .aliases
-                    .push(fields.next().unwrap_or_default().to_string()),
-                _ => {}
-            }
-        }
+        let mut rules = Self {
+            syntax: FlagSyntax::of(aff),
+            ..Self::default()
+        };
         for line in aff.lines() {
             rules.parse_affix(line);
         }
@@ -107,7 +81,7 @@ impl AffixRules {
             }
             _ => return,
         };
-        let Some(&flag) = self.flags(flag).first() else {
+        let Some(&[flag]) = self.syntax.flags(flag).as_deref() else {
             return;
         };
         let condition = fields.get(4).copied().unwrap_or(".");
@@ -116,7 +90,7 @@ impl AffixRules {
         let rule = Rule {
             strip: none(second),
             add: none(add),
-            then: self.entry_flags(then),
+            then: self.syntax.of_entry(then).unwrap_or_default(),
             condition: parse_condition(condition),
         };
         let affixes = if suffix {
@@ -138,40 +112,10 @@ impl AffixRules {
         }
     }
 
-    /// The flags written as `text`, by the `FLAG` type of the file.
-    fn flags(&self, text: &str) -> Vec<Flag> {
-        match self.flag_type {
-            FlagType::Single => text.chars().map(Flag::from).collect(),
-            FlagType::Long => text
-                .chars()
-                .collect::<Vec<_>>()
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|two| (Flag::from(two[0]) << 32) | Flag::from(two[1]))
-                .collect(),
-            FlagType::Number => text
-                .split(',')
-                .filter_map(|n| n.trim().parse().ok())
-                .collect(),
-        }
-    }
-
-    /// The flags of an entry or a rule, which may be the number of an `AF` line.
-    fn entry_flags(&self, text: &str) -> Vec<Flag> {
-        if self.aliases.is_empty() {
-            return self.flags(text);
-        }
-        let alias = text.parse::<usize>().ok().and_then(|n| n.checked_sub(1));
-        alias
-            .and_then(|at| self.aliases.get(at))
-            .map_or_else(Vec::new, |flags| self.flags(flags))
-    }
-
     /// Adds to `into` what `stem` with `flags` could be: with a suffix or two, with a
     /// prefix, and with both.
     fn expand(&self, stem: &str, flags: &str, into: &mut HashSet<String>) {
-        let flags = self.entry_flags(flags);
+        let flags = self.syntax.of_entry(flags).unwrap_or_default();
         let mut suffixed = Vec::new();
         self.suffix(stem, &flags, true, &mut suffixed);
         for index in 0..suffixed.len() {
@@ -408,8 +352,7 @@ mod tests {
         forms
     }
 
-    /// Every form built from `aff` is one spellbook accepts for the entry, and the
-    /// ones wanted are among them.
+    /// The forms `wanted` are built from `aff` for the entry, and spellbook accepts them.
     fn agrees_with_spellbook(aff: &str, entry: &str, wanted: &[&str]) {
         let dictionary = spellbook::Dictionary::new(aff, &format!("1\n{entry}\n")).unwrap();
         let (stem, flags) = entry.split_once('/').unwrap();

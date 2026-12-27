@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 
+use super::flags::{Flag, FlagSyntax};
 use super::forms::LazyFormIndex;
 use super::{PackError, ResolvedPack};
 use crate::languages::primary_subtag;
@@ -152,17 +153,8 @@ impl WordsLike {
 /// The flags of a dictionary that only restrict a word: they give it no form, and let it
 /// into no compound.
 struct Restricting {
-    flags: Vec<String>,
-    kind: FlagKind,
-    /// What `AF` lines number: an entry then has the number and not the flags.
-    aliases: Vec<String>,
-}
-
-/// How flags are written one after the other, from the `FLAG` line.
-enum FlagKind {
-    Letter,
-    TwoLetters,
-    Number,
+    flags: Vec<Flag>,
+    syntax: FlagSyntax,
 }
 
 impl Restricting {
@@ -175,50 +167,25 @@ impl Restricting {
             "ONLYINCOMPOUND",
             "WARN",
         ];
-        let mut found = Self {
-            flags: Vec::new(),
-            kind: FlagKind::Letter,
-            aliases: Vec::new(),
-        };
-        for line in aff.lines() {
-            let mut fields = line.split_whitespace();
-            let (Some(name), Some(value)) = (fields.next(), fields.next()) else {
-                continue;
-            };
-            match name {
-                "FLAG" if value.eq_ignore_ascii_case("long") => found.kind = FlagKind::TwoLetters,
-                "FLAG" if value.eq_ignore_ascii_case("num") => found.kind = FlagKind::Number,
-                "AF" => found.aliases.push(value.to_string()),
-                name if NAMES.contains(&name) => found.flags.push(value.to_string()),
-                _ => {}
-            }
-        }
-        found
+        let syntax = FlagSyntax::of(aff);
+        let flags = aff
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.split_whitespace();
+                fields.next().filter(|name| NAMES.contains(name))?;
+                syntax.flags(fields.next()?)
+            })
+            .flatten()
+            .collect();
+        Self { flags, syntax }
     }
 
-    /// Whether `flags`, as an entry has them, are nothing but such flags. A flag that is
-    /// not known counts as one that does something.
+    /// Whether `flags`, as an entry has them, are nothing but such flags. One that is not
+    /// known, or cannot be read, counts as one that does something.
     fn are_all_of(&self, flags: &str) -> bool {
-        // The first `AF` line has their number, so the aliases count from 1.
-        let flags = match flags.parse::<usize>() {
-            Ok(alias) if !self.aliases.is_empty() => {
-                self.aliases.get(alias).map_or(flags, String::as_str)
-            }
-            _ => flags,
-        };
-        let known = |flag: &str| self.flags.iter().any(|known| known == flag);
-        match self.kind {
-            FlagKind::Letter => flags
-                .chars()
-                .all(|flag| known(flag.encode_utf8(&mut [0; 4]))),
-            FlagKind::TwoLetters => {
-                let letters: Vec<char> = flags.chars().collect();
-                letters
-                    .chunks(2)
-                    .all(|flag| known(&flag.iter().collect::<String>()))
-            }
-            FlagKind::Number => flags.is_empty() || flags.split(',').all(known),
-        }
+        self.syntax
+            .of_entry(flags)
+            .is_some_and(|flags| flags.iter().all(|flag| self.flags.contains(flag)))
     }
 }
 
