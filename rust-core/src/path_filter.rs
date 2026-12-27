@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use glob::{MatchOptions, Pattern};
+use regex::RegexSet;
 
 use crate::config::Config;
 use crate::selection::RejectedBy;
@@ -19,27 +19,23 @@ pub enum List {
     Exclude,
 }
 
-/// How a pattern is compared with a path: `*` and `?` stay in their folder.
-const MATCHING: MatchOptions = MatchOptions {
-    case_sensitive: true,
-    require_literal_separator: true,
-    require_literal_leading_dot: false,
-};
-
 /// How many patterns one with braces may stand for, and how deep they may nest.
 const MOST_ALTERNATIVES: usize = 1000;
 const DEEPEST_BRACES: usize = 8;
 
-/// Patterns to compare paths with.
+/// Patterns to compare paths with, each as the choices it offers.
+///
+/// Regular expressions, because a config can come with somebody else's project:
+/// they are matched in linear time, where trying out what each `*` stands for
+/// takes ages on `*a*a*a*a*a*b`.
 #[derive(Debug, Default)]
-pub struct Patterns(Vec<Pattern>);
+pub struct Patterns(Vec<RegexSet>);
 
 impl Patterns {
     /// Whether one of them matches `path`, relative to the workspace and with `/`.
     #[must_use]
     pub fn is_match(&self, path: &str) -> bool {
-        let mut patterns = self.0.iter();
-        patterns.any(|pattern| pattern.matches_with(path, MATCHING))
+        self.0.iter().any(|pattern| pattern.is_match(path))
     }
 }
 
@@ -122,7 +118,7 @@ pub fn pattern_problem(pattern: &str) -> Option<String> {
 /// `None` when it cannot be read, which [`pattern_problem`] explains.
 #[must_use]
 pub fn single_pattern(pattern: &str, list: List) -> Option<Patterns> {
-    read(pattern, list).ok().map(Patterns)
+    Some(Patterns(vec![read(pattern, list).ok()?]))
 }
 
 /// `path` as the patterns are written: from the workspace, with `/` on every platform.
@@ -137,11 +133,11 @@ pub fn relative(path: &Path, root: &Path) -> String {
 /// to check a file because a pattern has a typo is the worse of the two failures.
 fn pattern_set(patterns: &[String], list: List) -> Patterns {
     let read = patterns.iter().filter_map(|p| read(p, list).ok());
-    Patterns(read.flatten().collect())
+    Patterns(read.collect())
 }
 
-/// The globs `pattern` stands for, or why it stands for none.
-fn read(pattern: &str, list: List) -> Result<Vec<Pattern>, String> {
+/// The files `pattern` stands for, or why it stands for none.
+fn read(pattern: &str, list: List) -> Result<RegexSet, String> {
     if pattern.trim().is_empty() {
         return Err("An empty pattern matches no file; remove it.".to_string());
     }
@@ -153,14 +149,71 @@ fn read(pattern: &str, list: List) -> Result<Vec<Pattern>, String> {
         if alternative.is_empty() {
             continue;
         }
-        for glob in read_one(pattern, &alternative, list)? {
-            globs.push(Pattern::new(&glob).map_err(|error| unreadable(error.msg))?);
-        }
+        globs.extend(read_one(pattern, &alternative, list)?);
     }
     if globs.is_empty() {
         return Err(unreadable("it is empty"));
     }
-    Ok(globs)
+    RegexSet::new(globs.iter().map(|glob| regex_of(glob))).map_err(|_| unreadable("it is too long"))
+}
+
+/// A glob without braces, whose `**` are all whole folders, as a regular expression.
+fn regex_of(glob: &str) -> String {
+    let chars: Vec<char> = glob.chars().collect();
+    let mut regex = String::from("(?s)^");
+    let mut at = 0;
+    while let Some(&c) = chars.get(at) {
+        at += 1;
+        match c {
+            '*' if chars.get(at) == Some(&'*') => {
+                // With the `/` behind it, if it is not the last.
+                at += 2;
+                regex.push_str(if at > chars.len() { ".*" } else { "(?:.*/)?" });
+            }
+            '*' => regex.push_str("[^/]*"),
+            '?' => regex.push_str("[^/]"),
+            '[' => {
+                let from = at;
+                match class(&chars, &mut at) {
+                    Some(_) => regex.push_str(&class_regex(&chars[from..at - 1])),
+                    // Not reached: classes were read once already.
+                    None => regex.push_str(r"\["),
+                }
+            }
+            _ => regex.push_str(&regex::escape(c.encode_utf8(&mut [0; 4]))),
+        }
+    }
+    regex.push('$');
+    regex
+}
+
+/// What is between the brackets of a class, which never stands for a `/`.
+fn class_regex(characters: &[char]) -> String {
+    let (negated, characters) = match characters {
+        ['!', rest @ ..] => (true, rest),
+        _ => (false, characters),
+    };
+    let member = |c: char| regex::escape(c.encode_utf8(&mut [0; 4]));
+    let mut members = String::new();
+    let mut rest = characters;
+    while let [from, more @ ..] = rest {
+        rest = more;
+        if let ['-', to, after @ ..] = more {
+            rest = after;
+            // From a later character to an earlier one, there is none between them.
+            if from <= to {
+                members.extend([member(*from), "-".to_string(), member(*to)]);
+            }
+        } else {
+            members.push_str(&member(*from));
+        }
+    }
+    match (members.is_empty(), negated) {
+        (true, true) => "[^/]".to_string(),
+        (true, false) => r"[^\s\S]".to_string(),
+        (false, true) => format!("[^/{members}]"),
+        (false, false) => format!("[{members}&&[^/]]"),
+    }
 }
 
 /// `pattern` from `at` on, once for each choice its braces offer.
@@ -241,6 +294,7 @@ fn read_one(pattern: &str, path: &str, list: List) -> Result<Vec<String>, String
             }
             _ => segments.push(segment.to_string()),
         }
+        segments.dedup_by(|next, last| next == "**" && last == "**");
         if segments
             .last()
             .is_some_and(|s| s != "**" && s.contains("**"))
@@ -364,6 +418,14 @@ mod tests {
             assert!(matches(pattern, List::Include, "Größe/日.md"), "{pattern}");
         }
         assert!(!matches("Größe/??.md", List::Include, "Größe/日.md"));
+    }
+
+    #[test]
+    fn many_stars_are_no_work_on_a_long_name() {
+        let pattern = format!("{}b", "*a".repeat(40));
+        assert!(!matches(&pattern, List::Include, &"a".repeat(250)));
+        let folders = format!("{}b", "**/a/".repeat(40));
+        assert!(!matches(&folders, List::Include, &"a/".repeat(250)));
     }
 
     #[test]
