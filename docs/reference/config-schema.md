@@ -405,6 +405,22 @@ These need the Hunspell dictionary of the language, which says how the model wor
 - A German plural with an umlaut is found where the dictionary lists the model's by itself: `Männer`, `Höfe`, `Vögel`. The new word has to end like its model from that vowel on.
 - The dictionary has some forms as entries of their own, and each needs its own line: the participle of a verb (`gelebt`, `abgelegt`), the changed stems of a strong one (`fährt`, `fuhr`), and the linked first part of a compound (`Frauen-`, `Kinder-`).
 
+### Forms shown beside each line
+
+In VS Code, a word list can show after each line some of the forms it brings, so that you can see what a model word does: `Zorbhaus/Haus` is followed by `; Zorbhäusern, Zorbhäuser, Zorbhauses, …`. It is off by default.
+
+| Setting | Default | Meaning |
+|---------|---------|---------|
+| `languageCheck.wordLists.showForms` | `false` | Show the hints |
+| `languageCheck.wordLists.maxForms` | `3` | The most forms on one line, from 1 to 10; an ellipsis says there are more |
+
+- The hint is not part of the file, and the `;` belongs to the hint. *Toggle Inlay Hints* hides it too.
+- Every form shown is accepted by the checker. The forms that differ most from the word come first.
+- A model word of a list for one language brings its forms; so does a plain word of `dictionary.txt` or a list in `paths` when the spelling language is English. A line that brings no forms shows nothing.
+- Compounds are not listed, nor the joining forms of a compound such as `Haus-`.
+- The forms are those of the saved list: a line you have just written or changed shows them once it is saved.
+- VS Code cuts a long hint off at `editor.inlayHints.maximumLength` (43 characters unless changed; `0` shows all of it).
+
 ### Suggestions from your words
 
 A misspelling of one of your words is offered that word first, in the case you typed it (with a capital where the misspelling has one, as at the start of a sentence), ahead of the engine's own suggestions: with `Kubernetix` in the dictionary, `Kuberentix` suggests `Kubernetix` before `Kubernetes`.
