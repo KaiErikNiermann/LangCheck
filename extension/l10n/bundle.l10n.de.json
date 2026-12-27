@@ -119,5 +119,15 @@
   "Hidden by the filter: {0}": "Vom Filter verborgen: {0}",
   "Not added: {0}": "Nicht hinzugefügt: {0}",
   "Language server is not running.": "Der Sprachserver läuft nicht.",
-  "Some of the forms this line brings. Nothing is written to the file.": "Einige der Formen, die diese Zeile mitbringt. In die Datei wird nichts geschrieben."
+  "Some of the forms this line brings. Nothing is written to the file.": "Einige der Formen, die diese Zeile mitbringt. In die Datei wird nichts geschrieben.",
+  "this file pattern cannot be read": "dieses Dateimuster ist nicht lesbar",
+  "Only check these files": "Nur diese Dateien prüfen",
+  "Filter by file first, e.g. {0}": "Zuerst nach Dateien filtern, z. B. {0}",
+  "Only checked: {0}": "Nur geprüft: {0}",
+  "Not checked: {0}": "Nicht geprüft: {0}",
+  "Edit config": "Konfiguration bearbeiten",
+  "Replace": "Ersetzen",
+  "Only check {0}?": "Nur {0} prüfen?",
+  "This replaces what \"include\" lists now: {0}": "Das ersetzt die jetzigen Einträge von \"include\": {0}",
+  "Only checking {0}. Reloading...": "Nur {0} wird geprüft. Wird neu geladen..."
 }

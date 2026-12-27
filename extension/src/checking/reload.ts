@@ -10,6 +10,7 @@ import type { DiagnosticStore } from '../diagnostics/store';
 import type { Logger } from '../shared/logger';
 import type { StatusBars } from '../ui/statusBars';
 import type { InspectorPanel } from '../ui/webviews/inspector';
+import type { WordsPanel } from '../ui/webviews/words';
 import type { Checker } from './checker';
 import type { CheckResults } from './results';
 
@@ -20,6 +21,7 @@ export interface ReloadDeps {
     readonly results: CheckResults;
     readonly statusBars: StatusBars;
     readonly inspector: InspectorPanel;
+    readonly words: WordsPanel;
     readonly checker: Checker;
     readonly isCheckable: (document: vscode.TextDocument) => boolean;
 }
@@ -64,6 +66,8 @@ export class Reloader {
         await this.deps.core.initialize();
         this.deps.checker.invalidate();
         this.deps.store.clear();
+        // With nothing open there is no check to follow that would update it.
+        this.deps.words.update();
         // The inspector reports which language each range was checked in. Under
         // a new config that answer may have changed, and showing the old one is
         // worse than showing none, so it goes until the re-check replaces it.

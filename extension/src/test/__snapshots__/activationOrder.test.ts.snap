@@ -58,6 +58,7 @@ exports[`activation order > in production, when the core has to be downloaded fi
   "commands.registerCommand("language-check.hideLatexEnvHint", function)",
   "commands.registerCommand("language-check.skipLatexCommand", function)",
   "commands.registerCommand("language-check.excludeCurrentFile", function)",
+  "commands.registerCommand("language-check.checkOnly", function)",
   "commands.registerCommand("language-check.checkDocument", function)",
   "commands.registerCommand("language-check.checkWorkspace", function)",
   "commands.registerCommand("language-check.openSpeedFix", function)",
@@ -91,7 +92,7 @@ exports[`activation order > in production, when the core has to be downloaded fi
   "workspace.createFileSystemWatcher.onDidDelete()",
   "languages.onDidChangeDiagnostics(function)",
   "--- activated ---",
-  "--- 65 subscriptions ---",
+  "--- 66 subscriptions ---",
 ]
 `;
 
@@ -163,6 +164,7 @@ exports[`activation order > under the test host, with a local core build 1`] = `
   "commands.registerCommand("language-check.hideLatexEnvHint", function)",
   "commands.registerCommand("language-check.skipLatexCommand", function)",
   "commands.registerCommand("language-check.excludeCurrentFile", function)",
+  "commands.registerCommand("language-check.checkOnly", function)",
   "commands.registerCommand("language-check.checkDocument", function)",
   "commands.registerCommand("language-check.checkWorkspace", function)",
   "commands.registerCommand("language-check.openSpeedFix", function)",
@@ -197,7 +199,7 @@ exports[`activation order > under the test host, with a local core build 1`] = `
   "workspace.createFileSystemWatcher.onDidDelete()",
   "languages.onDidChangeDiagnostics(function)",
   "--- activated ---",
-  "--- 65 subscriptions ---",
+  "--- 66 subscriptions ---",
 ]
 `;
 
@@ -270,6 +272,7 @@ exports[`activation order > under the test host, with no local core build 1`] = 
   "commands.registerCommand("language-check.hideLatexEnvHint", function)",
   "commands.registerCommand("language-check.skipLatexCommand", function)",
   "commands.registerCommand("language-check.excludeCurrentFile", function)",
+  "commands.registerCommand("language-check.checkOnly", function)",
   "commands.registerCommand("language-check.checkDocument", function)",
   "commands.registerCommand("language-check.checkWorkspace", function)",
   "commands.registerCommand("language-check.openSpeedFix", function)",
@@ -304,7 +307,7 @@ exports[`activation order > under the test host, with no local core build 1`] = 
   "workspace.createFileSystemWatcher.onDidDelete()",
   "languages.onDidChangeDiagnostics(function)",
   "--- activated ---",
-  "--- 65 subscriptions ---",
+  "--- 66 subscriptions ---",
 ]
 `;
 

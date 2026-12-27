@@ -23,7 +23,8 @@ const tick = (panel: FrameLocator, word: string) => panel.getByRole('checkbox', 
 const filter = (panel: FrameLocator) => panel.getByRole('combobox', { name: 'Filter the words' });
 
 async function openWords(): Promise<FrameLocator> {
-    window = await launchVSCode('uiWords', 'doc.md');
+    // A dialog drawn by the window, which a test can answer.
+    window = await launchVSCode('uiWords', 'doc.md', { settings: { 'window.dialogStyle': 'custom' } });
     await waitForSquiggles(window.page);
     await runCommand(window.page, 'Language Check: Review Unknown Words');
     const panel = webview(window.page);
@@ -202,7 +203,7 @@ test('suggestions closed with Escape stay closed when the words change', async (
     // As a check that ends just then would send them.
     await panel.locator('body').evaluate(body => {
         const word = { key: 'zibble', word: 'zibble', count: 1, files: ['a.md'], languages: ['en'], suggestion: '', typo: false };
-        body.ownerDocument.defaultView!.postMessage({ type: 'setWords', payload: { words: [word] } }, '*');
+        body.ownerDocument.defaultView!.postMessage({ type: 'setWords', payload: { words: [word], documents: 1, scope: { include: [], exclude: [] } } }, '*');
     });
     await expect(panel.locator('.word')).toHaveText(['zibble']);
     await expect(panel.getByRole('option')).toHaveCount(0);
@@ -210,6 +211,74 @@ test('suggestions closed with Escape stay closed when the words change', async (
     // Typing opens them again.
     await window.page.keyboard.type('f');
     await expect(panel.getByRole('option').first()).toBeVisible();
+});
+
+/** Write `query` in the filter instead of what is there. */
+async function filterBy(panel: FrameLocator, query: string): Promise<void> {
+    await filter(panel).click();
+    await window.page.keyboard.press('Control+a');
+    await window.page.keyboard.type(`${query} `);
+    // Its suggestions lie over the buttons below.
+    await window.page.keyboard.press('Escape');
+}
+
+test('file: takes a pattern as include does, and a part of a path as text', async () => {
+    const panel = await openWords();
+    await checkWorkspace(panel);
+    const all = await panel.locator('.word').allTextContents();
+    for (const pattern of ['file:./chapters/**.typ', 'file:*/one.typ', 'file:"**/*.{typ,tex}"', 'file:CHAPTERS', 'file:./chapters']) {
+        await filterBy(panel, pattern);
+        await expect(row(panel, 'größenmaß'), pattern).toHaveCount(1);
+        await expect(row(panel, 'recieve'), pattern).toHaveCount(0);
+    }
+    await filterBy(panel, 'file:*.typ');
+    await expect(rows(panel)).toHaveCount(0);
+    await filterBy(panel, '-file:*.typ');
+    await expect(panel.locator('.word')).toHaveText(all);
+    await filterBy(panel, 'file:cha**ers');
+    await expect(panel.getByText('this file pattern cannot be read')).toBeVisible();
+});
+
+test('the files of the filter become the only ones checked', async () => {
+    const panel = await openWords();
+    await checkWorkspace(panel);
+    const configPath = path.join(window.workspace, '.languagecheck.yaml');
+    const before = fs.readFileSync(configPath, 'utf8');
+    const only = panel.getByRole('button', { name: 'Only check these files' });
+    await expect(panel.getByText('Not checked: excluded/**')).toBeVisible();
+    // A filter that include cannot express is not offered.
+    for (const query of ['', '-file:chapters', 'file:chapters OR count:1', 'count:1']) {
+        await filterBy(panel, query);
+        await expect(only, query).toHaveAttribute('aria-disabled', 'true');
+    }
+
+    await filterBy(panel, 'file:chapters');
+    await only.click();
+    await expect(panel.getByText('Only checked: chapters')).toBeVisible({ timeout: 30_000 });
+    expect(fs.readFileSync(configPath, 'utf8')).toBe(`${before}\ninclude:\n  - chapters\n`);
+    await expect(only).toHaveAttribute('aria-disabled', 'true');
+    // Also without the filter: doc.md is open, and no longer checked.
+    await filterBy(panel, '');
+    await expect(row(panel, 'größenmaß')).toHaveCount(1, { timeout: 60_000 });
+    await expect(row(panel, 'recieve')).toHaveCount(0);
+
+    // What include lists by then is not replaced without asking.
+    const button = (name: string) => window.page.locator('.monaco-dialog-box').getByRole('button', { name });
+    await filterBy(panel, 'file:./*.md');
+    await only.click();
+    await expect(window.page.locator('.monaco-dialog-box')).toContainText('This replaces what "include" lists now: chapters');
+    await button('Cancel').click();
+    await expect(panel.getByText('Only checked: chapters')).toBeVisible();
+    await only.click();
+    await button('Replace').click();
+    await expect(panel.getByText('Only checked: ./*.md')).toBeVisible({ timeout: 30_000 });
+    await filterBy(panel, '');
+    await expect(row(panel, 'recieve')).toHaveCount(1, { timeout: 60_000 });
+    await expect(row(panel, 'größenmaß')).toHaveCount(0);
+
+    await panel.getByRole('button', { name: 'Edit config' }).click();
+    await expect(window.page.locator('.tab.active', { hasText: '.languagecheck.yaml' })).toBeVisible();
+    await expect(only).toBeVisible();
 });
 
 test('a word that could not be added is named and stays ticked', async () => {

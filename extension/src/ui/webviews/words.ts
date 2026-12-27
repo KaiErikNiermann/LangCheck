@@ -5,6 +5,7 @@
 import * as vscode from 'vscode';
 
 import { COMMANDS, executeCommand } from '../../commands/ids';
+import { parseFileScope } from '../../config/parsing';
 import type { AddedWords } from '../../diagnostics/dictionary';
 import type { DiagnosticStore } from '../../diagnostics/store';
 import { unknownWords, type UnknownWord } from '../../diagnostics/unknownWords';
@@ -14,6 +15,8 @@ import type { ExtensionToWordsMessage, WordRow, WordsLabels, WordsToExtensionMes
 export interface WordsDeps {
     readonly context: vscode.ExtensionContext;
     readonly store: DiagnosticStore;
+    /** The config's text, `''` without one. */
+    readonly configText: () => string;
     readonly addWords: (words: readonly string[]) => Promise<AddedWords>;
 }
 
@@ -40,6 +43,12 @@ function labels(): WordsLabels {
         moreFiles: vscode.l10n.t('and {0} more'),
         none: vscode.l10n.t('No unknown words in the documents checked so far.'),
         noMatch: vscode.l10n.t('No word matches the filter.'),
+        badPattern: vscode.l10n.t('this file pattern cannot be read'),
+        checkOnly: vscode.l10n.t('Only check these files'),
+        checkOnlyHint: vscode.l10n.t('Filter by file first, e.g. {0}', 'file:docs/**'),
+        onlyChecked: vscode.l10n.t('Only checked: {0}'),
+        notChecked: vscode.l10n.t('Not checked: {0}'),
+        editConfig: vscode.l10n.t('Edit config'),
         add: vscode.l10n.t('Add to dictionary: {0}'),
         adding: vscode.l10n.t('Adding to dictionary...'),
         hidden: vscode.l10n.t('Hidden by the filter: {0}'),
@@ -119,7 +128,23 @@ export class WordsPanel {
 
     private sendWords(): void {
         const documents = [...this.deps.store];
-        this.post({ type: 'setWords', payload: { words: unknownWords(documents).map(word => toRow(word)), documents: documents.length } });
+        this.post({
+            type: 'setWords',
+            payload: {
+                words: unknownWords(documents).map(word => toRow(word)),
+                documents: documents.length,
+                scope: parseFileScope(this.deps.configText()),
+            },
+        });
+    }
+
+    private async checkWorkspace(): Promise<void> {
+        this.post({ type: 'setChecking', payload: true });
+        try {
+            await executeCommand(COMMANDS.checkWorkspace);
+        } finally {
+            this.post({ type: 'setChecking', payload: false });
+        }
     }
 
     private async receive(message: WordsToExtensionMessage): Promise<void> {
@@ -129,12 +154,16 @@ export class WordsPanel {
                 this.sendWords();
                 break;
             case 'checkWorkspace':
-                this.post({ type: 'setChecking', payload: true });
-                try {
-                    await executeCommand(COMMANDS.checkWorkspace);
-                } finally {
-                    this.post({ type: 'setChecking', payload: false });
-                }
+                await this.checkWorkspace();
+                break;
+            case 'checkOnly':
+                // The reload dropped the words of the files that are not open.
+                if (await executeCommand<boolean>(COMMANDS.checkOnly, message.payload)) await this.checkWorkspace();
+                break;
+            case 'editConfig':
+                // Beside the panel, not over it.
+                await vscode.commands.executeCommand('workbench.action.focusFirstEditorGroup');
+                await executeCommand(COMMANDS.editConfig);
                 break;
             case 'addWords': {
                 const { added, refused } = await this.deps.addWords(message.payload);

@@ -220,13 +220,21 @@ export function deactivateRule(content: string, ruleId: string): { content: stri
     return { content: finishEdit(edit, content), alreadyDeactivated: false };
 }
 
-/** Escape glob metacharacters so a file name matches only itself. */
-export const globEscape = (name: string): string => name.replace(/[*?[\]{}]/g, '[$&]');
+/** Add a list `key` last in the file, like `rules`, after a blank line. */
+function addList({ doc, root }: Editing, key: string, values: readonly string[]): void {
+    const created = doc.createNode(values);
+    created.flow = root.flow ?? false;
+    const pair = doc.createPair(key, created);
+    if (root.items.length > 0 && isScalar(pair.key)) pair.key.spaceBefore = true;
+    // A bare `exclude:` holds null; drop it so the key is not written twice.
+    if (root.has(key)) root.delete(key);
+    root.items.push(pair);
+}
 
 /**
- * Add `pattern` to the end of `exclude`, creating the key -- last in the file,
- * like `rules` -- when it is missing. The built-in excludes are merged in by
- * the core, so a new list does not replace them.
+ * Add `pattern` to the end of `exclude`, creating the key when it is missing.
+ * The built-in excludes are merged in by the core, so a new list does not
+ * replace them.
  */
 export function addExclude(content: string, pattern: string): { content: string; alreadyExcluded: boolean } {
     const edit = beginEdit(content);
@@ -237,13 +245,16 @@ export function addExclude(content: string, pattern: string): { content: string;
         }
         existing.items.push(edit.doc.createNode(pattern));
     } else {
-        const created = edit.doc.createNode([pattern]);
-        created.flow = edit.root.flow ?? false;
-        const pair = edit.doc.createPair('exclude', created);
-        if (edit.root.items.length > 0 && isScalar(pair.key)) pair.key.spaceBefore = true;
-        // A bare `exclude:` holds null; drop it so the key is not written twice.
-        if (edit.root.has('exclude')) edit.root.delete('exclude');
-        edit.root.items.push(pair);
+        addList(edit, 'exclude', [pattern]);
     }
     return { content: finishEdit(edit, content), alreadyExcluded: false };
+}
+
+/** Make `patterns` all that `include` lists. */
+export function setInclude(content: string, patterns: readonly string[]): string {
+    const edit = beginEdit(content);
+    const existing = edit.root.get('include', true);
+    if (YAML.isSeq(existing)) existing.items = patterns.map(pattern => edit.doc.createNode(pattern));
+    else addList(edit, 'include', patterns);
+    return finishEdit(edit, content);
 }

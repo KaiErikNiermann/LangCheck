@@ -37,6 +37,12 @@ export interface WordsLabels {
     moreFiles: string;
     none: string;
     noMatch: string;
+    badPattern: string;
+    checkOnly: string;
+    checkOnlyHint: string;
+    onlyChecked: string;
+    notChecked: string;
+    editConfig: string;
     add: string;
     adding: string;
     hidden: string;
@@ -47,6 +53,8 @@ export interface WordsState {
     words: WordRow[];
     /** How many documents have been checked. */
     documents: number;
+    /** What `include` and `exclude` list in the config. */
+    scope: { include: readonly string[]; exclude: readonly string[] };
 }
 
 export type ExtensionToWordsMessage =
@@ -59,6 +67,9 @@ export type ExtensionToWordsMessage =
 export type WordsToExtensionMessage =
     | { type: 'ready' }
     | { type: 'checkWorkspace' }
+    /** Make these patterns the config's `include`, and check what they select. */
+    | { type: 'checkOnly'; payload: string[] }
+    | { type: 'editConfig' }
     | { type: 'addWords'; payload: string[] }
     /** Go to one use of a word, the first being 0. */
     | { type: 'goToUse'; payload: { key: string; use: number } };

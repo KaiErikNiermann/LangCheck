@@ -19,6 +19,7 @@ function harness() {
         results: { clearDocuments: nothing },
         statusBars: {},
         inspector: { update: async () => undefined, refreshConfigScope: async () => undefined },
+        words: { update: nothing },
         checker: { check: nothing, invalidate: nothing },
         isCheckable: () => true,
     } as unknown as ReloadDeps;

@@ -119,5 +119,15 @@
   "Hidden by the filter: {0}": "Hidden by the filter: {0}",
   "Not added: {0}": "Not added: {0}",
   "Language server is not running.": "Language server is not running.",
-  "Some of the forms this line brings. Nothing is written to the file.": "Some of the forms this line brings. Nothing is written to the file."
+  "Some of the forms this line brings. Nothing is written to the file.": "Some of the forms this line brings. Nothing is written to the file.",
+  "this file pattern cannot be read": "this file pattern cannot be read",
+  "Only check these files": "Only check these files",
+  "Filter by file first, e.g. {0}": "Filter by file first, e.g. {0}",
+  "Only checked: {0}": "Only checked: {0}",
+  "Not checked: {0}": "Not checked: {0}",
+  "Edit config": "Edit config",
+  "Replace": "Replace",
+  "Only check {0}?": "Only check {0}?",
+  "This replaces what \"include\" lists now: {0}": "This replaces what \"include\" lists now: {0}",
+  "Only checking {0}. Reloading...": "Only checking {0}. Reloading..."
 }

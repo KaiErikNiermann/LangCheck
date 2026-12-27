@@ -11,8 +11,9 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 
+import { parseFileScope } from '../config/parsing';
 import {
-    addLatexListEntry, deactivateRule, engineEnabled, setEngineEnabled, setSpellLanguage, spellLanguageOf,
+    addLatexListEntry, deactivateRule, engineEnabled, setEngineEnabled, setInclude, setSpellLanguage, spellLanguageOf,
     type LatexList,
 } from '../config/edits';
 
@@ -27,6 +28,7 @@ interface Config {
     engines?: Record<string, unknown>;
     languages?: { latex?: Partial<Record<LatexList, string[]>> };
     rules?: Record<string, { severity: string }>;
+    include?: string[];
     exclude?: string[];
 }
 
@@ -45,6 +47,7 @@ const config: fc.Arbitrary<Config> = fc.record({
         }, { requiredKeys: [] }),
     }, { requiredKeys: [] }),
     rules: fc.dictionary(fc.stringMatching(/^[a-z]+\.[a-z_]{1,8}$/), fc.record({ severity: fc.constantFrom('warning', 'error') }), { maxKeys: 2 }),
+    include: fc.array(fc.constantFrom('docs/**', '*.md'), { maxLength: 2 }),
     exclude: fc.array(fc.constantFrom('node_modules/**', 'build/**', 'docs/drafts/**'), { maxLength: 2 }),
 }, { requiredKeys: [] });
 
@@ -127,6 +130,15 @@ describe('config edits', () => {
             const after = edited.languages?.latex?.[list] ?? [];
             expect([...after].sort((a, b) => Number(a > b) - Number(a < b))).toEqual([...before, name].sort((a, b) => Number(a > b) - Number(a < b)));
             expect(edited).toEqual(withPath(value, ['languages', 'latex', list], after));
+        }), RUNS);
+    });
+
+    it('setInclude sets exactly include, and it is read back', () => {
+        const patterns = fc.uniqueArray(fc.constantFrom('docs/**', '*.{md,typ}', '!x', '# a', 'a: b'), { minLength: 1 });
+        fc.assert(fc.property(config, layout, patterns, (value, how, include) => {
+            const edited = setInclude(write(value, how), include);
+            expect(read(edited)).toEqual({ ...value, include });
+            expect(parseFileScope(edited)).toEqual({ include, exclude: [...new Set(value.exclude)] });
         }), RUNS);
     });
 

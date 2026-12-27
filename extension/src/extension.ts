@@ -66,6 +66,7 @@ export async function activate(context: vscode.ExtensionContext) {
     store.onChange(() => inlayHintEmitter.fire());
     const words = new WordsPanel({
         context, store,
+        configText: () => configState.seen.state === 'present' ? configState.seen.text : '',
         addWords: added => addWords(
             { core, store, suppression, checker }, added, vscode.window.visibleTextEditors.map(e => e.document).filter(d => isCheckable(d))),
     });
@@ -173,7 +174,7 @@ export async function activate(context: vscode.ExtensionContext) {
         recheck: () => triggers.recheckVisible(),
     });
     context.subscriptions.push(recovery);
-    const reloader = new Reloader({ log, core, store, results, statusBars, inspector, checker, isCheckable });
+    const reloader = new Reloader({ log, core, store, results, statusBars, inspector, words, checker, isCheckable });
 
     registerInlayHints(context.subscriptions, { store, configState, log, emitter: inlayHintEmitter, hintSwitch: inlayHintSwitch });
     registerLanguageHints(context.subscriptions, { results, configStatus: configStatusView, emitter: inlayHintEmitter, hintSwitch: inlayHintSwitch });

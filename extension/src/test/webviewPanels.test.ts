@@ -81,7 +81,7 @@ describe('webview panels', () => {
     it('the unknown-words panel leaves nothing in the extension\'s subscriptions once closed', () => {
         const ctx = context();
         const panel = new WordsPanel({
-            context: ctx, store: new DiagnosticStore(), addWords: () => Promise.resolve({ added: [], refused: [], resolved: 0 }),
+            context: ctx, store: new DiagnosticStore(), configText: () => '', addWords: () => Promise.resolve({ added: [], refused: [], resolved: 0 }),
         });
         expect(cycle(() => { panel.open(); }, 3)).toBe(3);
         expect(ctx.subscriptions).toHaveLength(0);

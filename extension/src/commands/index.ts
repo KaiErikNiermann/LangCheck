@@ -43,6 +43,7 @@ const REGISTRATION_ORDER = [
     COMMANDS.hideLatexEnvHint,
     COMMANDS.skipLatexCommand,
     COMMANDS.excludeCurrentFile,
+    COMMANDS.checkOnly,
     COMMANDS.checkDocument,
     COMMANDS.checkWorkspace,
     COMMANDS.openSpeedFix,

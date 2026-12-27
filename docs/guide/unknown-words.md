@@ -35,11 +35,20 @@ A range that starts by clearing a box clears the others too.
 | `autonomie`                 | Words that contain this                             |
 | `count:>=3`                 | Words used at least three times                     |
 | `file:drafts`               | Words in files with `drafts` in their path          |
+| `file:docs/**`              | Words in files this [pattern](configuration.md#patterns) selects |
 | `lang:de-DE`                | Words in text checked as German                     |
 | `is:typo`                   | The possible typos                                  |
 | `count:>=3 -file:drafts`    | Both conditions at once; `-` turns one around       |
 
 Ticks stay when the filter changes, so you can filter, tick with Ctrl+A, and go on to the next filter.
+
+`file:` looks for text in the path. With a `*`, `?` or `{` in it, it is a pattern that means what it means in [`include`](configuration.md#patterns): `file:./chapters/**.typ` is every Typst file in `chapters` and below. A pattern with braces needs quotes, since a comma separates choices: `file:"**/*.{md,typ}"`.
+
+### Checking only some files
+
+The filter hides words; the files are still checked. To check only the files of a `file:` filter, press **Only check these files**. It writes them to `include` in the configuration, asks first if that would replace patterns you have there, and checks the files again.
+
+While `include` or `exclude` limits the check, the panel says so above the list. **Edit config** opens the file, where you can change or remove the patterns.
 
 ## On the command line
 

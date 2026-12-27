@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
     addExclude,
+    setInclude,
     addLatexListEntry,
     deactivateRule,
     engineEnabled,
@@ -119,6 +120,18 @@ describe('deactivateRule', () => {
 
     it('treats regex metacharacters in the rule id literally', () => {
         expect(deactivateRule('rules:\n  aXb:\n', 'a.b').alreadyDeactivated).toBe(false);
+    });
+});
+
+describe('setInclude', () => {
+    it('creates the key last, and leaves comments and the other keys as they are', () => {
+        expect(setInclude('# mine\nexclude:\n  - out/** # built\n', ['docs/**', '*.md']))
+            .toBe('# mine\nexclude:\n  - out/** # built\n\ninclude:\n  - docs/**\n  - "*.md"\n');
+    });
+
+    it('replaces the list there is', () => {
+        expect(setInclude('include: [a, b] # these\nengines: {}\n', ['docs/**'])).toBe('include: [ docs/** ] # these\nengines: {}\n');
+        expect(setInclude('include:\n  - a\nengines: {}\n', ['docs/**'])).toBe('include:\n  - docs/**\nengines: {}\n');
     });
 });
 

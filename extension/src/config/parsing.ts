@@ -51,6 +51,17 @@ function listAt(content: string, ...keys: readonly string[]): Set<string> {
     return new Set(Array.isArray(value) ? value.filter(item => typeof item === 'string') : []);
 }
 
+/** Which files a config limits the check to, as it writes them. */
+export interface FileScope {
+    readonly include: readonly string[];
+    readonly exclude: readonly string[];
+}
+
+/** `include` and `exclude`. */
+export function parseFileScope(content: string): FileScope {
+    return { include: [...listAt(content, 'include')], exclude: [...listAt(content, 'exclude')] };
+}
+
 /** `languages.latex.skip_environments`. */
 export function parseSkipEnvironments(content: string): Set<string> {
     return listAt(content, 'languages', 'latex', 'skip_environments');

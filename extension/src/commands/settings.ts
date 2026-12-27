@@ -4,10 +4,10 @@ import * as vscode from 'vscode';
 
 import {
     addExclude,
-    globEscape,
     addLatexListEntry,
     engineEnabled,
     setEngineEnabled,
+    setInclude,
     setSpellLanguage,
     spellLanguageOf,
     type LatexList,
@@ -21,6 +21,8 @@ import {
     workspaceFolderOrWarn,
     writeConfigText,
 } from '../config/file';
+import { globEscape } from '../config/filePatterns';
+import { parseFileScope } from '../config/parsing';
 import { getSetting, updateSetting } from '../config/settings';
 import type { App } from '../services';
 import { COMMANDS, type CommandHandlers } from './ids';
@@ -228,6 +230,31 @@ export function settingsCommands(app: App) {
                 await writeAndReload(targetUri, content, vscode.l10n.t('Excluded "{0}". Reloading...', pattern));
             } catch (err) {
                 showConfigUpdateError(err);
+            }
+        },
+        /** Limit the check to `patterns`. Says whether that was done. */
+        [COMMANDS.checkOnly]: async (patterns: readonly string[]): Promise<boolean> => {
+            const folder = workspaceFolderOrWarn();
+            if (!folder) return false;
+            const targetUri = await resolveConfigForEdit(folder);
+            const before = await readTextOrEmpty(targetUri);
+            const { include } = parseFileScope(before);
+            const wanted = patterns.join(', ');
+            if (include.length > 0) {
+                const replace = vscode.l10n.t('Replace');
+                const answer = await vscode.window.showWarningMessage(
+                    vscode.l10n.t('Only check {0}?', wanted),
+                    { modal: true, detail: vscode.l10n.t('This replaces what "include" lists now: {0}', include.join(', ')) },
+                    replace,
+                );
+                if (answer !== replace) return false;
+            }
+            try {
+                await writeAndReload(targetUri, setInclude(before, patterns), vscode.l10n.t('Only checking {0}. Reloading...', wanted));
+                return true;
+            } catch (err) {
+                showConfigUpdateError(err);
+                return false;
             }
         },
         [COMMANDS.skipLatexEnv]: (envName: string) =>
