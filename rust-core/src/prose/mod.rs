@@ -227,12 +227,7 @@ pub fn extract_reporting_syntax(
         ranges = apply_type_overrides(text, canonical_lang, ranges, &type_regions, options)?;
     }
 
-    apply_language_overrides(
-        text,
-        &mut ranges,
-        &resolved.regions,
-        &ScopeParser::parse(text),
-    );
+    ranges = apply_language_overrides(text, ranges, &resolved.regions, &ScopeParser::parse(text));
     // Before the split, so a chunk never begins with the blanks an exclusion
     // left: the engines read a leading whitespace run as sentence structure.
     for range in &mut ranges {
@@ -261,18 +256,25 @@ pub fn extract_reporting_syntax(
 /// for one quoted passage without touching the typesetting.
 fn apply_language_overrides(
     text: &str,
-    ranges: &mut [ProseRange],
+    mut ranges: Vec<ProseRange>,
     regions: &[DirectiveRegion],
     scopes: &[ScopedRegion],
-) {
+) -> Vec<ProseRange> {
     let with_language: Vec<&DirectiveRegion> = regions
         .iter()
         .filter(|region| region.options.language.is_some())
         .collect();
-    if with_language.is_empty() && scopes.is_empty() {
-        return;
+    // A format that reads on across comments has ranges running over the edge
+    // of a region, and a range is checked in one language.
+    let spans = (with_language.iter().map(|region| &region.byte_range))
+        .chain(scopes.iter().map(|scope| &scope.byte_range));
+    for span in spans {
+        ranges = ranges
+            .into_iter()
+            .flat_map(|range| shared::cut(range, span))
+            .collect();
     }
-    for range in ranges {
+    for range in &mut ranges {
         let innermost = with_language
             .iter()
             .filter(|region| region.byte_range.contains(&range.start_byte))
@@ -294,6 +296,7 @@ fn apply_language_overrides(
             ));
         }
     }
+    ranges
 }
 
 /// Narrow a declaration line to the `lang:` token that named the language.
@@ -1795,6 +1798,29 @@ Final paragraph.";
                 Some("markdown"),
                 "{language}"
             );
+        }
+    }
+
+    #[test]
+    fn a_language_region_takes_its_words_from_the_range_around_it() {
+        for (document, comment) in [("latex", "%"), ("typst", "//")] {
+            let text = format!(
+                "the first words\n{comment} lang-check-begin lang:de\nund die nächsten\n{comment} lang-check-end\nand the last\n"
+            );
+            let options = ExtractOptions::default();
+            let ranges = extract_with_fallback(&text, document, None, None, &options).unwrap();
+            let language_at = |word: &str| {
+                let at = text.find(word).unwrap();
+                let found: Vec<_> = ranges
+                    .iter()
+                    .filter(|r| (r.start_byte..r.end_byte).contains(&at))
+                    .collect();
+                assert_eq!(found.len(), 1, "{document}: {word} in {ranges:?}");
+                found[0].language.as_deref()
+            };
+            assert_eq!(language_at("first"), None, "{document}");
+            assert_eq!(language_at("und die"), Some("de"), "{document}");
+            assert_eq!(language_at("last"), None, "{document}");
         }
     }
 

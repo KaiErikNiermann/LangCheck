@@ -351,10 +351,22 @@ pub fn split_oversized(ranges: Vec<ProseRange>, text: &str, limit: usize) -> Vec
 
 /// What is left of `range` before and after `hole`.
 pub fn without(range: ProseRange, hole: &std::ops::Range<usize>) -> Vec<ProseRange> {
-    if range.end_byte <= hole.start || hole.end <= range.start_byte {
+    cut(range, hole)
+        .into_iter()
+        .filter(|piece| !hole.contains(&piece.start_byte))
+        .collect()
+}
+
+/// `range` in the pieces that lie before, in and after `span`.
+pub fn cut(range: ProseRange, span: &std::ops::Range<usize>) -> Vec<ProseRange> {
+    let (from, to) = (
+        span.start.max(range.start_byte),
+        span.end.min(range.end_byte),
+    );
+    if from >= to || (from, to) == (range.start_byte, range.end_byte) {
         return vec![range];
     }
-    [(range.start_byte, hole.start), (hole.end, range.end_byte)]
+    [(range.start_byte, from), (from, to), (to, range.end_byte)]
         .into_iter()
         .filter(|(start, end)| start < end)
         .map(|(start, end)| {
