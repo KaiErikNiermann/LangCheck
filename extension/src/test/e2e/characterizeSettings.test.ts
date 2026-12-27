@@ -41,18 +41,6 @@ suite('characterization: settings commands', () => {
         fs.rmSync(path.join(fixtureRoot(), '.vscode'), { recursive: true, force: true });
     });
 
-    test('managePlugins with none configured says so', async () => {
-        const prompts = recordPrompts();
-        try {
-            await vscode.commands.executeCommand('language-check.managePlugins');
-        } finally {
-            prompts.restore();
-        }
-        assert.deepStrictEqual(prompts.seen.map(p => p.message), [
-            'No plugins configured. Add plugins in settings (languageCheck.plugins).',
-        ]);
-    });
-
     test('toggleCheckTrigger flips the workspace setting both ways', async () => {
         const trigger = () => vscode.workspace.getConfiguration('languageCheck').get<string>('check.trigger');
         assert.strictEqual(trigger(), 'onSave');

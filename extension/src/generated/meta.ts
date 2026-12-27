@@ -31,7 +31,6 @@ export type CommandKey =
   | "language-check.restartLanguageServer"
   | "language-check.toggleInlayHints"
   | "language-check.toggleCheckTrigger"
-  | "language-check.managePlugins"
   | "language-check.installPack"
   | "language-check.ignoreSelection"
   | "language-check.reviewUnknownWords"
@@ -131,11 +130,6 @@ export const commands = {
    */
   toggleCheckTrigger: "language-check.toggleCheckTrigger",
   /**
-   * %command.managePlugins%
-   * @value `language-check.managePlugins`
-   */
-  managePlugins: "language-check.managePlugins",
-  /**
    * %command.installPack%
    * @value `language-check.installPack`
    */
@@ -173,7 +167,6 @@ export type ConfigKey =
   | "languageCheck.wordLists.maxForms"
   | "languageCheck.workspace.indexOnOpen"
   | "languageCheck.workspace.dbPath"
-  | "languageCheck.plugins"
 
 export interface ConfigKeyTypeMap {
   "languageCheck.core.channel": ("stable" | "debug"),
@@ -193,7 +186,6 @@ export interface ConfigKeyTypeMap {
   "languageCheck.wordLists.maxForms": number,
   "languageCheck.workspace.indexOnOpen": boolean,
   "languageCheck.workspace.dbPath": string,
-  "languageCheck.plugins": { 'path': string; 'enabled'?: boolean; 'name'?: string; 'languages'?: string[] }[],
 }
 
 export interface ConfigShorthandMap {
@@ -214,7 +206,6 @@ export interface ConfigShorthandMap {
   languageCheckWordListsMaxForms: "languageCheck.wordLists.maxForms",
   languageCheckWorkspaceIndexOnOpen: "languageCheck.workspace.indexOnOpen",
   languageCheckWorkspaceDbPath: "languageCheck.workspace.dbPath",
-  languageCheckPlugins: "languageCheck.plugins",
 }
 
 export interface ConfigShorthandTypeMap {
@@ -235,7 +226,6 @@ export interface ConfigShorthandTypeMap {
   languageCheckWordListsMaxForms: number,
   languageCheckWorkspaceIndexOnOpen: boolean,
   languageCheckWorkspaceDbPath: string,
-  languageCheckPlugins: { 'path': string; 'enabled'?: boolean; 'name'?: string; 'languages'?: string[] }[],
 }
 
 export interface ConfigItem<T extends keyof ConfigKeyTypeMap> {
@@ -418,16 +408,6 @@ export const configs = {
     key: "languageCheck.workspace.dbPath",
     default: "",
   } as ConfigItem<"languageCheck.workspace.dbPath">,
-  /**
-   * %config.plugins%
-   * @key `languageCheck.plugins`
-   * @default `[]`
-   * @type `array`
-   */
-  languageCheckPlugins: {
-    key: "languageCheck.plugins",
-    default: [],
-  } as ConfigItem<"languageCheck.plugins">,
 }
 
 export interface ScopedConfigKeyTypeMap {
@@ -474,7 +454,6 @@ export interface NestedConfigs {
       "indexOnOpen": boolean,
       "dbPath": string,
     },
-    "plugins": { 'path': string; 'enabled'?: boolean; 'name'?: string; 'languages'?: string[] }[],
   },
 }
 

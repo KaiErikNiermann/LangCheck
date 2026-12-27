@@ -88,52 +88,6 @@ export function settingsCommands(app: App) {
                 : vscode.l10n.t('Switched to check on change');
             vscode.window.showInformationMessage(label);
         },
-        [COMMANDS.managePlugins]: async () => {
-            // `?? []` as well as the manifest default: a `null` written into
-            // settings.json by hand comes back as null, not as the default.
-            const plugins = getSetting('plugins') ?? [];
-
-            if (plugins.length === 0) {
-                vscode.window.showInformationMessage(
-                    vscode.l10n.t('No plugins configured. Add plugins in settings (languageCheck.plugins).')
-                );
-                return;
-            }
-
-            const items = plugins.map((p, i) => {
-                const name = p.name ?? path.basename(p.path, '.wasm');
-                const enabled = p.enabled !== false;
-                return {
-                    label: name,
-                    description: enabled
-                        ? vscode.l10n.t('{0} (enabled)', p.path)
-                        : vscode.l10n.t('{0} (disabled)', p.path),
-                    picked: enabled,
-                    index: i,
-                };
-            });
-
-            const selected = await vscode.window.showQuickPick(items, {
-                canPickMany: true,
-                placeHolder: vscode.l10n.t('Select plugins to enable/disable'),
-            });
-
-            if (!selected) return;
-
-            const selectedIndices = new Set(selected.map(s => s.index));
-            const updated = plugins.map((p, i) => ({ ...p, enabled: selectedIndices.has(i) }));
-            await updateSetting('plugins', updated, vscode.ConfigurationTarget.Workspace);
-
-            for (const item of items) {
-                const nowEnabled = selectedIndices.has(item.index);
-                const wasEnabled = plugins[item.index]?.enabled !== false;
-                if (nowEnabled !== wasEnabled) {
-                    vscode.window.showInformationMessage(
-                        vscode.l10n.t('Plugin "{0}" {1}', item.label, nowEnabled ? 'enabled' : 'disabled')
-                    );
-                }
-            }
-        },
         [COMMANDS.selectLanguage]: async () => {
             const languages = [
                 { label: 'en-US', description: vscode.l10n.t('English (US)') },

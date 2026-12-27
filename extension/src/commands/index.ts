@@ -24,7 +24,6 @@ const REGISTRATION_ORDER = [
     COMMANDS.downloadBinary,
     COMMANDS.toggleInlayHints,
     COMMANDS.toggleCheckTrigger,
-    COMMANDS.managePlugins,
     COMMANDS.restartLanguageServer,
     COMMANDS.restartLTDocker,
     COMMANDS.ignoreDiagnostic,

@@ -142,10 +142,6 @@
         "title": "%command.toggleCheckTrigger%"
       },
       {
-        "command": "language-check.managePlugins",
-        "title": "%command.managePlugins%"
-      },
-      {
         "command": "language-check.installPack",
         "title": "%command.installPack%",
         "category": "Language Check"
@@ -298,39 +294,6 @@
           "type": "string",
           "default": "",
           "description": "%config.workspace.dbPath%"
-        },
-        "languageCheck.plugins": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "path": {
-                "type": "string",
-                "description": "Path to the .wasm plugin file"
-              },
-              "enabled": {
-                "type": "boolean",
-                "default": true,
-                "description": "Whether the plugin is enabled"
-              },
-              "name": {
-                "type": "string",
-                "description": "Display name (defaults to filename)"
-              },
-              "languages": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Language IDs to restrict this plugin to"
-              }
-            },
-            "required": [
-              "path"
-            ]
-          },
-          "default": [],
-          "description": "%config.plugins%"
         }
       }
     },
