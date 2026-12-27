@@ -502,7 +502,7 @@ impl Backend {
             Vec::new()
         });
         for (range, mut diags) in ranges.iter().zip(batch) {
-            range.adopt_diagnostics(text, &mut diags);
+            range.adopt_diagnostics(text, canonical, &mut diags);
 
             retain_visible(&mut diags, text, &state.suppression(&directives));
 

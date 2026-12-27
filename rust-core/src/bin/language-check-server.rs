@@ -154,7 +154,7 @@ async fn process_file_for_indexing(
     // ignores of that moment.
     let mut found = batch.is_some().then(Vec::new);
     for (range, mut diagnostics) in ranges.iter().zip(batch.unwrap_or_default()) {
-        range.adopt_diagnostics(&text, &mut diagnostics);
+        range.adopt_diagnostics(&text, &lang_id, &mut diagnostics);
         found.get_or_insert_default().extend(diagnostics);
 
         tokio::task::yield_now().await;
@@ -795,7 +795,11 @@ async fn main() -> Result<()> {
                                     // Offsets become document-level here, which
                                     // is what both the cache and the
                                     // suppression pass below expect.
-                                    range.adopt_diagnostics(&req.text, &mut diagnostics);
+                                    range.adopt_diagnostics(
+                                        &req.text,
+                                        canonical_lang,
+                                        &mut diagnostics,
+                                    );
                                     all_diagnostics.extend(diagnostics);
                                 }
                                 debug!(

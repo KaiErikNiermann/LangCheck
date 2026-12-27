@@ -19,6 +19,7 @@ mod tinylang;
 mod typst;
 pub mod typst_calls;
 pub mod window;
+mod written_form;
 
 use anyhow::{Result, anyhow};
 pub use passage::{Passage, Sign};
@@ -627,18 +628,21 @@ impl ProseRange {
             .contains(char::is_whitespace)
     }
 
-    /// Take ownership of an engine's findings for this range: drop the
-    /// skip-induced false positives, rebase the survivors from range-local
-    /// onto document byte offsets, and place a report about the range's language
-    /// on what declared it.
+    /// Take ownership of an engine's findings for this range.
+    ///
+    /// Drops the skip-induced false positives, rebases the survivors from
+    /// range-local onto document byte offsets, fits them to how the document's
+    /// canonical `language` is written, and places a report about the range's
+    /// language on what declared it.
     #[allow(clippy::cast_possible_truncation)]
-    pub fn adopt_diagnostics(&self, text: &str, diagnostics: &mut Vec<Diagnostic>) {
+    pub fn adopt_diagnostics(&self, text: &str, language: &str, diagnostics: &mut Vec<Diagnostic>) {
         diagnostics
             .retain(|d| !self.suppresses_diagnostic(text, d.start_byte, d.end_byte, &d.unified_id));
         for d in diagnostics.iter_mut() {
             d.start_byte += self.start_byte as u32;
             d.end_byte += self.start_byte as u32;
         }
+        written_form::adapt(language, text, diagnostics);
         self.place_language_reports(diagnostics);
     }
 
@@ -1288,7 +1292,7 @@ mod tests {
         };
         // "two" is at range-local 4..7.
         let mut diagnostics = vec![diagnostic(4, 7, "spelling.typo")];
-        range.adopt_diagnostics(text, &mut diagnostics);
+        range.adopt_diagnostics(text, "markdown", &mut diagnostics);
 
         assert_eq!(diagnostics.len(), 1);
         let d = &diagnostics[0];
@@ -1315,7 +1319,7 @@ mod tests {
             diagnostic(4, 7, "spelling.typo"),
             diagnostic(8, 11, "typography.capitalization"),
         ];
-        range.adopt_diagnostics(text, &mut diagnostics);
+        range.adopt_diagnostics(text, "markdown", &mut diagnostics);
 
         assert!(diagnostics.is_empty(), "got: {diagnostics:?}");
     }

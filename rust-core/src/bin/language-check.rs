@@ -653,7 +653,7 @@ async fn visible_findings(
 
     let mut found = Vec::new();
     for (range, mut diagnostics) in ranges.iter().zip(batch) {
-        range.adopt_diagnostics(text, &mut diagnostics);
+        range.adopt_diagnostics(text, lang, &mut diagnostics);
         retain_visible(&mut diagnostics, text, &suppression.context(&directives));
         found.extend(diagnostics);
     }
