@@ -643,6 +643,9 @@ pub fn cut_off(dic: &str) -> Option<String> {
 /// What [`examine`] says of a pack: why it is unusable, or what is wrong with it.
 type Finding = Result<Option<String>, String>;
 
+/// The stamps of a pack's two files, and what was found in them then.
+type Examined = ([String; 2], Finding);
+
 /// Whether `pack` can be used, and what is wrong with it if it can.
 ///
 /// The answer is kept while the files stay the same: the config is examined again
@@ -652,11 +655,13 @@ type Finding = Result<Option<String>, String>;
 ///
 /// The reason it cannot be used, as [`validate`] gives it.
 pub fn examine(pack: &ResolvedPack) -> Finding {
-    static KNOWN: Mutex<BTreeMap<String, Finding>> = Mutex::new(BTreeMap::new());
-    let stamp = |path: &Path| format!("{}={}", path.display(), crate::file_stamp::of_file(path));
-    let key = format!("{}|{}", stamp(&pack.aff), stamp(&pack.dic));
+    // Of each pack the last answer alone: a file can have the size and the time of
+    // one it had before, when it is written several times within a tick of the clock.
+    static KNOWN: Mutex<BTreeMap<[PathBuf; 2], Examined>> = Mutex::new(BTreeMap::new());
+    let files = [pack.aff.clone(), pack.dic.clone()];
+    let stamps = [&pack.aff, &pack.dic].map(|path| crate::file_stamp::of_file(path));
     let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(finding) = known().get(&key) {
+    if let Some((_, finding)) = known().get(&files).filter(|(seen, _)| *seen == stamps) {
         return finding.clone();
     }
     let finding = match validate(pack) {
@@ -665,7 +670,7 @@ pub fn examine(pack: &ResolvedPack) -> Finding {
         Err(error @ PackError::Unreadable { .. }) => return Err(error.to_string()),
         Err(error) => Err(error.to_string()),
     };
-    known().insert(key, finding.clone());
+    known().insert(files, (stamps, finding.clone()));
     finding
 }
 
@@ -1226,10 +1231,17 @@ mod tests {
     #[test]
     fn a_repaired_pack_is_examined_again() {
         let (_dir, pack) = raw_pack("SET UTF-8\n", "100\none\ntwo\n");
+        let first = std::fs::metadata(&pack.dic).unwrap().modified().unwrap();
         assert!(examine(&pack).unwrap().unwrap().contains("missing"));
         std::fs::write(&pack.dic, "2\none\ntwo\n").unwrap();
         assert_eq!(examine(&pack), Ok(None));
         std::fs::write(&pack.dic, "not a count\n").unwrap();
+        // As long as the first, and written in the same tick of a coarse clock.
+        let written = std::fs::File::options()
+            .write(true)
+            .open(&pack.dic)
+            .unwrap();
+        written.set_modified(first).unwrap();
         assert!(examine(&pack).is_err());
     }
 
