@@ -25,7 +25,7 @@ use crate::checker;
 use crate::config::Config;
 use crate::dictionary::Dictionary;
 use crate::languages::primary_subtag;
-use crate::packs::{PackRegistry, catalogue};
+use crate::packs::{PackRegistry, ResolvedPack, catalogue};
 
 /// How long any one probe may take before it is called down.
 ///
@@ -181,7 +181,7 @@ fn probe_hunspell(config: &Config) -> Vec<Probe> {
         // Down, unlike a folder to look in: this names the one dictionary to use, and
         // no other is used in its place.
         let (status, detail) = match registry.resolve(language) {
-            Ok(pack) => (ProbeStatus::Ok, format!("Uses {}.", pack.aff.display())),
+            Ok(pack) => condition(&pack, format!("Uses {}.", pack.aff.display())),
             Err(error) => (ProbeStatus::Down, sentence(&error.to_string())),
         };
         probes.push(Probe::new(key, engine, status, detail));
@@ -192,8 +192,8 @@ fn probe_hunspell(config: &Config) -> Vec<Probe> {
         for (index, language) in hunspell.languages.iter().enumerate() {
             let key = format!("engines.hunspell.languages.{index}");
             let (status, detail) = match registry.resolve(language) {
-                Ok(pack) => (
-                    ProbeStatus::Ok,
+                Ok(pack) => condition(
+                    &pack,
                     format!("\"{language}\" is checked with {}.", pack.aff.display()),
                 ),
                 Err(error) if error.is_installable() && catalogue::find(language).is_some() => (
@@ -226,6 +226,10 @@ fn probe_pack_folder(folder: &Path) -> (ProbeStatus, String) {
         };
         return (ProbeStatus::Degraded, what);
     }
+    if let Err(error) = std::fs::read_dir(folder) {
+        let what = format!("The folder {shown} cannot be read: {error}.");
+        return (ProbeStatus::Degraded, what);
+    }
     let packs = PackRegistry::new()
         .with_only_search_paths(vec![folder.to_path_buf()])
         .installed();
@@ -237,10 +241,40 @@ fn probe_pack_folder(folder: &Path) -> (ProbeStatus, String) {
         return (ProbeStatus::Degraded, what);
     }
     let names: Vec<&str> = packs.iter().map(|pack| pack.stem.as_str()).collect();
-    (
-        ProbeStatus::Ok,
-        format!("Dictionaries in {shown}: {}.", names.join(", ")),
-    )
+    let mut said = format!("Dictionaries in {shown}: {}.", names.join(", "));
+    let mut status = ProbeStatus::Ok;
+    for damage in packs
+        .iter()
+        .filter_map(|pack| damage(pack).map(|(_, why)| why))
+    {
+        status = ProbeStatus::Degraded;
+        said = format!("{said} {damage}");
+    }
+    (status, said)
+}
+
+/// `sound` for a dictionary with nothing wrong with it, else what is.
+fn condition(pack: &ResolvedPack, sound: String) -> (ProbeStatus, String) {
+    damage(pack).unwrap_or((ProbeStatus::Ok, sound))
+}
+
+/// What is wrong with a dictionary that is there, and what to do about it.
+fn damage(pack: &ResolvedPack) -> Option<(ProbeStatus, String)> {
+    let (status, what) = match crate::packs::examine(pack) {
+        Ok(None) => return None,
+        Ok(Some(why)) => (
+            ProbeStatus::Degraded,
+            format!("{} is damaged: {why}.", pack.dic.display()),
+        ),
+        Err(why) => (ProbeStatus::Down, sentence(&why)),
+    };
+    let remedy = crate::packs::reinstallable(&pack.dic).map_or_else(String::new, |pack| {
+        format!(
+            " Install it again with `language-check packs install {}`.",
+            pack.language
+        )
+    });
+    Some((status, what + &remedy))
 }
 
 /// The word lists of `dictionaries.paths`: one that cannot be read accepts no word.
@@ -744,18 +778,24 @@ async fn probe_spell_language(config: &Config) -> Vec<Probe> {
         servers.push("LanguageTool".to_string());
     }
 
+    let mut damaged = None;
     if config.engines.hunspell.enabled {
         let hunspell = config.engines.hunspell.clone();
         let wanted = tag.clone();
-        let resolved = tokio::task::spawn_blocking(move || {
-            crate::packs::PackRegistry::for_hunspell(&hunspell)
+        let found = tokio::task::spawn_blocking(move || {
+            let pack = PackRegistry::for_hunspell(&hunspell)
                 .resolve(&wanted)
-                .is_ok()
+                .ok()?;
+            Some(damage(&pack))
         })
         .await
-        .unwrap_or(false);
-        if resolved {
-            servers.push("Hunspell".to_string());
+        .ok()
+        .flatten();
+        if let Some(damage) = found {
+            if !matches!(damage, Some((ProbeStatus::Down, _))) {
+                servers.push("Hunspell".to_string());
+            }
+            damaged = damage.map(|(_, why)| why);
         }
     }
 
@@ -764,26 +804,29 @@ async fn probe_spell_language(config: &Config) -> Vec<Probe> {
             "engines.spell_language",
             "",
             ProbeStatus::Down,
-            format!(
-                "Nothing enabled here checks \"{tag}\". Harper reads English only; enable \
-                 LanguageTool or install a Hunspell dictionary for it."
+            damaged.map_or_else(
+                || {
+                    format!(
+                        "Nothing enabled here checks \"{tag}\". Harper reads English only; \
+                         enable LanguageTool or install a Hunspell dictionary for it."
+                    )
+                },
+                |why| format!("Nothing enabled here checks \"{tag}\". {why}"),
             ),
         )];
     }
 
-    vec![Probe::new(
-        "engines.spell_language",
-        "",
-        ProbeStatus::Ok,
-        if *written == tag {
-            format!("\"{tag}\" is checked by {}.", servers.join(" and "))
-        } else {
-            format!(
-                "\"{written}\" is checked as \"{tag}\" by {}.",
-                servers.join(" and ")
-            )
-        },
-    )]
+    let by = servers.join(" and ");
+    let checked = if *written == tag {
+        format!("\"{tag}\" is checked by {by}.")
+    } else {
+        format!("\"{written}\" is checked as \"{tag}\" by {by}.")
+    };
+    let (status, detail) = damaged.map_or_else(
+        || (ProbeStatus::Ok, checked.clone()),
+        |why| (ProbeStatus::Degraded, format!("{checked} {why}")),
+    );
+    vec![Probe::new("engines.spell_language", "", status, detail)]
 }
 
 fn absolute_against(root: &Path, value: &str) -> PathBuf {
@@ -1197,7 +1240,12 @@ mod tests {
         for file in files {
             let path = dir.path().join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, "").unwrap();
+            let content = match path.extension().and_then(|kind| kind.to_str()) {
+                Some("aff") => "SET UTF-8\n",
+                Some("dic") => "1\nword\n",
+                _ => "",
+            };
+            std::fs::write(path, content).unwrap();
         }
         let config = Config::parse_text(yaml, dir.path(), "yaml").unwrap();
         let probes = probe_config(&config, dir.path()).await;
@@ -1227,6 +1275,42 @@ mod tests {
                 assert_eq!(probe.status, *status, "{probe:?}");
                 assert!(probe.detail.contains(detail), "{probe:?}");
                 assert_eq!(probe.engine, engine);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_damaged_dictionary_is_not_reported_as_fine() {
+        const DIC: &str = "engines.hunspell.dictionary_paths.la";
+        const FOLDER: &str = "engines.hunspell.search_paths.0";
+        const CHECKED: &str = "engines.hunspell.languages.0";
+        const SPELLED: &str = "engines.spell_language";
+        let yaml = "engines:\n  harper: false\n  spell_language: la\n  hunspell: {enabled: true, \
+                    languages: [la], search_paths: [packs], dictionary_paths: {la: packs}}\n";
+        for (dic, says, statuses) in [
+            ("2\namo\namas\n", "", [ProbeStatus::Ok; 4]),
+            ("90\namo\n", "states 90", [ProbeStatus::Degraded; 4]),
+            (
+                "amo\n",
+                "entry count",
+                [
+                    ProbeStatus::Down,
+                    ProbeStatus::Degraded,
+                    ProbeStatus::Down,
+                    ProbeStatus::Down,
+                ],
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::create_dir(dir.path().join("packs")).unwrap();
+            std::fs::write(dir.path().join("packs/la.aff"), "SET UTF-8\n").unwrap();
+            std::fs::write(dir.path().join("packs/la.dic"), dic).unwrap();
+            let config = Config::parse_text(yaml, dir.path(), "yaml").unwrap();
+            let probes = probe_config(&config, dir.path()).await;
+            for (key, status) in [DIC, FOLDER, CHECKED, SPELLED].iter().zip(statuses) {
+                let probe = probes.iter().find(|probe| probe.key == *key).unwrap();
+                assert_eq!(probe.status, status, "{dic:?} {probe:?}");
+                assert!(probe.detail.contains(says), "{dic:?} {probe:?}");
             }
         }
     }

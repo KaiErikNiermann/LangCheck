@@ -252,6 +252,17 @@ pub async fn install(pack: &CataloguePack, dir: &Path) -> Result<PackReport, Ins
     })?;
     room_for(dir, pack.aff.bytes + pack.dic.bytes)?;
 
+    // Staged beside the destination, so the rename that publishes them is on
+    // the same filesystem and therefore atomic. Before the download, which is
+    // wasted when nothing can be written here.
+    let staging = dir.join(format!(".{}.incoming", pack.stem));
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging).map_err(|e| InstallError::Destination {
+        path: staging.clone(),
+        detail: e.to_string(),
+    })?;
+    let staged = Staged(staging.clone());
+
     let client = reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(300))
@@ -264,16 +275,6 @@ pub async fn install(pack: &CataloguePack, dir: &Path) -> Result<PackReport, Ins
     let aff = fetch(&client, &pack.aff).await?;
     let dic = fetch(&client, &pack.dic).await?;
 
-    // Staged beside the destination, so the rename that publishes them is on
-    // the same filesystem and therefore atomic.
-    let staging = dir.join(format!(".{}.incoming", pack.stem));
-    let _ = std::fs::remove_dir_all(&staging);
-    std::fs::create_dir_all(&staging).map_err(|e| InstallError::Destination {
-        path: staging.clone(),
-        detail: e.to_string(),
-    })?;
-
-    let staged = Staged(staging.clone());
     let staged_aff = staging.join(format!("{}.aff", pack.stem));
     let staged_dic = staging.join(format!("{}.dic", pack.stem));
     write_file(&staged_aff, &aff)?;
@@ -513,6 +514,23 @@ mod tests {
             language: "la".to_string(),
         };
         assert!(err.to_string().contains("dictionary_paths"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_folder_that_takes_no_files_is_told_before_the_download() {
+        let dir = tempfile::tempdir().unwrap();
+        // A file where the staging folder goes. The address would be refused later.
+        std::fs::write(dir.path().join(".xx.incoming"), "").unwrap();
+        let pack = CataloguePack {
+            language: "xx",
+            stem: "xx",
+            aff: file("http://example.com/xx.aff"),
+            dic: file("http://example.com/xx.dic"),
+            licence: "",
+            provenance: "",
+        };
+        let error = install(&pack, dir.path()).await.unwrap_err();
+        assert!(matches!(error, InstallError::Destination { .. }), "{error}");
     }
 
     #[tokio::test]

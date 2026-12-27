@@ -44,7 +44,7 @@ pub struct HunspellEngine {
     loaded: HashMap<String, LoadedPack>,
     /// Languages already found to have no usable pack, so a document full of
     /// them does not re-walk the filesystem for every range.
-    failed: HashMap<String, String>,
+    failed: HashMap<String, (std::path::PathBuf, String)>,
 }
 
 impl HunspellEngine {
@@ -61,10 +61,10 @@ impl HunspellEngine {
     /// The pack for `language`, loading it if this is the first ask.
     fn dictionary(&mut self, language: &str) -> Result<&LoadedPack, PackError> {
         let key = language.to_ascii_lowercase();
-        if let Some(reason) = self.failed.get(&key) {
-            return Err(PackError::Unreadable {
-                path: std::path::PathBuf::from(language),
-                detail: reason.clone(),
+        if let Some((path, detail)) = self.failed.get(&key) {
+            return Err(PackError::Malformed {
+                path: path.clone(),
+                detail: detail.clone(),
             });
         }
         if !self.loaded.contains_key(&key) {
@@ -77,6 +77,9 @@ impl HunspellEngine {
     fn load(&mut self, language: &str) -> Result<LoadedPack, PackError> {
         let pack = self.registry.resolve(language)?;
         let (aff, dic) = crate::packs::read(&pack)?;
+        if let Some(why) = crate::packs::cut_off(&dic) {
+            tracing::warn!(dictionary = %pack.dic.display(), "Damaged Hunspell dictionary: {why}");
+        }
 
         match spellbook::Dictionary::new(&aff, &dic) {
             Ok(dictionary) => Ok(LoadedPack { dictionary, pack }),
@@ -86,8 +89,10 @@ impl HunspellEngine {
                 // rediscover that is the difference between a slow check and
                 // an unusable one.
                 let detail = e.to_string();
-                self.failed
-                    .insert(language.to_ascii_lowercase(), detail.clone());
+                self.failed.insert(
+                    language.to_ascii_lowercase(),
+                    (pack.aff.clone(), detail.clone()),
+                );
                 Err(PackError::Malformed {
                     path: pack.aff,
                     detail,
@@ -200,7 +205,17 @@ impl super::Engine for HunspellEngine {
                     language: language_id.to_string(),
                 }));
             }
-            Err(e) => return Err(anyhow::anyhow!("{e}")),
+            Err(e) => {
+                let remedy = e
+                    .solved_by_installing(language_id)
+                    .map_or_else(String::new, |pack| {
+                        format!(
+                            "; install it again with `language-check packs install {}`",
+                            pack.language
+                        )
+                    });
+                return Err(anyhow::anyhow!("{e}{remedy}"));
+            }
         };
 
         let mut diagnostics = Vec::new();

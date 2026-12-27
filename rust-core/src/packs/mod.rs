@@ -17,8 +17,12 @@ pub mod catalogue;
 pub mod install;
 pub mod like;
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+use catalogue::CataloguePack;
 
 /// Where a resolved pack came from, which decides what the user is told when
 /// it misbehaves: a system pack is the distribution's to fix, a managed one is
@@ -70,6 +74,9 @@ pub enum PackError {
         /// Folders of `engines.hunspell.search_paths` that are not there, which is
         /// the likelier reason than a dictionary nobody has installed.
         absent: Vec<PathBuf>,
+        /// Folders that are there and cannot be listed, with the reason. The dictionary
+        /// may well be in one.
+        closed: Vec<(PathBuf, String)>,
     },
     /// The folder `engines.hunspell.dictionary_paths` names for this language has none
     /// for it. Installing one would not help: what is named wins over what is installed.
@@ -96,6 +103,7 @@ impl fmt::Display for PackError {
                 language,
                 searched,
                 absent,
+                closed,
             } => {
                 write!(f, "no Hunspell dictionary for \"{language}\"")?;
                 if !searched.is_empty() {
@@ -107,6 +115,9 @@ impl fmt::Display for PackError {
                         "; engines.hunspell.search_paths names what is not a folder: {}",
                         listed(absent)
                     )?;
+                }
+                for (folder, detail) in closed {
+                    write!(f, "; cannot read the folder {}: {detail}", folder.display())?;
                 }
                 Ok(())
             }
@@ -150,6 +161,19 @@ impl PackError {
     pub const fn is_installable(&self) -> bool {
         matches!(self, Self::NotFound { .. })
     }
+
+    /// The download that would solve this for `language`: of a dictionary that is not
+    /// there, or of a damaged one that was installed by this program.
+    #[must_use]
+    pub fn solved_by_installing(&self, language: &str) -> Option<&'static CataloguePack> {
+        match self {
+            Self::NotFound { .. } => catalogue::find(language),
+            Self::NotInNamedFolder { .. } => None,
+            Self::Incomplete { missing: file, .. }
+            | Self::Unreadable { path: file, .. }
+            | Self::Malformed { path: file, .. } => reinstallable(file),
+        }
+    }
 }
 
 /// Directories to look in, and the packs found in them.
@@ -171,6 +195,20 @@ pub struct PackRegistry {
 #[must_use]
 pub fn managed_dir() -> Option<PathBuf> {
     dirs::data_dir().map(|d| d.join("language-check").join("dictionaries"))
+}
+
+/// The download that replaces the dictionary file at `file`, if it is one this program
+/// installs. Any other file is not ours to replace, and installing would leave it there.
+#[must_use]
+pub fn reinstallable(file: &Path) -> Option<&'static CataloguePack> {
+    installed_in(file, managed_dir().as_deref())
+}
+
+fn installed_in(file: &Path, managed: Option<&Path>) -> Option<&'static CataloguePack> {
+    let stem = file.file_stem()?.to_str()?;
+    (file.parent() == Some(managed?))
+        .then(|| catalogue::CATALOGUE.iter().find(|pack| pack.stem == stem))
+        .flatten()
 }
 
 /// Directories the platform's own spell checkers keep dictionaries in.
@@ -359,12 +397,20 @@ impl PackRegistry {
         }
 
         let mut searched = Vec::new();
+        let mut closed = Vec::new();
         for dir in &self.search_paths {
             if !dir.is_dir() {
                 continue;
             }
+            let stem = match find_stem(dir, &tag) {
+                Ok(stem) => stem,
+                Err(error) => {
+                    closed.push((dir.clone(), error.to_string()));
+                    continue;
+                }
+            };
             searched.push(dir.clone());
-            if let Some(stem) = find_stem(dir, &tag) {
+            if let Some(stem) = stem {
                 let source = if managed_dir().is_some_and(|m| dir.starts_with(&m)) {
                     PackSource::Managed
                 } else {
@@ -383,6 +429,7 @@ impl PackRegistry {
                 .filter(|dir| !dir.is_dir())
                 .cloned()
                 .collect(),
+            closed,
         })
     }
 
@@ -428,7 +475,11 @@ fn normalise_tag(language: &str) -> String {
 fn resolve_override(language: &str, path: &Path) -> Result<ResolvedPack, PackError> {
     let tag = normalise_tag(language);
     if path.is_dir() {
-        return find_stem(path, &tag).map_or_else(
+        let stem = find_stem(path, &tag).map_err(|error| PackError::Unreadable {
+            path: path.to_path_buf(),
+            detail: error.to_string(),
+        })?;
+        return stem.map_or_else(
             || {
                 Err(PackError::NotInNamedFolder {
                     language: language.to_string(),
@@ -458,9 +509,12 @@ fn resolve_override(language: &str, path: &Path) -> Result<ResolvedPack, PackErr
 }
 
 /// The best-matching pack stem in `dir`, if one is there.
-fn find_stem(dir: &Path, tag: &str) -> Option<String> {
-    let mut stems: Vec<String> = std::fs::read_dir(dir)
-        .ok()?
+///
+/// # Errors
+///
+/// When the folder cannot be listed.
+fn find_stem(dir: &Path, tag: &str) -> std::io::Result<Option<String>> {
+    let mut stems: Vec<String> = std::fs::read_dir(dir)?
         .flatten()
         .filter_map(|entry| {
             let path = entry.path();
@@ -470,7 +524,11 @@ fn find_stem(dir: &Path, tag: &str) -> Option<String> {
         })
         .collect();
     stems.sort();
+    Ok(best_stem(&stems, tag))
+}
 
+/// The one of `stems`, which are sorted, that fits `tag` best.
+fn best_stem(stems: &[String], tag: &str) -> Option<String> {
     // Exact: `he_il` for `he_il`.
     if let Some(hit) = stems.iter().find(|s| normalise_tag(s) == tag) {
         return Some(hit.clone());
@@ -543,9 +601,11 @@ pub struct PackReport {
     /// Entries counted in the `.dic`, which is not always what it declares.
     pub entries: usize,
     pub warnings: Vec<PackWarning>,
+    /// What [`cut_off`] says of the `.dic`; it is among the warnings too.
+    pub cut_off: Option<String>,
 }
 
-/// How far the declared entry count may drift, in percent, before it is
+/// One entry in how many may be missing from the declared count before it is
 /// worth mentioning.
 ///
 /// Real dictionaries disagree with their own header: Hspell's Hebrew declares
@@ -553,7 +613,59 @@ pub struct PackReport {
 /// 129,285. Hunspell treats the number as a hint for sizing a table, so this
 /// cannot be an invariant -- enforcing it would reject both. A large gap still
 /// suggests a truncated download, which is the case worth catching.
-const COUNT_DRIFT_PERCENT: usize = 5;
+const COUNT_DRIFT: usize = 20;
+
+/// The number of entries the first line of `dic` states.
+fn declared_count(dic: &str) -> Option<usize> {
+    let header = dic.lines().next()?.trim_start_matches('\u{feff}');
+    header.split_whitespace().next()?.parse().ok()
+}
+
+/// What to say of a `.dic` with far fewer entries than it states, or `None`.
+///
+/// It loads like any other, and then every word that was in the lost part is a
+/// misspelling.
+#[must_use]
+pub fn cut_off(dic: &str) -> Option<String> {
+    let declared = declared_count(dic)?;
+    let carried = dic.lines().skip(1).filter(|l| !l.trim().is_empty()).count();
+    let lost = declared.saturating_sub(carried);
+    (lost > declared / COUNT_DRIFT).then(|| {
+        format!(
+            "it states {declared} entries and has {carried}, so the end of the file is \
+             probably missing"
+        )
+    })
+}
+
+/// What [`examine`] says of a pack: why it is unusable, or what is wrong with it.
+type Finding = Result<Option<String>, String>;
+
+/// Whether `pack` can be used, and what is wrong with it if it can.
+///
+/// The answer is kept while the files stay the same: the config is examined again
+/// after every pause in typing, and a folder can hold dozens of dictionaries.
+///
+/// # Errors
+///
+/// The reason it cannot be used, as [`validate`] gives it.
+pub fn examine(pack: &ResolvedPack) -> Finding {
+    static KNOWN: Mutex<BTreeMap<String, Finding>> = Mutex::new(BTreeMap::new());
+    let stamp = |path: &Path| format!("{}={}", path.display(), crate::file_stamp::of_file(path));
+    let key = format!("{}|{}", stamp(&pack.aff), stamp(&pack.dic));
+    let known = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(finding) = known().get(&key) {
+        return finding.clone();
+    }
+    let finding = match validate(pack) {
+        Ok(report) => Ok(report.cut_off),
+        // Permissions can change without the size or the time of a file doing so.
+        Err(error @ PackError::Unreadable { .. }) => return Err(error.to_string()),
+        Err(error) => Err(error.to_string()),
+    };
+    known().insert(key, finding.clone());
+    finding
+}
 
 /// How many `.dic` entries to feed back through the loaded dictionary.
 ///
@@ -586,34 +698,24 @@ pub fn validate(pack: &ResolvedPack) -> Result<PackReport, PackError> {
         .next()
         .unwrap_or_default()
         .trim_start_matches('\u{feff}');
-    let declared: usize = header
-        .split_whitespace()
-        .next()
-        .unwrap_or("")
-        .parse()
-        .map_err(|_| PackError::Malformed {
+    if declared_count(&dic).is_none() {
+        return Err(PackError::Malformed {
             path: pack.dic.clone(),
             detail: format!(
                 "the first line should be the entry count, and reads {:?}",
                 header.chars().take(40).collect::<String>()
             ),
-        })?;
+        });
+    }
 
     let entries: Vec<&str> = lines.filter(|l| !l.trim().is_empty()).collect();
     let counted = entries.len();
-    if declared > 0 {
-        // Integer ratio, so no cast has to be justified for counts that can
-        // reach the hundreds of thousands.
-        let gap = counted.abs_diff(declared);
-        if gap * 100 > declared * COUNT_DRIFT_PERCENT {
-            warnings.push(PackWarning {
-                path: pack.dic.clone(),
-                detail: format!(
-                    "declares {declared} entries and carries {counted}; \
-                     the file may be truncated"
-                ),
-            });
-        }
+    let cut_off = cut_off(&dic);
+    if let Some(detail) = &cut_off {
+        warnings.push(PackWarning {
+            path: pack.dic.clone(),
+            detail: detail.clone(),
+        });
     }
 
     // Encoding is declared in the .aff. Without it Hunspell assumes Latin-1,
@@ -662,6 +764,7 @@ pub fn validate(pack: &ResolvedPack) -> Result<PackReport, PackError> {
         pack: pack.clone(),
         entries: counted,
         warnings,
+        cut_off,
     })
 }
 
@@ -1105,10 +1208,64 @@ mod tests {
         assert_eq!(report.entries, 100);
         assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
         assert!(
-            report.warnings[0].detail.contains("truncated"),
+            report.warnings[0].detail.contains("missing"),
             "{:?}",
             report.warnings
         );
+    }
+
+    #[test]
+    fn more_entries_than_stated_is_no_damage() {
+        assert_eq!(cut_off("2\none\ntwo\nthree\nfour\n"), None);
+        assert_eq!(cut_off("0\none\n"), None);
+        assert!(cut_off(&format!("{}\none\n", usize::MAX)).is_some());
+    }
+
+    #[test]
+    fn a_repaired_pack_is_examined_again() {
+        let (_dir, pack) = raw_pack("SET UTF-8\n", "100\none\ntwo\n");
+        assert!(examine(&pack).unwrap().unwrap().contains("missing"));
+        std::fs::write(&pack.dic, "2\none\ntwo\n").unwrap();
+        assert_eq!(examine(&pack), Ok(None));
+        std::fs::write(&pack.dic, "not a count\n").unwrap();
+        assert!(examine(&pack).is_err());
+    }
+
+    #[test]
+    fn only_a_pack_this_program_installs_is_replaced() {
+        let managed = Path::new("/data/dictionaries");
+        let found = |file: &str| installed_in(Path::new(file), Some(managed)).map(|p| p.language);
+        assert_eq!(found("/data/dictionaries/de_DE.dic"), Some("de"));
+        assert_eq!(found("/data/dictionaries/zxx.dic"), None);
+        assert_eq!(found("/usr/share/hunspell/de_DE.dic"), None);
+        assert!(installed_in(Path::new("de_DE.dic"), None).is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_cannot_be_listed_is_named() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = pack_dir(&["la"], &[]);
+        let mode = |mode| {
+            std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        mode(0o000);
+        // An administrator can list it all the same.
+        let closed = std::fs::read_dir(dir.path()).is_err();
+        let searched = registry(&dir).resolve("la");
+        let named = PackRegistry::new()
+            .with_override("la", dir.path())
+            .resolve("la");
+        mode(0o755);
+        if closed {
+            let said = searched.unwrap_err().to_string();
+            let folder = format!("cannot read the folder {}", dir.path().display());
+            assert!(said.contains(&folder), "{said}");
+            assert!(
+                matches!(named, Err(PackError::Unreadable { .. })),
+                "{named:?}"
+            );
+        }
     }
 
     #[test]

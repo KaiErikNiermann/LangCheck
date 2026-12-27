@@ -292,6 +292,36 @@ suite('installing a dictionary pack', () => {
         }
     });
 
+    test('an install that cannot write says where, and leaves nothing behind', async function () {
+        this.timeout(BUDGET_MS + 30_000);
+        // A file where the folder for the download goes, so no network is needed.
+        const blocked = path.join(packDirectory(), '.he_IL.incoming');
+        fs.mkdirSync(packDirectory(), { recursive: true });
+        assert.ok(!fs.existsSync(blocked), `${blocked} is there already`);
+        fs.writeFileSync(blocked, '');
+        const shown: string[] = [];
+        const originalError = vscode.window.showErrorMessage;
+        (vscode.window as unknown as Record<string, unknown>).showErrorMessage =
+            (message: string) => {
+                shown.push(message);
+                return Promise.resolve(undefined);
+            };
+        try {
+            await vscode.commands.executeCommand('language-check.installPack', 'he');
+            const reported = await eventually(
+                'the failure to be reported',
+                () => (shown.length > 0 ? shown.join(' | ') : undefined),
+                BUDGET_MS,
+            );
+            assert.ok(reported.includes(`cannot write to ${blocked}`), reported);
+            assert.ok(!hebrewPackPresent());
+        } finally {
+            (vscode.window as unknown as Record<string, unknown>)
+                .showErrorMessage = originalError;
+            fs.rmSync(blocked, { force: true });
+        }
+    });
+
     test('an implausible language tag is refused before anything is spawned', async function () {
         this.timeout(BUDGET_MS);
         // The tag reaches a subprocess argument, so it is checked first. A

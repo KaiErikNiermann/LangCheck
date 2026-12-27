@@ -7,7 +7,7 @@
  * VS Code was started: only a real editor window shows the difference.
  */
 import * as assert from 'node:assert';
-import { existsSync, renameSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import * as vscode from 'vscode';
 
 import { codeActions, eventually, fixture, openInEditor, ourDiagnostics, writeWatched } from './helpers';
@@ -78,10 +78,12 @@ suite('word lists for one language', () => {
  * forms are not accepted. Needs a machine without a German dictionary of its own,
  * which would be used instead.
  */
-suite('word lists while the folder of the dictionary is gone', () => {
+suite('word lists while the dictionary is gone or damaged', () => {
     const CONFIG = '.languagecheck.yaml';
     const PACKS = fixture('packs').fsPath;
     const AWAY = `${PACKS}-away`;
+    const DIC = `${PACKS}/de_DE.dic`;
+    const dic = readFileSync(DIC, 'utf8');
     let config: string;
 
     const marked = async (uri: vscode.Uri): Promise<string[]> => {
@@ -102,6 +104,7 @@ suite('word lists while the folder of the dictionary is gone', () => {
 
     teardown(() => {
         if (existsSync(AWAY)) renameSync(AWAY, PACKS);
+        writeFileSync(DIC, dic);
     });
 
     suiteTeardown(async () => {
@@ -124,6 +127,26 @@ suite('word lists while the folder of the dictionary is gone', () => {
         assert.ok(titles.includes('Install the de dictionary'), JSON.stringify(titles));
 
         renameSync(AWAY, PACKS);
+        await noMarks(fixture(LIST));
+        await noMarks(fixture(CONFIG));
+    });
+
+    test('a dictionary whose end is missing is said to be damaged, until it is whole', async () => {
+        await noMarks(fixture(LIST));
+        await noMarks(fixture(CONFIG));
+
+        writeFileSync(DIC, dic.replace(/^\d+/, '900'));
+        const line = await isMarked('the line of the word', fixture(LIST), 'Zorbhaus/Haus: ');
+        assert.ok(line.includes('states 900 entries'), line);
+        const path = await isMarked('the folder in the config', fixture(CONFIG), 'packs: ');
+        assert.ok(path.includes('states 900 entries'), path);
+
+        // Installing would put one elsewhere, and this one would still be used.
+        const [mark] = ourDiagnostics(fixture(LIST));
+        const titles = (await codeActions(fixture(LIST), mark!.range)).map(action => action.title);
+        assert.ok(!titles.some(title => title.startsWith('Install')), JSON.stringify(titles));
+
+        writeFileSync(DIC, dic);
         await noMarks(fixture(LIST));
         await noMarks(fixture(CONFIG));
     });

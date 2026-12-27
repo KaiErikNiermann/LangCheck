@@ -17,6 +17,8 @@ pub struct WordsLike {
     /// the second and not to the first.
     without: spellbook::Dictionary,
     with: spellbook::Dictionary,
+    /// Why the dictionary itself may lack what a model brings.
+    cut_off: Option<String>,
 }
 
 impl std::fmt::Debug for WordsLike {
@@ -92,9 +94,16 @@ impl WordsLike {
                 alone,
                 without,
                 with,
+                cut_off: super::cut_off(&dic),
             },
             unknown,
         ))
+    }
+
+    /// What [`super::cut_off`] says of the dictionary.
+    #[must_use]
+    pub fn cut_off(&self) -> Option<&str> {
+        self.cut_off.as_deref()
     }
 
     /// Whether `word` is a form or a compound of a new word. A word the dictionary has

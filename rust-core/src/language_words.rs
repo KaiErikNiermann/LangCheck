@@ -21,8 +21,9 @@ use crate::dictionary::single_word;
 use crate::fs_util::leads_inside;
 use crate::languages::primary_subtag;
 use crate::morphology::{analogy, is_english};
+use crate::packs::catalogue::{self, CataloguePack};
 use crate::packs::like::WordsLike;
-use crate::packs::{PackError, PackRegistry, catalogue};
+use crate::packs::{PackError, PackRegistry};
 use crate::text_util::{composed, without_bom};
 use crate::word_list_problem::WordListProblem;
 
@@ -231,32 +232,49 @@ impl LanguageWords {
         let (lines, pairs): (Vec<_>, Vec<_>) =
             waiting.into_iter().map(|w| (w.line, w.pair)).unzip();
         let started = std::time::Instant::now();
-        match packs
+        let loaded = packs
             .resolve(tag)
-            .and_then(|pack| WordsLike::new(&pack, &pairs))
-        {
-            Ok((words, unknown)) => {
-                debug!(path = %path.display(), words = pairs.len(), took = ?started.elapsed(), "Loaded a dictionary for its inflections");
-                self.like.push(Arc::new(words));
-                problems.extend(unknown.into_iter().map(|index| {
-                    let why = format!(
-                        "the model word is no entry of the \"{tag}\" dictionary; use one in its \
-                         base form{AS_WRITTEN}"
-                    );
-                    WordListProblem::of_lines(path, vec![lines[index]], why)
-                }));
+            .and_then(|pack| Ok((WordsLike::new(&pack, &pairs)?, pack)));
+        let ((words, unknown), pack) = match loaded {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                problems.push(WordListProblem {
+                    installable: error
+                        .solved_by_installing(tag)
+                        .map(|pack| pack.language.to_string()),
+                    ..WordListProblem::of_lines(
+                        path,
+                        lines,
+                        format!("{}{AS_WRITTEN}", no_dictionary(tag, &error)),
+                    )
+                });
+                return;
             }
-            Err(error) => problems.push(WordListProblem {
-                installable: catalogue::find(tag)
-                    .filter(|_| error.is_installable())
-                    .map(|pack| pack.language.to_string()),
-                ..WordListProblem::of_lines(
-                    path,
-                    lines,
-                    format!("{}{AS_WRITTEN}", no_dictionary(tag, &error)),
-                )
-            }),
+        };
+        debug!(path = %path.display(), words = pairs.len(), took = ?started.elapsed(), "Loaded a dictionary for its inflections");
+        // Every line is in doubt then, and a model that is not found is probably lost.
+        if let Some(why) = words.cut_off() {
+            let download = crate::packs::reinstallable(&pack.dic);
+            let message = format!(
+                "the \"{tag}\" dictionary {} is damaged: {why}; forms of this word may not be \
+                 accepted{}",
+                pack.dic.display(),
+                download.map_or_else(String::new, |pack| format!("; {}", again(pack))),
+            );
+            problems.push(WordListProblem {
+                installable: download.map(|pack| pack.language.to_string()),
+                ..WordListProblem::of_lines(path, lines, message)
+            });
+        } else {
+            problems.extend(unknown.into_iter().map(|index| {
+                let why = format!(
+                    "the model word is no entry of the \"{tag}\" dictionary; use one in its \
+                     base form{AS_WRITTEN}"
+                );
+                WordListProblem::of_lines(path, vec![lines[index]], why)
+            }));
         }
+        self.like.push(Arc::new(words));
     }
 
     fn accept(&mut self, word: &str) {
@@ -300,9 +318,12 @@ fn english_forms_like(word: &str, model: &str) -> Result<Vec<String>, &'static s
 
 /// Why there is no dictionary to look a model word up in, and what to do about it.
 fn no_dictionary(tag: &str, error: &PackError) -> String {
-    let PackError::NotFound { absent, .. } = error else {
+    let PackError::NotFound { absent, closed, .. } = error else {
+        let remedy = error
+            .solved_by_installing(tag)
+            .map_or_else(String::new, |pack| format!("; {}", again(pack)));
         return format!(
-            "a model word needs the \"{tag}\" dictionary, which is not usable: {error}"
+            "a model word needs the \"{tag}\" dictionary, which is not usable: {error}{remedy}"
         );
     };
     // Before what to install: a dictionary that is there under another name is the
@@ -316,6 +337,12 @@ fn no_dictionary(tag: &str, error: &PackError) -> String {
             folders.join(", ")
         )
     };
+    let closed: String = closed.iter().fold(String::new(), |said, (folder, why)| {
+        said + &format!(
+            "the folder {} cannot be read: {why}; correct that, or ",
+            folder.display()
+        )
+    });
     let remedy = if catalogue::find(tag).is_some() {
         format!(
             "install it with `language-check packs install {}`",
@@ -324,7 +351,15 @@ fn no_dictionary(tag: &str, error: &PackError) -> String {
     } else {
         "install one, or name it under engines.hunspell.dictionary_paths".to_string()
     };
-    format!("a model word needs a Hunspell dictionary for \"{tag}\"; {absent}{remedy}")
+    format!("a model word needs a Hunspell dictionary for \"{tag}\"; {absent}{closed}{remedy}")
+}
+
+/// How to replace a damaged dictionary.
+fn again(pack: &CataloguePack) -> String {
+    format!(
+        "install it again with `language-check packs install {}`",
+        pack.language
+    )
 }
 
 /// The languages the workspace at `root` has a word list for.
@@ -516,6 +551,20 @@ mod tests {
             "{problems:?}"
         );
         assert!(!problems[0].message.contains("install"), "{problems:?}");
+    }
+
+    #[test]
+    fn a_damaged_dictionary_is_told_on_every_line_that_needs_it() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("de_DE.aff"), "SET UTF-8\n").unwrap();
+        std::fs::write(dir.path().join("de_DE.dic"), "100\nHaus\n").unwrap();
+        let packs = PackRegistry::new().with_only_search_paths(vec![dir.path().to_path_buf()]);
+        let (_, problems) = read_with(&packs, "de", "Zorbhaus/Haus\nZorbtag/Tag\n");
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0].lines, [1, 2]);
+        assert!(problems[0].message.contains("states 100 entries and has 1"));
+        // Installing puts one in another folder, and this one is found first.
+        assert_eq!(problems[0].installable, None);
     }
 
     #[test]
