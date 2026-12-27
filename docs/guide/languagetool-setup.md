@@ -28,25 +28,27 @@ Best for most users — no Java required, isolated, easy to update.
 :::{tab-item} Linux
 ```bash
 docker pull erikvl87/languagetool
-docker run -d --name languagetool -p 8010:8010 --restart unless-stopped erikvl87/languagetool
+docker run -d --name languagetool -p 8010:8010 -e Java_Xmx=1g --restart unless-stopped erikvl87/languagetool
 ```
 :::
 
 :::{tab-item} macOS
 ```bash
 docker pull erikvl87/languagetool
-docker run -d --name languagetool -p 8010:8010 --restart unless-stopped erikvl87/languagetool
+docker run -d --name languagetool -p 8010:8010 -e Java_Xmx=1g --restart unless-stopped erikvl87/languagetool
 ```
 :::
 
 :::{tab-item} Windows
 ```powershell
 docker pull erikvl87/languagetool
-docker run -d --name languagetool -p 8010:8010 --restart unless-stopped erikvl87/languagetool
+docker run -d --name languagetool -p 8010:8010 -e Java_Xmx=1g --restart unless-stopped erikvl87/languagetool
 ```
 :::
 
 ::::
+
+`Java_Xmx=1g` gives the server 1 GB of memory. The image's own 512 MB is not enough for German with `level: picky`.
 
 Verify it's running:
 
@@ -302,6 +304,15 @@ Connection refused
 
   If this fails, the server isn't running. Restart it using the method you chose above.
 
+Checks fail now and then, and the container restarts
+: The server ran out of memory. Look for `OutOfMemoryError`:
+
+  ```bash
+  docker logs languagetool 2>&1 | grep OutOfMemoryError
+  ```
+
+  If it is there, remove the container and start it again with `-e Java_Xmx=1g`, or more for several languages at once. With the bundled `docker-compose.yml`, `docker compose up -d` is enough.
+
 Slow first check
 : LanguageTool loads language models on the first request. The first check can take 5-10 seconds; subsequent checks are fast.
 
@@ -310,7 +321,7 @@ Port conflict
 
   ```bash
   # Start on port 8011 instead
-  docker run -d --name languagetool -p 8011:8010 erikvl87/languagetool
+  docker run -d --name languagetool -p 8011:8010 -e Java_Xmx=1g erikvl87/languagetool
   ```
 
   ```yaml

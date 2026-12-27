@@ -3,6 +3,9 @@ services:
     image: erikvl87/languagetool
     ports:
       - "8010:8010"
+    environment:
+      # The image gives Java 512 MB, which German at `level: picky` does not fit in.
+      Java_Xmx: 1g
     restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8010/v2/languages || exit 1"]
