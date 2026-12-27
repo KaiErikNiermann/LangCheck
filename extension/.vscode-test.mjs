@@ -141,6 +141,13 @@ export default defineConfig([
         mocha: { ui: 'tdd', timeout: 200_000 },
     },
     {
+        label: 'paths',
+        files: 'out/test/e2e/paths.test.js',
+        workspaceFolder: './src/test/fixtures/paths',
+        launchArgs,
+        mocha: { ui: 'tdd', timeout: 200_000 },
+    },
+    {
         label: 'dictionary-edit',
         files: 'out/test/e2e/dictionaryEdit.test.js',
         workspaceFolder: './src/test/fixtures/dictEdit',
