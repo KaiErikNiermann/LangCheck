@@ -7,8 +7,9 @@ on:
       - "extension/**"
       # A unit test holds the extension's language table to this one.
       - "rust-core/src/languages.rs"
-      # What tsconfig selects, which the core is held to.
+      # What tsconfig and the core select, which unit tests compare.
       - "rust-core/tests/fixtures/tsconfig_patterns.json"
+      - "rust-core/tests/fixtures/pattern_matches.json"
       # The tests import the code generated from it.
       - "proto/**"
       - ".github/workflows/test-ts.yml"
@@ -18,8 +19,9 @@ on:
       - "extension/**"
       # A unit test holds the extension's language table to this one.
       - "rust-core/src/languages.rs"
-      # What tsconfig selects, which the core is held to.
+      # What tsconfig and the core select, which unit tests compare.
       - "rust-core/tests/fixtures/tsconfig_patterns.json"
+      - "rust-core/tests/fixtures/pattern_matches.json"
       # The tests import the code generated from it.
       - "proto/**"
       - ".github/workflows/test-ts.yml"
