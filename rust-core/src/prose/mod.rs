@@ -408,6 +408,10 @@ fn apply_type_overrides(
                 sign.start += offset;
                 sign.end += offset;
             }
+            if let Some(span) = &mut r.language_span {
+                span.report = (span.report.0 + offset, span.report.1 + offset);
+                span.tag_end = span.tag_end.map(|end| end + offset);
+            }
             r.format = (format != document).then_some(format);
             result.push(r);
         }
@@ -1792,6 +1796,21 @@ Final paragraph.";
                 "{language}"
             );
         }
+    }
+
+    #[test]
+    fn a_region_places_its_own_language_declaration() {
+        let text = "Intro.\n\n<!-- lang-check-begin type:typst -->\n#set text(lang: \"de\")\nHallo Welt.\n<!-- lang-check-end -->\n";
+        let options = ExtractOptions::default();
+        let ranges = extract_with_fallback(text, "markdown", None, None, &options).unwrap();
+        let span = ranges
+            .iter()
+            .find_map(|r| r.language_span)
+            .expect("the region declares a language");
+        assert!(
+            text[span.report.0..span.report.1].contains("lang: \"de\""),
+            "{span:?}"
+        );
     }
 
     #[test]
