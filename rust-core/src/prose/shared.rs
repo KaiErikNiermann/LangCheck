@@ -487,6 +487,8 @@ pub fn merge_continuations(
     let mut out: Vec<ProseRange> = Vec::with_capacity(ranges.len());
     // The last range in `out` that is not inside another.
     let mut open = 0;
+    // How that one ends.
+    let mut end = End::Bracket;
     for next in ranges {
         if out
             .get(open)
@@ -495,6 +497,8 @@ pub fn merge_continuations(
             out.push(next);
             continue;
         }
+        let next_text = next.extract_text(text);
+        let next_end = End::of(&next, &next_text, text);
         let merge = out.get(open).is_some_and(|prev| {
             // Two languages never merge: a French sentence and the English
             // clause quoted inside it are one paragraph to the typesetter and
@@ -503,7 +507,7 @@ pub fn merge_continuations(
                 return false;
             }
             in_same_force_region(prev, &next, force_regions)
-                || is_natural_continuation(prev, &next, text)
+                || is_natural_continuation(prev, end, &next, &next_text, text)
         });
         if merge {
             let prev = &mut out[open];
@@ -513,12 +517,56 @@ pub fn merge_continuations(
             prev.exclusions.extend(next.exclusions.iter().copied());
             prev.signs.extend(next.signs);
             prev.end_byte = next.end_byte;
+            if next_end != End::Nothing {
+                end = next_end;
+            }
         } else {
             open = out.len();
+            end = next_end;
             out.push(next);
         }
     }
     out
+}
+
+/// How the text of a range ends.
+///
+/// Kept while ranges are joined, since reading the joined text again for each
+/// one takes time with the square of their number.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    /// In this character.
+    In(char),
+    /// It has no visible character.
+    Nothing,
+    /// In a bracket, or what is before one: whether a bracket is part of the
+    /// text depends on its partner, which may be in a range joined earlier.
+    Bracket,
+}
+
+impl End {
+    /// How `range` of `text` ends, which reads as `seen`.
+    fn of(range: &ProseRange, seen: &str, text: &str) -> Self {
+        const BRACKETS: [char; 6] = ['(', ')', '[', ']', '{', '}'];
+        let seen = seen.trim_end();
+        let last = seen.chars().next_back();
+        // `seen` has a blank for each byte left out, so offsets still hold.
+        let rest = range.start_byte + seen.len();
+        let bracket_left_out = || {
+            text[rest..range.end_byte]
+                .match_indices(BRACKETS)
+                .any(|(at, _)| {
+                    let at = rest + at;
+                    !range.exclusions.iter().any(|&(s, e)| s <= at && at < e)
+                })
+        };
+        match last {
+            Some(last) if BRACKETS.contains(&last) => Self::Bracket,
+            _ if bracket_left_out() => Self::Bracket,
+            Some(last) => Self::In(last),
+            None => Self::Nothing,
+        }
+    }
 }
 
 /// True when both blocks lie inside the same explicit force-merge region.
@@ -534,23 +582,31 @@ fn in_same_force_region(
 
 /// True when `next` reads as a natural continuation of `prev`: `prev` does not
 /// end a sentence, `next` starts lowercase, and no blank line separates them.
-fn is_natural_continuation(prev: &ProseRange, next: &ProseRange, text: &str) -> bool {
+fn is_natural_continuation(
+    prev: &ProseRange,
+    end: End,
+    next: &ProseRange,
+    next_text: &str,
+    text: &str,
+) -> bool {
     // A blank line between the blocks is an explicit paragraph break.
     let gap = &text[prev.end_byte..next.start_byte];
     if gap.contains("\n\n") || gap.contains("\r\n\r\n") {
         return false;
     }
 
-    // `prev` must not end in sentence-terminal punctuation.
-    let prev_text = prev.extract_text(text);
-    match prev_text.trim_end().chars().next_back() {
-        Some('.' | '!' | '?') | None => return false,
-        Some(_) => {}
+    // `next` must begin with a lowercase letter — the continuation signature.
+    if !matches!(next_text.trim_start().chars().next(), Some(c) if c.is_lowercase()) {
+        return false;
     }
 
-    // `next` must begin with a lowercase letter — the continuation signature.
-    let next_text = next.extract_text(text);
-    matches!(next_text.trim_start().chars().next(), Some(c) if c.is_lowercase())
+    // `prev` must not end in sentence-terminal punctuation.
+    let last = match end {
+        End::In(last) => Some(last),
+        End::Nothing => None,
+        End::Bracket => prev.extract_text(text).trim_end().chars().next_back(),
+    };
+    !matches!(last, Some('.' | '!' | '?') | None)
 }
 
 /// Deepest tree the extractors walk.
