@@ -141,6 +141,13 @@ function noteAction(memory: Memory, state: State): void {
                 delete memory.savedText[memory.last?.file ?? ''];
                 memory.saving = true;
             }
+            if (command === 'undo' || command === 'redo') {
+                // An edit made and taken back between two captured states leaves the
+                // text as it was saved, and the marks VS Code moved with it: "te" of
+                // "teh". Only the next save has them put right.
+                delete memory.savedText[memory.last?.file ?? ''];
+                memory.saving = false;
+            }
             if (command !== 'save' && command !== 'toggleHints' && command !== 'restartCore') editing(memory, command);
         }
     } else if ('TypeText' in action) {
