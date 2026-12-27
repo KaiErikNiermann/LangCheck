@@ -24,6 +24,7 @@ const EXTENSION_ID = 'KaiErikNiermann.language-check';
 const INTERNAL_COMMANDS = [
     'language-check.addToDictionary',
     'language-check.applyFix',
+    'language-check.checkOnly',
     'language-check.configStatus',
     'language-check.deactivateRule',
     'language-check.fixAllSpellingInFile',
