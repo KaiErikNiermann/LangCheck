@@ -22,6 +22,7 @@ To regenerate this file from live dependency metadata, run:
 | [extism](https://crates.io/crates/extism) | BSD-3-Clause | WebAssembly plugin system (Extism SDK) |
 | [glob](https://crates.io/crates/glob) | MIT OR Apache-2.0 | File path pattern matching |
 | [harper-core](https://crates.io/crates/harper-core) | Apache-2.0 | Grammar checking engine |
+| [httpdate](https://crates.io/crates/httpdate) | MIT OR Apache-2.0 | HTTP date parsing |
 | [indicatif](https://crates.io/crates/indicatif) | MIT | Progress bar rendering |
 | [insta](https://crates.io/crates/insta) | Apache-2.0 | Snapshot testing |
 | [lru](https://crates.io/crates/lru) | MIT | LRU cache implementation |

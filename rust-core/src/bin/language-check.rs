@@ -1227,9 +1227,12 @@ async fn handle_packs(action: PackAction, config: &Config) -> Result<()> {
             println!("{} — {}, {}", pack.stem, pack.licence, pack.provenance);
             println!("Installing into {}", target.display());
 
-            let report = packs::install::install(pack, &target)
-                .await
-                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            // `waiting:` is what the VS Code extension shows as progress.
+            let report = packs::install::install(pack, &target, |waiting| {
+                eprintln!("waiting: {waiting}");
+            })
+            .await
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
             println!("Installed {} entries.", report.entries);
             for warning in &report.warnings {
                 eprintln!("{} {warning}", style("warning:").yellow());

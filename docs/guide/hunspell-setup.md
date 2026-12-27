@@ -132,6 +132,8 @@ and which line.
 
 **A damaged dictionary.** The config file and the word lists mark a dictionary that cannot be read, and one whose `.dic` has far fewer entries than its first line states. Such a file loads, and then ordinary words are reported as misspelled. One that was installed with `language-check packs install` can be installed again, and a word list line offers that as a quick fix.
 
+**A busy download server.** The install waits and tries again, for about a minute in all, and follows the server's `Retry-After` up to 30 seconds at a time. It says that it is waiting, on the command line and in the editor's progress notification. If the server is still busy after that, try again in a few minutes.
+
 **A download that does not match.** Every fetchable pack is pinned to a
 SHA-256 and a byte count. A download differing in either is discarded before it
 reaches the parser or your disk. An upstream update and a tampered mirror look

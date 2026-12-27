@@ -13,7 +13,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use sha2::{Digest, Sha256};
 
@@ -23,8 +23,14 @@ use super::{PackError, PackReport, PackSource, ResolvedPack, validate};
 /// Room to leave free after writing, so an install does not fill a disk.
 const HEADROOM_BYTES: u64 = 16 * 1024 * 1024;
 
-/// How long to wait before each further attempt at a transfer that failed.
-const RETRY_AFTER: [Duration; 2] = [Duration::from_secs(1), Duration::from_secs(4)];
+/// The wait after a first failure, doubled after each one since.
+const FIRST_WAIT: Duration = Duration::from_secs(1);
+
+/// The longest single wait, whatever the server asks for.
+const LONGEST_WAIT: Duration = Duration::from_secs(30);
+
+/// How much one install may lose to failed attempts and the waits after them.
+const PATIENCE: Duration = Duration::from_secs(60);
 
 /// Why an install did not happen.
 #[derive(Debug)]
@@ -35,6 +41,8 @@ pub enum InstallError {
     UntrustedSource { url: String, detail: String },
     /// The transfer failed.
     Transport { url: String, detail: String },
+    /// The server answered that it cannot serve now, or hung up.
+    Busy { url: String, detail: String },
     /// The bytes are not the bytes that were pinned.
     ///
     /// Either the published dictionary changed or something served different
@@ -68,6 +76,10 @@ impl std::fmt::Display for InstallError {
                 write!(f, "refusing to fetch {url}: {detail}")
             }
             Self::Transport { url, detail } => write!(f, "could not fetch {url}: {detail}"),
+            Self::Busy { url, detail } => write!(
+                f,
+                "the server is busy, try again in a few minutes. Could not fetch {url}: {detail}"
+            ),
             Self::ContentMismatch {
                 url,
                 expected,
@@ -134,10 +146,67 @@ fn room_for(path: &Path, needed: u64) -> Result<(), InstallError> {
     Ok(())
 }
 
-/// Fetch one file and return its bytes, or refuse them.
-async fn fetch(client: &reqwest::Client, file: &RemoteFile) -> Result<Vec<u8>, InstallError> {
-    vet(file.url)?;
-    transfer(client, file, &RETRY_AFTER).await
+/// A wait before trying a transfer again, for whoever is watching the install.
+#[derive(Debug)]
+pub struct Waiting<'a> {
+    pub error: &'a InstallError,
+    pub wait: Duration,
+}
+
+impl std::fmt::Display for Waiting<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let what = if matches!(self.error, InstallError::Busy { .. }) {
+            "the server is busy"
+        } else {
+            "could not reach the server"
+        };
+        write!(f, "{what}, trying again in {} s", self.wait.as_secs())
+    }
+}
+
+/// Time as the retries see it, so that tests need not live through the waits.
+trait Clock: Sync {
+    /// Since an arbitrary start.
+    fn now(&self) -> Duration;
+    fn sleep(&self, wait: Duration) -> impl Future<Output = ()> + Send;
+}
+
+struct RealClock(tokio::time::Instant);
+
+impl Clock for RealClock {
+    fn now(&self) -> Duration {
+        self.0.elapsed()
+    }
+
+    async fn sleep(&self, wait: Duration) {
+        tokio::time::sleep(wait).await;
+    }
+}
+
+/// The retries of one install, whose files share what patience there is.
+struct Retries<'a, C: Clock> {
+    clock: &'a C,
+    lost: Duration,
+    watching: &'a mut (dyn FnMut(&Waiting<'_>) + Send),
+}
+
+/// A transfer that did not work.
+struct Failure {
+    error: InstallError,
+    /// Whether another attempt may work.
+    passing: bool,
+    /// How long the server asked to be left alone.
+    asked: Option<Duration>,
+}
+
+impl Failure {
+    const fn lasting(error: InstallError) -> Self {
+        Self {
+            error,
+            passing: false,
+            asked: None,
+        }
+    }
 }
 
 /// Whether an answer with this status may be different in a moment.
@@ -147,59 +216,101 @@ fn is_passing(status: reqwest::StatusCode) -> bool {
         || status == reqwest::StatusCode::REQUEST_TIMEOUT
 }
 
-/// Transfer one file, trying again after each of `waits` while the failure
-/// is one that may pass. Bytes that do not match the pin are not: they are
-/// refused at once.
-async fn transfer(
-    client: &reqwest::Client,
-    file: &RemoteFile,
-    waits: &[Duration],
-) -> Result<Vec<u8>, InstallError> {
-    let mut waits = waits.iter();
-    loop {
-        let (error, passing) = match attempt(client, file).await {
-            Ok(body) => return Ok(body),
-            Err(failure) => failure,
-        };
-        let Some(wait) = waits.next().filter(|_| passing) else {
-            return Err(error);
-        };
-        tracing::warn!(%error, "Trying the download again");
-        tokio::time::sleep(*wait).await;
+/// The wait a `Retry-After` header asks for, in either of its two forms.
+fn retry_after(value: &str, now: SystemTime) -> Option<Duration> {
+    let value = value.trim();
+    if let Ok(seconds) = value.parse() {
+        return Some(Duration::from_secs(seconds));
+    }
+    let date = httpdate::parse_http_date(value).ok()?;
+    Some(date.duration_since(now).unwrap_or_default())
+}
+
+impl<C: Clock> Retries<'_, C> {
+    /// Transfer one file, trying again while the failure is one that may pass
+    /// and there is patience left. Bytes that do not match the pin are not:
+    /// they are refused at once.
+    async fn transfer(
+        &mut self,
+        client: &reqwest::Client,
+        file: &RemoteFile,
+    ) -> Result<Vec<u8>, InstallError> {
+        let mut backoff = FIRST_WAIT;
+        loop {
+            let started = self.clock.now();
+            let failure = match attempt(client, file).await {
+                Ok(body) => return Ok(body),
+                Err(failure) => failure,
+            };
+            self.lost += self.clock.now().saturating_sub(started);
+            let left = PATIENCE.saturating_sub(self.lost);
+            if !failure.passing || left.is_zero() {
+                return Err(failure.error);
+            }
+            // Never at once: a server asking for that would be asked forever.
+            let wait = failure
+                .asked
+                .unwrap_or(backoff)
+                .clamp(FIRST_WAIT, LONGEST_WAIT)
+                .min(left);
+            backoff = (backoff * 2).min(LONGEST_WAIT);
+            tracing::debug!(error = %failure.error, ?wait, "Trying the download again");
+            (self.watching)(&Waiting {
+                error: &failure.error,
+                wait,
+            });
+            self.clock.sleep(wait).await;
+            self.lost += wait;
+        }
     }
 }
 
-/// One transfer. A failure comes with whether it may pass.
-async fn attempt(
-    client: &reqwest::Client,
-    file: &RemoteFile,
-) -> Result<Vec<u8>, (InstallError, bool)> {
+/// One transfer.
+async fn attempt(client: &reqwest::Client, file: &RemoteFile) -> Result<Vec<u8>, Failure> {
+    let url = || file.url.to_string();
     let broken = |e: reqwest::Error| {
-        let error = InstallError::Transport {
-            url: file.url.to_string(),
-            detail: e.to_string(),
-        };
-        // One that used up the whole time allowed would only do so again.
-        (error, e.is_connect() || !e.is_timeout())
+        let detail = e.to_string();
+        Failure {
+            // One that never connected may as well be this machine's network.
+            error: if e.is_connect() || e.is_timeout() {
+                InstallError::Transport { url: url(), detail }
+            } else {
+                InstallError::Busy { url: url(), detail }
+            },
+            // One that used up the whole time allowed would only do so again.
+            passing: e.is_connect() || !e.is_timeout(),
+            asked: None,
+        }
     };
     let response = client.get(file.url).send().await.map_err(broken)?;
 
     let status = response.status();
     if !status.is_success() {
-        let error = InstallError::Transport {
-            url: file.url.to_string(),
-            detail: format!("HTTP {status}"),
-        };
-        return Err((error, is_passing(status)));
+        let detail = format!("HTTP {status}");
+        if !is_passing(status) {
+            return Err(Failure::lasting(InstallError::Transport {
+                url: url(),
+                detail,
+            }));
+        }
+        let asked = response
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| retry_after(value, SystemTime::now()));
+        return Err(Failure {
+            error: InstallError::Busy { url: url(), detail },
+            passing: true,
+            asked,
+        });
     }
     // The server's own claim about the size, checked before the body is read
     // so an enormous response is refused rather than buffered.
-    let refused = |error| (error, false);
     if let Some(advertised) = response.content_length() {
-        refuse_length(file, advertised).map_err(refused)?;
+        refuse_length(file, advertised).map_err(Failure::lasting)?;
     }
     let body = response.bytes().await.map_err(broken)?;
-    refuse_other(file, &body).map_err(refused)?;
+    refuse_other(file, &body).map_err(Failure::lasting)?;
     Ok(body.to_vec())
 }
 
@@ -240,12 +351,19 @@ fn refuse_other(file: &RemoteFile, body: &[u8]) -> Result<(), InstallError> {
 /// point leaves no partial pack behind, because a half-installed dictionary
 /// reads as a broken one forever after.
 ///
+/// A server that cannot serve for a moment is tried again, and `watching` is
+/// told of each wait before it starts.
+///
 /// # Errors
 ///
 /// [`InstallError`] for an untrusted URL, a failed transfer, bytes that do not
 /// match the pin, a destination that cannot hold or accept the files, or a
 /// download that turns out not to be a usable dictionary.
-pub async fn install(pack: &CataloguePack, dir: &Path) -> Result<PackReport, InstallError> {
+pub async fn install(
+    pack: &CataloguePack,
+    dir: &Path,
+    mut watching: impl FnMut(&Waiting<'_>) + Send,
+) -> Result<PackReport, InstallError> {
     std::fs::create_dir_all(dir).map_err(|e| InstallError::Destination {
         path: dir.to_path_buf(),
         detail: e.to_string(),
@@ -272,8 +390,16 @@ pub async fn install(pack: &CataloguePack, dir: &Path) -> Result<PackReport, Ins
             detail: e.to_string(),
         })?;
 
-    let aff = fetch(&client, &pack.aff).await?;
-    let dic = fetch(&client, &pack.dic).await?;
+    vet(pack.aff.url)?;
+    vet(pack.dic.url)?;
+    let clock = RealClock(tokio::time::Instant::now());
+    let mut retries = Retries {
+        clock: &clock,
+        lost: Duration::ZERO,
+        watching: &mut watching,
+    };
+    let aff = retries.transfer(&client, &pack.aff).await?;
+    let dic = retries.transfer(&client, &pack.dic).await?;
 
     let staged_aff = staging.join(format!("{}.aff", pack.stem));
     let staged_dic = staging.join(format!("{}.dic", pack.stem));
@@ -386,47 +512,158 @@ mod tests {
     const ABC: &str = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc";
     const ABD: &str = "HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabd";
 
-    /// Transfers a file pinned to `abc`, trying three times at most.
-    async fn transfer_abc(
-        answers: Vec<Option<&'static str>>,
-    ) -> (Result<Vec<u8>, InstallError>, usize) {
+    /// A clock that moves only when slept on, and keeps what was slept.
+    #[derive(Default)]
+    struct FakeClock(std::sync::Mutex<Vec<Duration>>);
+
+    impl FakeClock {
+        fn slept(&self) -> Vec<u64> {
+            self.0
+                .lock()
+                .unwrap()
+                .iter()
+                .map(Duration::as_secs)
+                .collect()
+        }
+    }
+
+    impl Clock for FakeClock {
+        fn now(&self) -> Duration {
+            self.0.lock().unwrap().iter().sum()
+        }
+
+        async fn sleep(&self, wait: Duration) {
+            self.0.lock().unwrap().push(wait);
+        }
+    }
+
+    /// What became of transferring a file pinned to `abc`.
+    struct Transfer {
+        result: Result<Vec<u8>, InstallError>,
+        served: usize,
+        slept: Vec<u64>,
+        told: Vec<String>,
+    }
+
+    async fn transfer_abc(answers: Vec<Option<&'static str>>) -> Transfer {
         let (url, served) = serve(answers).await;
         let file = RemoteFile {
             url,
             sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             bytes: 3,
         };
-        let result = transfer(&reqwest::Client::new(), &file, &[Duration::ZERO; 2]).await;
-        (result, served.load(std::sync::atomic::Ordering::SeqCst))
+        let clock = FakeClock::default();
+        let mut told = Vec::new();
+        let result = Retries {
+            clock: &clock,
+            lost: Duration::ZERO,
+            watching: &mut |waiting| told.push(waiting.to_string()),
+        }
+        .transfer(&reqwest::Client::new(), &file)
+        .await;
+        Transfer {
+            result,
+            served: served.load(std::sync::atomic::Ordering::SeqCst),
+            slept: clock.slept(),
+            told,
+        }
+    }
+
+    /// A 503 that says when to come back.
+    fn busy_until(retry_after: &str) -> &'static str {
+        format!(
+            "HTTP/1.1 503 Service Unavailable\r\nRetry-After: {retry_after}\r\n\
+             Content-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+        .leak()
     }
 
     #[tokio::test]
-    async fn a_transfer_that_fails_in_passing_is_tried_again() {
+    async fn a_server_that_fails_for_half_a_minute_is_waited_out() {
         for failure in [None, Some(BUSY), Some(CUT_OFF)] {
-            let (result, served) = transfer_abc(vec![failure, failure, Some(ABC)]).await;
+            let mut answers = vec![failure; 5];
+            answers.push(Some(ABC));
+            let transfer = transfer_abc(answers).await;
             assert_eq!(
-                result.expect("the third attempt works"),
+                transfer.result.expect("the sixth attempt works"),
                 b"abc",
                 "{failure:?}"
             );
-            assert_eq!(served, 3, "{failure:?}");
+            assert_eq!(transfer.served, 6, "{failure:?}");
+            assert_eq!(transfer.slept, [1, 2, 4, 8, 16], "{failure:?}");
+            assert_eq!(
+                transfer.told.last().map(String::as_str),
+                Some("the server is busy, trying again in 16 s"),
+                "{failure:?}"
+            );
         }
     }
 
     #[tokio::test]
-    async fn a_transfer_that_keeps_failing_gives_the_last_error() {
-        let (result, served) = transfer_abc(vec![Some(BUSY); 4]).await;
-        let error = result.unwrap_err().to_string();
-        assert!(error.contains("503"), "{error}");
-        assert_eq!(served, 3);
+    async fn a_server_that_stays_busy_is_given_up_on_after_a_minute() {
+        let transfer = transfer_abc(vec![Some(BUSY); 8]).await;
+        assert_eq!(transfer.slept, [1, 2, 4, 8, 16, 29]);
+        assert_eq!(transfer.served, 7);
+        let error = transfer.result.unwrap_err().to_string();
+        for said in ["busy", "try again in a few minutes", "/x", "503"] {
+            assert!(error.contains(said), "{error}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_server_is_asked_again_when_it_says_within_bounds() {
+        for (header, waits) in [
+            ("7", vec![7]),
+            ("0", vec![1]),
+            ("3600", vec![30]),
+            ("Wed, 21 Oct 2015 07:28:00 GMT", vec![1]),
+            ("Fri, 31 Dec 9999 23:59:59 GMT", vec![30]),
+            ("soon", vec![1]),
+        ] {
+            let transfer = transfer_abc(vec![Some(busy_until(header)), Some(ABC)]).await;
+            assert!(transfer.result.is_ok(), "{header}");
+            assert_eq!(transfer.slept, waits, "{header}");
+        }
+        // Long waits asked for use the patience up sooner.
+        let transfer = transfer_abc(vec![Some(busy_until("3600")); 4]).await;
+        assert_eq!(transfer.slept, [30, 30]);
+        assert!(transfer.result.is_err());
+    }
+
+    #[test]
+    fn a_date_to_retry_after_is_counted_from_now() {
+        let now = httpdate::parse_http_date("Wed, 21 Oct 2015 07:28:00 GMT").unwrap();
+        assert_eq!(
+            retry_after("Wed, 21 Oct 2015 07:28:20 GMT", now),
+            Some(Duration::from_secs(20))
+        );
+        assert_eq!(retry_after(" 5 ", now), Some(Duration::from_secs(5)));
+        assert_eq!(retry_after("-5", now), None);
+    }
+
+    #[tokio::test]
+    async fn every_answer_that_may_pass_is_asked_for_again() {
+        for status in [
+            "429 Too Many Requests",
+            "502 Bad Gateway",
+            "504 Gateway Timeout",
+        ] {
+            let answer: &str =
+                format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .leak();
+            let transfer = transfer_abc(vec![Some(answer), Some(ABC)]).await;
+            assert!(transfer.result.is_ok(), "{status}");
+        }
     }
 
     #[tokio::test]
     async fn an_answer_that_will_not_change_is_not_asked_for_again() {
         for answer in [MISSING, ABD] {
-            let (result, served) = transfer_abc(vec![Some(answer), Some(ABC)]).await;
-            assert!(result.is_err(), "{answer}");
-            assert_eq!(served, 1, "{answer}");
+            let transfer = transfer_abc(vec![Some(answer), Some(ABC)]).await;
+            let error = transfer.result.unwrap_err().to_string();
+            assert!(!error.contains("busy"), "{error}");
+            assert_eq!(transfer.served, 1, "{answer}");
+            assert!(transfer.slept.is_empty(), "{answer}");
         }
     }
 
@@ -529,7 +766,7 @@ mod tests {
             licence: "",
             provenance: "",
         };
-        let error = install(&pack, dir.path()).await.unwrap_err();
+        let error = install(&pack, dir.path(), |_| {}).await.unwrap_err();
         assert!(matches!(error, InstallError::Destination { .. }), "{error}");
     }
 
@@ -544,7 +781,7 @@ mod tests {
             licence: "test",
             provenance: "test",
         };
-        let err = install(&bogus, dir.path()).await.unwrap_err();
+        let err = install(&bogus, dir.path(), |_| {}).await.unwrap_err();
         assert!(matches!(err, InstallError::UntrustedSource { .. }), "{err}");
         let left: Vec<_> = std::fs::read_dir(dir.path())
             .unwrap()
