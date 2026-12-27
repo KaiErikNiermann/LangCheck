@@ -4,6 +4,7 @@ import {
     declinePack,
     declinedPacks,
     forgetDecline,
+    installOutput,
     isLanguageTag,
     languageToolCovers,
     languageToolIsAnOption,
@@ -253,5 +254,21 @@ describe('languageToolIsAnOption', () => {
 
     it('does not offer it for a language it does not cover', () => {
         expect(languageToolIsAnOption('he', 'engines:\n  harper: true\n')).toBe(false);
+    });
+});
+
+describe('what packs install prints', () => {
+    it('passes on each wait as it arrives, and keeps the rest', () => {
+        const waits: string[] = [];
+        const output = installOutput(message => waits.push(message));
+        output.add('Installing into /x\nwaiting: the server is ');
+        expect(waits).toEqual([]);
+        output.add('busy, trying again in 1 s\r\nwaiting: the server is busy, trying again in 2 s\n');
+        expect(waits).toEqual([
+            'the server is busy, trying again in 1 s',
+            'the server is busy, trying again in 2 s',
+        ]);
+        output.add('Error: could not fetch');
+        expect(output.rest()).toBe('Installing into /x\nError: could not fetch');
     });
 });

@@ -151,3 +151,28 @@ export function languageToolCovers(language: string): boolean {
 export function languageToolIsAnOption(language: string, configText: string | undefined): boolean {
     return languageToolCovers(language) && !engineEnabled(configText ?? '', 'languagetool', false);
 }
+
+/** How `packs install` begins a line saying that it is waiting to try again. */
+const WAITING = 'waiting: ';
+
+/** What `packs install` printed, taken line by line as it arrives. */
+export function installOutput(waiting: (message: string) => void): {
+    readonly add: (chunk: string) => void;
+    /** Everything but the waits, which are over by the time this is read. */
+    readonly rest: () => string;
+} {
+    const kept: string[] = [];
+    let partial = '';
+    const take = (line: string): void => {
+        if (line.startsWith(WAITING)) waiting(line.slice(WAITING.length));
+        else kept.push(line);
+    };
+    return {
+        add: chunk => {
+            const lines = (partial + chunk).split(/\r?\n/);
+            partial = lines.pop() ?? '';
+            for (const line of lines) take(line);
+        },
+        rest: () => [...kept, partial].join('\n').trim(),
+    };
+}

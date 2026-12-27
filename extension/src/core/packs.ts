@@ -16,6 +16,7 @@ import type { CoreService } from './coreService';
 import {
     declinePack,
     forgetDecline,
+    installOutput,
     isLanguageTag,
     type LanguageTag,
     languageToolIsAnOption,
@@ -33,14 +34,28 @@ export interface PackDeps {
     readonly reload: () => Promise<void>;
 }
 
-/** Run `packs install`, capturing whatever it said. */
-function runPackInstall(cli: string, language: LanguageTag): Promise<{ ok: boolean; output: string }> {
+/**
+ * How long `packs install` may take: the 300 s it gives one download, and the
+ * minute it may spend waiting for a busy server.
+ */
+const INSTALL_TIMEOUT_MS = 360_000;
+
+/** Run `packs install`, capturing whatever it said and passing on its waits. */
+function runPackInstall(
+    cli: string,
+    language: LanguageTag,
+    waiting: (message: string) => void,
+): Promise<{ ok: boolean; output: string }> {
     return new Promise(resolve => {
+        const said = installOutput(waiting);
+        const errors = installOutput(waiting);
         // execFile, not a shell: the tag is validated above and still never
         // reaches a command line where it could be anything but an argument.
-        execFile(cli, ['packs', 'install', language], { timeout: 300_000 }, (error, stdout, stderr) => {
-            resolve({ ok: !error, output: `${stdout}${stderr}` });
+        const child = execFile(cli, ['packs', 'install', language], { timeout: INSTALL_TIMEOUT_MS }, error => {
+            resolve({ ok: !error, output: [said.rest(), errors.rest()].filter(Boolean).join('\n') });
         });
+        child.stdout?.on('data', (chunk: Buffer | string) => said.add(String(chunk)));
+        child.stderr?.on('data', (chunk: Buffer | string) => errors.add(String(chunk)));
     });
 }
 
@@ -150,24 +165,24 @@ export class Packs {
                 title: vscode.l10n.t('Installing the {0} dictionary…', language),
                 cancellable: false,
             },
-            async () => {
-                const result = await runPackInstall(cli, language);
+            async progress => {
+                const result = await runPackInstall(cli, language, message => progress.report({ message }));
                 if (result.ok) {
                     void vscode.window.showInformationMessage(
                         vscode.l10n.t('Installed the {0} dictionary.', language)
                     );
                     this.deps.inspectorLog.push('info', 'packs', `Installed ${language}`, {
-                        details: result.output.trim().split('\n').at(-1) ?? '',
+                        details: result.output.split('\n').at(-1) ?? '',
                     });
                     await this.deps.reload();
                 } else {
                     // The core's message names the file and the reason; passing it
                     // through beats replacing it with something vaguer.
                     void vscode.window.showErrorMessage(
-                        vscode.l10n.t('Could not install the {0} dictionary: {1}', language, result.output.trim())
+                        vscode.l10n.t('Could not install the {0} dictionary: {1}', language, result.output)
                     );
                     this.deps.inspectorLog.push('error', 'packs', `Install failed for ${language}`, {
-                        details: result.output.trim(),
+                        details: result.output,
                     });
                 }
             }
