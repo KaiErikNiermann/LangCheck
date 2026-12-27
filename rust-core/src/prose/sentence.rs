@@ -189,6 +189,7 @@ impl<'t> Sentences<'t> {
             language: tag.map(str::to_string),
             language_span: language.map(|(_, span)| span),
             signs: Vec::new(),
+            format: None,
         });
     }
 

@@ -97,6 +97,7 @@ fn collect_prose(node: Node, text: &str, out: &mut Vec<ProseRange>) {
                 language: None,
                 language_span: None,
                 signs: Vec::new(),
+                format: None,
             });
         }
         return;
@@ -123,6 +124,7 @@ fn push_trimmed(node: Node, text: &str, out: &mut Vec<ProseRange>) {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         });
     }
 }

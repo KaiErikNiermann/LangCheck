@@ -72,6 +72,7 @@ pub fn merge_ranges(words: &[(usize, usize)], text: &str, syntax: gap::Syntax) -
                 language: None,
                 language_span: None,
                 signs: Vec::new(),
+                format: None,
             });
             chunk_start = start;
         }
@@ -85,6 +86,7 @@ pub fn merge_ranges(words: &[(usize, usize)], text: &str, syntax: gap::Syntax) -
         language: None,
         language_span: None,
         signs: Vec::new(),
+        format: None,
     });
 
     ranges
@@ -347,6 +349,31 @@ pub fn split_oversized(ranges: Vec<ProseRange>, text: &str, limit: usize) -> Vec
     out
 }
 
+/// What is left of `range` before and after `hole`.
+pub fn without(range: ProseRange, hole: &std::ops::Range<usize>) -> Vec<ProseRange> {
+    if range.end_byte <= hole.start || hole.end <= range.start_byte {
+        return vec![range];
+    }
+    [(range.start_byte, hole.start), (hole.end, range.end_byte)]
+        .into_iter()
+        .filter(|(start, end)| start < end)
+        .map(|(start, end)| {
+            let mut piece = chunk_of(&range, start, end);
+            // Nothing skipped is left hanging at the end of a piece.
+            while let Some(last) = piece
+                .exclusions
+                .iter()
+                .position(|&(_, to)| to == piece.end_byte)
+            {
+                piece.end_byte = piece.exclusions.remove(last).0;
+            }
+            piece.language_span = range.language_span;
+            piece
+        })
+        .filter(|piece| piece.start_byte < piece.end_byte)
+        .collect()
+}
+
 /// One piece of a split range, taking the exclusions that fall inside it.
 fn chunk_of(range: &ProseRange, start: usize, end: usize) -> ProseRange {
     ProseRange {
@@ -362,6 +389,7 @@ fn chunk_of(range: &ProseRange, start: usize, end: usize) -> ProseRange {
         language_span: None,
         // The passage leaves out those of the other pieces.
         signs: range.signs.clone(),
+        format: range.format,
     }
 }
 
@@ -459,7 +487,7 @@ pub fn merge_continuations(
             // Two languages never merge: a French sentence and the English
             // clause quoted inside it are one paragraph to the typesetter and
             // two different checks here.
-            if prev.language != next.language {
+            if prev.language != next.language || prev.format != next.format {
                 return false;
             }
             in_same_force_region(prev, &next, force_regions)
@@ -574,6 +602,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         }];
         install_skip_exclusions(&mut ranges, &[(3, 7)], text.as_bytes());
         assert_eq!(ranges[0].exclusions, vec![(3, 7)]);
@@ -592,6 +621,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         }];
         install_skip_exclusions(&mut ranges, &[(3, 5)], text.as_bytes());
         // Grows left over '\n' (byte 2) and right over '\n' (byte 5).
@@ -606,6 +636,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         }
     }
 
@@ -711,6 +742,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         }];
         dedup_exclusions(&mut ranges);
         assert_eq!(ranges[0].exclusions, vec![(10, 40), (50, 60)]);
@@ -725,6 +757,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         }];
         dedup_exclusions(&mut ranges);
         assert_eq!(ranges[0].exclusions, vec![(10, 30)]);
@@ -739,6 +772,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         assert!(is_fully_excluded(&r));
     }
@@ -752,6 +786,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         assert!(!is_fully_excluded(&r));
     }
@@ -765,6 +800,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         assert!(!is_fully_excluded(&r));
     }
@@ -779,6 +815,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         split_oversized(vec![range], text, limit)
             .iter()
@@ -861,6 +898,7 @@ mod tests {
                 language: None,
                 language_span: None,
                 signs: Vec::new(),
+                format: None,
             }],
             text,
             16,
@@ -884,6 +922,7 @@ mod tests {
                 language: None,
                 language_span: None,
                 signs: Vec::new(),
+                format: None,
             }],
             text,
             20,
@@ -914,6 +953,7 @@ mod tests {
                 language: Some("fr".to_string()),
                 language_span: None,
                 signs: Vec::new(),
+                format: None,
             }],
             text,
             24,

@@ -186,6 +186,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         }
     }
 
@@ -323,6 +324,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         assert_eq!(
             adopt(

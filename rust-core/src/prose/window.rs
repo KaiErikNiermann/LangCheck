@@ -54,6 +54,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         }
     }
 

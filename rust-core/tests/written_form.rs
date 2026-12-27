@@ -54,7 +54,19 @@ fn run(workspace: &Path, args: &[&str]) -> String {
 
 /// The suggestions of each finding `check` reports on `file`.
 fn offered(workspace: &Path, file: &str) -> Vec<String> {
-    std::fs::write(workspace.join(file), TEXT).unwrap();
+    offered_in(workspace, file, TEXT)
+}
+
+/// `TEXT` alone in a region read as `format`, between comments `open` and `close` delimit.
+fn region(open: &str, close: &str, format: &str) -> String {
+    format!(
+        "{open} lang-check-begin type:{format}{close}\n\n{TEXT}\n{open} lang-check-end{close}\n"
+    )
+}
+
+/// The same, of a file that holds `text`.
+fn offered_in(workspace: &Path, file: &str, text: &str) -> Vec<String> {
+    std::fs::write(workspace.join(file), text).unwrap();
     let report: Value =
         serde_json::from_str(&run(workspace, &["check", file, "--format", "json"])).unwrap();
     let mut found = Vec::new();
@@ -84,6 +96,22 @@ fn check_fits_findings_to_the_format() {
     }
     assert_eq!(offered(path, "doc.tex"), ["z.~B.", "\u{201e}"]);
     assert_eq!(offered(path, "doc.md"), ["z.\u{a0}B.", "\u{201e}"]);
+}
+
+#[test]
+fn check_fits_findings_to_the_format_of_a_region() {
+    let workspace = workspace();
+    let path = workspace.path();
+    let in_markdown = |format| offered_in(path, "doc.md", &region("<!--", " -->", format));
+    assert_eq!(in_markdown("latex"), ["z.~B.", "\u{201e}"]);
+    assert_eq!(in_markdown("typst"), ["z.~B."]);
+    for (file, comment) in [("doc.tex", "%"), ("doc.typ", "//")] {
+        assert_eq!(
+            offered_in(path, file, &region(comment, "", "markdown")),
+            ["z.\u{a0}B.", "\u{201e}"],
+            "{file}"
+        );
+    }
 }
 
 #[test]

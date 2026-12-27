@@ -24,7 +24,7 @@ pub struct BeginOptions {
     pub rule_ids: Vec<String>,
     /// Override natural language for this region (e.g. "fr", "de").
     pub language: Option<String>,
-    /// Re-parse region as this format (e.g. "latex"). Read by nothing yet.
+    /// Re-parse region as this format (e.g. "latex").
     pub doc_type: Option<String>,
     /// Scope applies to a slice of lines after the directive (no end directive needed).
     /// `(start, end)` in 0-indexed line offsets, like Python slice notation `[start:end]`.

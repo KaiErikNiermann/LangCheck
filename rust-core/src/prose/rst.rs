@@ -87,6 +87,7 @@ fn push_range(node: Node, out: &mut Vec<ProseRange>) {
         language: None,
         language_span: None,
         signs: Vec::new(),
+        format: None,
     });
 }
 
@@ -191,6 +192,7 @@ fn collect_content(content: Node, text: &str, out: &mut Vec<ProseRange>) {
                     language: None,
                     language_span: None,
                     signs: Vec::new(),
+                    format: None,
                 });
             }
             continue;
@@ -217,6 +219,7 @@ fn flush(paragraph: &mut Option<(usize, usize)>, text: &str, out: &mut Vec<Prose
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         });
     }
 }

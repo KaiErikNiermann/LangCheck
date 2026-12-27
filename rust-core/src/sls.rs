@@ -204,6 +204,7 @@ fn merge_ranges(mut ranges: Vec<(usize, usize)>) -> Vec<ProseRange> {
                 language: None,
                 language_span: None,
                 signs: Vec::new(),
+                format: None,
             });
             cur_start = start;
             cur_end = end;
@@ -216,6 +217,7 @@ fn merge_ranges(mut ranges: Vec<(usize, usize)>) -> Vec<ProseRange> {
         language: None,
         language_span: None,
         signs: Vec::new(),
+        format: None,
     });
 
     merged

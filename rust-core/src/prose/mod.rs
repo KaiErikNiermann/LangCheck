@@ -224,7 +224,7 @@ pub fn extract_reporting_syntax(
         .filter(|r| r.options.doc_type.is_some())
         .collect();
     if !type_regions.is_empty() {
-        ranges = apply_type_overrides(text, ranges, &type_regions, options)?;
+        ranges = apply_type_overrides(text, canonical_lang, ranges, &type_regions, options)?;
     }
 
     apply_language_overrides(
@@ -356,37 +356,39 @@ fn declaration_span(text: &str, line: Range<usize>, tag: Option<&str>) -> Langua
 ///
 /// For each type-override region, slices the document text, runs the specified
 /// format's extractor, and rebases the resulting ranges to document-level
-/// offsets. Base ranges whose `start_byte` falls inside a type-override region
-/// are removed and replaced with the re-extracted ranges.
+/// offsets. What the base ranges hold of a type-override region is cut from
+/// them and replaced with the re-extracted ranges, which carry the format
+/// they were read as where it is not the `document`'s.
 fn apply_type_overrides(
     text: &str,
+    document: &str,
     base_ranges: Vec<ProseRange>,
     type_regions: &[&DirectiveRegion],
     options: &ExtractOptions,
 ) -> Result<Vec<ProseRange>> {
-    let override_spans: Vec<&Range<usize>> = type_regions.iter().map(|r| &r.byte_range).collect();
-
-    // Keep base ranges that don't start inside any type-override region.
-    let mut result: Vec<ProseRange> = base_ranges
-        .into_iter()
-        .filter(|r| {
-            !override_spans
-                .iter()
-                .any(|span| span.contains(&r.start_byte))
-        })
-        .collect();
+    // A format that reads on across comments has ranges running into a region.
+    let mut result = base_ranges;
+    for region in type_regions {
+        result = result
+            .into_iter()
+            .flat_map(|range| shared::without(range, &region.byte_range))
+            .collect();
+    }
 
     for region in type_regions {
         let doc_type = region.options.doc_type.as_deref().unwrap();
         let canonical = crate::languages::resolve_language_id(doc_type);
 
-        if !crate::languages::SUPPORTED_LANGUAGE_IDS.contains(&canonical) {
+        let Some(&format) = crate::languages::SUPPORTED_LANGUAGE_IDS
+            .iter()
+            .find(|&&id| id == canonical)
+        else {
             warn!(
                 doc_type,
                 "`type:` directive names an unsupported language; skipping region"
             );
             continue;
-        }
+        };
 
         let slice = &text[region.byte_range.clone()];
         let ts_lang = crate::languages::resolve_ts_language(canonical);
@@ -406,6 +408,7 @@ fn apply_type_overrides(
                 sign.start += offset;
                 sign.end += offset;
             }
+            r.format = (format != document).then_some(format);
             result.push(r);
         }
     }
@@ -440,6 +443,8 @@ pub struct ProseRange {
     pub language_span: Option<LanguageSpan>,
     /// What is written here with other characters than it is shown with, in order.
     pub signs: Vec<Sign>,
+    /// The format a `type:` region was read as, `None` for the document's own.
+    pub format: Option<&'static str>,
 }
 
 /// Where a document declared a language, as two spans for two readers.
@@ -631,9 +636,9 @@ impl ProseRange {
     /// Take ownership of an engine's findings for this range.
     ///
     /// Drops the skip-induced false positives, rebases the survivors from
-    /// range-local onto document byte offsets, fits them to how the document's
-    /// canonical `language` is written, and places a report about the range's
-    /// language on what declared it.
+    /// range-local onto document byte offsets, fits them to how the range's format
+    /// is written (the document's canonical `language` unless it has its own), and
+    /// places a report about the range's language on what declared it.
     #[allow(clippy::cast_possible_truncation)]
     pub fn adopt_diagnostics(&self, text: &str, language: &str, diagnostics: &mut Vec<Diagnostic>) {
         diagnostics
@@ -642,7 +647,7 @@ impl ProseRange {
             d.start_byte += self.start_byte as u32;
             d.end_byte += self.start_byte as u32;
         }
-        written_form::adapt(language, text, diagnostics);
+        written_form::adapt(self.format.unwrap_or(language), text, diagnostics);
         self.place_language_reports(diagnostics);
     }
 
@@ -1159,6 +1164,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         let out = range.extract_text(text);
         assert!(matches!(out, std::borrow::Cow::Borrowed(_)));
@@ -1177,6 +1183,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         let out = range.extract_text(text);
         assert_eq!(out, "café   tea");
@@ -1196,6 +1203,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         let out = range.extract_text(text);
         assert_eq!(out, "a   b");
@@ -1214,6 +1222,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         // " — " → space + 3 blanked em-dash bytes + space = 5 spaces.
         let out = range.extract_text(text);
@@ -1229,6 +1238,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         }
     }
 
@@ -1289,6 +1299,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         // "two" is at range-local 4..7.
         let mut diagnostics = vec![diagnostic(4, 7, "spelling.typo")];
@@ -1313,6 +1324,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         // Overlapping the skip, and a non-spelling diagnostic beside it.
         let mut diagnostics = vec![
@@ -1335,6 +1347,7 @@ mod tests {
                 language: None,
                 language_span: None,
                 signs: Vec::new(),
+                format: None,
             },
             ProseRange {
                 start_byte: 6,
@@ -1343,6 +1356,7 @@ mod tests {
                 language: None,
                 language_span: None,
                 signs: Vec::new(),
+                format: None,
             },
         ];
         let texts = range_texts(&ranges, text);
@@ -1400,6 +1414,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
 
         // Diagnostic entirely inside exclusion
@@ -1423,6 +1438,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         // "is" at [7, 9): one space after the skip → whitespace-adjacent.
         assert_eq!(
@@ -1452,6 +1468,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         assert_eq!(
             range.exclusion_adjacency(text, 4, 6),
@@ -1473,6 +1490,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         assert_eq!(
             range.exclusion_adjacency(text, 0, 3),
@@ -1495,6 +1513,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         // Grammar/typography noise flanking the cut is suppressed...
         assert!(range.suppresses_diagnostic(text, 7, 10, "typography.capitalization"));
@@ -1519,6 +1538,7 @@ mod tests {
                 language: None,
                 language_span: None,
                 signs: Vec::new(),
+                format: None,
             };
             assert!(
                 !range.suppresses_diagnostic(&text, 2, 5, "spelling.typo"),
@@ -1537,6 +1557,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         assert!(range.suppresses_diagnostic(text, 7, 8, "spelling.typo"));
         assert!(!range.suppresses_diagnostic(text, 9, 13, "spelling.typo"));
@@ -1561,6 +1582,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         for (start, end) in [(0, 19), (0, 14), (9, 14)] {
             assert!(!range.suppresses_diagnostic(text, start, end, "style.readability"));
@@ -1583,6 +1605,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         assert_eq!(
             range.exclusion_adjacency(text, 8, 11),
@@ -1628,6 +1651,7 @@ mod tests {
                 language: None,
                 language_span: None,
                 signs: Vec::new(),
+                format: None,
             };
             let start = u32::try_from(at).unwrap();
             assert_eq!(
@@ -1650,6 +1674,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         assert_eq!(
             range.exclusion_adjacency(text, 3, 5),
@@ -1670,6 +1695,7 @@ mod tests {
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         assert!(range.suppresses_diagnostic(text, 4, 6, "spelling.typo"));
         // A real word with text between it and the skip is untouched.
@@ -1710,6 +1736,62 @@ Final paragraph.";
         );
 
         Ok(())
+    }
+
+    /// The format of the range that starts at `word`.
+    fn format_at(text: &str, language: &str, word: &str) -> Option<&'static str> {
+        let options = ExtractOptions::default();
+        let ranges = extract_with_fallback(text, language, None, None, &options).unwrap();
+        let at = text.find(word).unwrap();
+        ranges
+            .iter()
+            .find(|r| (r.start_byte..r.end_byte).contains(&at))
+            .expect("the word is prose")
+            .format
+    }
+
+    #[test]
+    fn a_region_of_another_format_says_so() {
+        let text = "Before.\n\n<!-- lang-check-begin type:tex -->\nInside.\n<!-- lang-check-end -->\n\nAfter.\n";
+        assert_eq!(format_at(text, "markdown", "Inside"), Some("latex"));
+        assert_eq!(format_at(text, "markdown", "Before"), None);
+        assert_eq!(format_at(text, "markdown", "After"), None);
+        for (language, comment) in [("latex", "%"), ("typst", "//")] {
+            let text = format!(
+                "Before.\n\n{comment} lang-check-begin type:markdown\nInside.\n{comment} lang-check-end\n\nAfter.\n"
+            );
+            assert_eq!(
+                format_at(&text, language, "Inside"),
+                Some("markdown"),
+                "{language}"
+            );
+            assert_eq!(format_at(&text, language, "After"), None, "{language}");
+        }
+        // The document's own format is no other one.
+        assert_eq!(format_at(text, "latex", "Inside"), None);
+    }
+
+    #[test]
+    fn a_range_does_not_run_into_a_region_of_another_format() {
+        for (language, comment) in [("latex", "%"), ("typst", "//")] {
+            let text = format!(
+                "the first words\n{comment} lang-check-begin type:markdown\nand the next\n{comment} lang-check-end\nand the last\n"
+            );
+            let options = ExtractOptions::default();
+            let ranges = extract_with_fallback(&text, language, None, None, &options).unwrap();
+            for pair in ranges.windows(2) {
+                assert!(
+                    pair[0].end_byte <= pair[1].start_byte,
+                    "{language} {ranges:?}"
+                );
+            }
+            assert_eq!(format_at(&text, language, "first"), None, "{language}");
+            assert_eq!(
+                format_at(&text, language, "next"),
+                Some("markdown"),
+                "{language}"
+            );
+        }
     }
 
     #[test]
@@ -1815,6 +1897,7 @@ Last paragraph after.";
             language: None,
             language_span: None,
             signs: Vec::new(),
+            format: None,
         };
         // "text } rest" after blanking exclusion [5,10) -> "text      rest"
         // but if original is "text #{x+y} rest", after blanking the #{x+y}
