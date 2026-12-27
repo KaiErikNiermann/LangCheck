@@ -322,6 +322,55 @@ suite('installing a dictionary pack', () => {
         }
     });
 
+    test('a wait for a busy server shows while the install runs', async function () {
+        this.timeout(BUDGET_MS * 3);
+        // A script stands in for the command line, which can only be made to
+        // wait by a server that turns it away.
+        if (process.platform === 'win32') this.skip();
+        const extension = vscode.extensions.getExtension('KaiErikNiermann.language-check');
+        assert.ok(extension);
+        const target = path.join(extension.extensionPath, '..', 'rust-core', 'target');
+        const server = ['release', 'debug'].map(profile => path.join(target, profile, 'language-check-server')).find(file => fs.existsSync(file));
+        assert.ok(server);
+        const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'lang-check-busy-'));
+        fs.symlinkSync(fs.realpathSync(server), path.join(folder, 'language-check-server'));
+        const asked = path.join(folder, 'asked');
+        fs.writeFileSync(
+            path.join(folder, 'language-check'),
+            `#!/bin/sh\necho "$@" > '${asked}'\necho 'Installing into there'\necho 'waiting: the server is busy, trying again in 2 s' >&2\nsleep 2\necho 'Installed 5 entries.'\n`,
+            { mode: 0o755 },
+        );
+
+        const shown: string[] = [];
+        const original = vscode.window.withProgress;
+        const recording: typeof vscode.window.withProgress = (options, task) => original(options, (progress, token) => task({
+            report: value => {
+                const { message } = value as { message?: string };
+                if (message) shown.push(message);
+                progress.report(value);
+            },
+        }, token));
+        (vscode.window as unknown as Record<string, unknown>).withProgress = recording;
+        const told = recordPrompts();
+        const settings = vscode.workspace.getConfiguration('languageCheck');
+        try {
+            await settings.update('core.binaryPath', path.join(folder, 'language-check-server'), vscode.ConfigurationTarget.Global);
+            // Until the core is the one beside the script, the real command line answers.
+            await eventually('the script to be run', async () => {
+                await vscode.commands.executeCommand('language-check.installPack', 'la');
+                return fs.existsSync(asked) || undefined;
+            }, BUDGET_MS, 1_000);
+            assert.strictEqual(fs.readFileSync(asked, 'utf8').trim(), 'packs install la');
+            assert.deepStrictEqual(shown.filter(message => message.includes('busy')), ['the server is busy, trying again in 2 s']);
+            assert.ok(told.seen.some(({ message }) => message.startsWith('Installed the la')), JSON.stringify(told.seen));
+        } finally {
+            told.restore();
+            (vscode.window as unknown as Record<string, unknown>).withProgress = original;
+            await settings.update('core.binaryPath', undefined, vscode.ConfigurationTarget.Global);
+            fs.rmSync(folder, { recursive: true, force: true });
+        }
+    });
+
     test('an implausible language tag is refused before anything is spawned', async function () {
         this.timeout(BUDGET_MS);
         // The tag reaches a subprocess argument, so it is checked first. A

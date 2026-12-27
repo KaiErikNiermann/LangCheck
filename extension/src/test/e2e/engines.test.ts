@@ -96,6 +96,60 @@ suite('other checkers', () => {
         }
     });
 
+    test('a region in another format gets the fixes of that format', async () => {
+        const config = await read(CONFIG);
+        const plain = `Fix: "z.${NO_BREAK_SPACE}B."`;
+        const tie = 'Fix: "z.~B."';
+        const languageTool = await startFakeLanguageTool({
+            finds: [{ text: 'z.B.', ruleId: 'ABKUERZUNG_LEERZEICHEN', issueType: 'typographical', replacements: [`z.${NO_BREAK_SPACE}B.`] }],
+        });
+        try {
+            await writeWatched(
+                CONFIG,
+                `engines:\n  harper: false\n  languagetool:\n    enabled: true\n    url: "${languageTool.url}"\n`,
+            );
+            for (const [file, fixes] of [['region.md', [plain, tie]], ['region.typ', [tie, plain]]] as const) {
+                const document = await openInEditor(fixture(file));
+                const found = await eventually(`a finding in and one before the region of ${file}`, () => {
+                    const all = ourDiagnostics(document.uri).filter(d => d.message.includes(' on '));
+                    return all.length >= 2 ? all.sort((a, b) => a.range.start.compareTo(b.range.start)) : undefined;
+                }, BUDGET_MS);
+                assert.deepStrictEqual(found.map(d => [d.range.start.line, document.getText(d.range)]), [[0, 'z.B.'], [3, 'z.B.']], file);
+                for (const [index, fix] of fixes.entries()) {
+                    const titles = (await codeActions(document.uri, found[index]!.range)).map(action => action.title);
+                    assert.ok(titles.includes(fix), `${file}, finding ${index}: ${JSON.stringify(titles)}`);
+                }
+            }
+        } finally {
+            await writeWatched(CONFIG, config);
+            await languageTool.close();
+        }
+    });
+
+    test('a dialect and a severity work by each name the guide gives them', async () => {
+        const config = await read(CONFIG);
+        const document = await openInEditor(fixture('names.md'));
+        const finds = (what: string, severity: vscode.DiagnosticSeverity, words: string[]): Promise<true> => eventually(what, () => {
+            const found = ourDiagnostics(document.uri).sort((a, b) => a.range.start.compareTo(b.range.start));
+            return JSON.stringify(found.map(d => document.getText(d.range))) === JSON.stringify(words)
+                && found.every(d => d.severity === severity) || undefined;
+        }, BUDGET_MS);
+        const use = (dialect: string, severity: string): Promise<void> => writeWatched(
+            CONFIG,
+            `engines:\n  harper:\n    enabled: true\n    dialect: ${dialect}\nrules:\n  spelling.typo:\n    severity: ${severity}\ndictionaries:\n  bundled: false\n`,
+        );
+        try {
+            await use('American', 'warning');
+            await finds('the British word as a warning', vscode.DiagnosticSeverity.Warning, ['colour', 'seperate']);
+            await use('Indian', 'information');
+            await finds('the misspelling alone, as information', vscode.DiagnosticSeverity.Information, ['seperate']);
+            await use('British', 'info');
+            await finds('the same by the short name', vscode.DiagnosticSeverity.Information, ['seperate']);
+        } finally {
+            await writeWatched(CONFIG, config);
+        }
+    });
+
     test('A Typst sentence goes on over a tie, a dash and a bracket of its own', async () => {
         const config = await read(CONFIG);
         const languageTool = await startFakeLanguageTool({

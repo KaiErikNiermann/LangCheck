@@ -189,4 +189,23 @@ suite('inline directives', () => {
         );
         assert.ok(!hasNoProvider(uri), 'the unchecked-region report outlived the directive');
     });
+
+    for (const [file, declaration] of [
+        ['declared.md', 'lang: "he"'],
+        ['inside.tex', 'lang:he'],
+        ['inside.typ', 'lang:he'],
+    ] as const) {
+        test(`${file}: a region's language is reported on its declaration, and the rest is checked`, async () => {
+            const other = await openInEditor(fixture(file));
+            const [report] = await eventually(`a report in ${file}`, () => {
+                const found = ourDiagnostics(other.uri).filter(d => d.code === 'languagecheck.no-provider');
+                return found.length > 0 ? found : undefined;
+            }, BUDGET_MS);
+            assert.ok(report);
+            assert.ok(other.getText(report.range).includes(declaration), `on "${other.getText(report.range)}"`);
+            assert.strictEqual(report.range.start.line, other.positionAt(other.getText().lastIndexOf(declaration)).line);
+            const found = ourDiagnostics(other.uri).filter(d => d !== report).map(d => other.getText(d.range));
+            assert.deepStrictEqual(found, ['recieve']);
+        });
+    }
 });
