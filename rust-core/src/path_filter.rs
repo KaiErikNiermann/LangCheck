@@ -7,7 +7,7 @@
 
 use std::path::Path;
 
-use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use glob::{MatchOptions, Pattern};
 
 use crate::config::Config;
 use crate::selection::RejectedBy;
@@ -19,6 +19,30 @@ pub enum List {
     Exclude,
 }
 
+/// How a pattern is compared with a path: `*` and `?` stay in their folder.
+const MATCHING: MatchOptions = MatchOptions {
+    case_sensitive: true,
+    require_literal_separator: true,
+    require_literal_leading_dot: false,
+};
+
+/// How many patterns one with braces may stand for, and how deep they may nest.
+const MOST_ALTERNATIVES: usize = 1000;
+const DEEPEST_BRACES: usize = 8;
+
+/// Patterns to compare paths with.
+#[derive(Debug, Default)]
+pub struct Patterns(Vec<Pattern>);
+
+impl Patterns {
+    /// Whether one of them matches `path`, relative to the workspace and with `/`.
+    #[must_use]
+    pub fn is_match(&self, path: &str) -> bool {
+        let mut patterns = self.0.iter();
+        patterns.any(|pattern| pattern.matches_with(path, MATCHING))
+    }
+}
+
 /// Which files a config checks, with its patterns read once.
 ///
 /// Reading them costs more than matching a path, so a walk makes one of these
@@ -27,8 +51,8 @@ pub enum List {
 pub struct PathFilter<'a> {
     config: &'a Config,
     root: &'a Path,
-    include: GlobSet,
-    exclude: GlobSet,
+    include: Patterns,
+    exclude: Patterns,
 }
 
 impl<'a> PathFilter<'a> {
@@ -47,13 +71,13 @@ impl<'a> PathFilter<'a> {
     /// Paths may be absolute or relative to the workspace.
     #[must_use]
     pub fn includes(&self, path: &Path) -> bool {
-        self.config.include.is_empty() || self.include.is_match(relative(path, self.root))
+        self.config.include.is_empty() || self.include.is_match(&relative(path, self.root))
     }
 
     /// Whether `exclude` covers `path`.
     #[must_use]
     pub fn excludes(&self, path: &Path) -> bool {
-        self.exclude.is_match(relative(path, self.root))
+        self.exclude.is_match(&relative(path, self.root))
     }
 
     /// The list that turns `path` away, or `None` for a file that is checked.
@@ -97,8 +121,8 @@ pub fn pattern_problem(pattern: &str) -> Option<String> {
 ///
 /// `None` when it cannot be read, which [`pattern_problem`] explains.
 #[must_use]
-pub fn single_pattern(pattern: &str, list: List) -> Option<GlobSet> {
-    set_of(read(pattern, list).ok()?)
+pub fn single_pattern(pattern: &str, list: List) -> Option<Patterns> {
+    read(pattern, list).ok().map(Patterns)
 }
 
 /// `path` as the patterns are written: from the workspace, with `/` on every platform.
@@ -111,33 +135,99 @@ pub fn relative(path: &Path, root: &Path) -> String {
 
 /// All of `patterns` as one set. One that cannot be read is left out: refusing
 /// to check a file because a pattern has a typo is the worse of the two failures.
-fn pattern_set(patterns: &[String], list: List) -> GlobSet {
-    let globs = patterns.iter().filter_map(|p| read(p, list).ok()).flatten();
-    set_of(globs.collect()).unwrap_or_default()
-}
-
-fn set_of(globs: Vec<globset::Glob>) -> Option<GlobSet> {
-    let mut set = GlobSetBuilder::new();
-    for glob in globs {
-        set.add(glob);
-    }
-    set.build().ok()
+fn pattern_set(patterns: &[String], list: List) -> Patterns {
+    let read = patterns.iter().filter_map(|p| read(p, list).ok());
+    Patterns(read.flatten().collect())
 }
 
 /// The globs `pattern` stands for, or why it stands for none.
-fn read(pattern: &str, list: List) -> Result<Vec<globset::Glob>, String> {
-    let slashed = pattern.replace('\\', "/");
+fn read(pattern: &str, list: List) -> Result<Vec<Pattern>, String> {
     if pattern.trim().is_empty() {
         return Err("An empty pattern matches no file; remove it.".to_string());
     }
-    if slashed.starts_with('/') {
+    let unreadable = |why: &str| format!("\"{pattern}\" cannot be read: {why}.");
+    let slashed: Vec<char> = pattern.replace('\\', "/").chars().collect();
+    let mut globs = Vec::new();
+    for alternative in alternatives(&slashed, &mut 0, 0).map_err(unreadable)? {
+        // The nothing of `{a,}` is no path.
+        if alternative.is_empty() {
+            continue;
+        }
+        for glob in read_one(pattern, &alternative, list)? {
+            globs.push(Pattern::new(&glob).map_err(|error| unreadable(error.msg))?);
+        }
+    }
+    if globs.is_empty() {
+        return Err(unreadable("it is empty"));
+    }
+    Ok(globs)
+}
+
+/// `pattern` from `at` on, once for each choice its braces offer.
+///
+/// Up to the closing brace when `depth` says that one is open. Classes keep
+/// what is in them, and are written with `!` where they are negated with `^`.
+fn alternatives(
+    pattern: &[char],
+    at: &mut usize,
+    depth: usize,
+) -> Result<Vec<String>, &'static str> {
+    if depth > DEEPEST_BRACES {
+        return Err("its braces are nested too deep");
+    }
+    let mut done = Vec::new();
+    let mut open = vec![String::new()];
+    while let Some(&c) = pattern.get(*at) {
+        *at += 1;
+        let endings = match c {
+            '}' if depth > 0 => {
+                done.append(&mut open);
+                return Ok(done);
+            }
+            '}' => return Err("it has a } without a {"),
+            ',' if depth > 0 => {
+                done.append(&mut open);
+                open.push(String::new());
+                continue;
+            }
+            '{' => alternatives(pattern, at, depth + 1)?,
+            '[' => vec![class(pattern, at).ok_or("it has a [ without a ]")?],
+            _ => vec![c.to_string()],
+        };
+        if done.len() + open.len() * endings.len() > MOST_ALTERNATIVES {
+            return Err("its braces offer too many choices");
+        }
+        open = (open.iter())
+            .flat_map(|start| endings.iter().map(move |end| format!("{start}{end}")))
+            .collect();
+    }
+    if depth > 0 {
+        return Err("it has a { without a }");
+    }
+    Ok(open)
+}
+
+/// The class whose `[` is before `at`, which is left behind its `]`.
+fn class(pattern: &[char], at: &mut usize) -> Option<String> {
+    let negated = matches!(pattern.get(*at), Some('!' | '^'));
+    let start = *at + usize::from(negated);
+    // A `]` in the first place is one of the characters.
+    let length = pattern.get(start + 1..)?.iter().position(|&c| c == ']')? + 1;
+    *at = start + length + 1;
+    let characters: String = pattern[start..start + length].iter().collect();
+    Some(format!("[{}{characters}]", if negated { "!" } else { "" }))
+}
+
+/// The globs for `path`, one of the choices `pattern` offers.
+fn read_one(pattern: &str, path: &str, list: List) -> Result<Vec<String>, String> {
+    if path.starts_with('/') {
         return Err(format!(
             "\"{pattern}\" matches no file: patterns start at the workspace folder, without a / \
              in front."
         ));
     }
     let mut segments: Vec<String> = Vec::new();
-    for segment in slashed.split('/').filter(|s| !matches!(*s, "" | ".")) {
+    for segment in path.split('/').filter(|s| !matches!(*s, "" | ".")) {
         if segment == ".." {
             return Err(format!(
                 "\"{pattern}\" matches no file: a pattern cannot leave the workspace folder with \
@@ -145,12 +235,11 @@ fn read(pattern: &str, list: List) -> Result<Vec<globset::Glob>, String> {
             ));
         }
         match segment.strip_prefix("**") {
-            None | Some("") => segments.push(segment.to_string()),
             // `**.md` means every `.md` file, at any depth.
-            Some(rest) if !rest.starts_with('*') => {
+            Some(rest) if !rest.is_empty() && !rest.starts_with('*') => {
                 segments.extend(["**".to_string(), format!("*{rest}")]);
             }
-            Some(_) => segments.push(segment.to_string()),
+            _ => segments.push(segment.to_string()),
         }
         if segments
             .last()
@@ -161,33 +250,21 @@ fn read(pattern: &str, list: List) -> Result<Vec<globset::Glob>, String> {
             ));
         }
     }
-    let path = segments.join("/");
     // A name stands for the file and for the folder of that name. A name with a
     // wildcard selects files alone, so that `docs/*` is not all of `docs`;
     // excluding a folder that way does exclude what is in it.
     let names_folder = segments
         .last()
         .is_none_or(|last| last != "**" && (list == List::Exclude || !has_wildcard(last)));
-    let mut globs = vec![path.clone()];
-    if names_folder {
-        globs.push(if path.is_empty() {
-            "**".to_string()
-        } else {
-            format!("{path}/**")
-        });
-    }
-    globs
-        .iter()
-        .filter(|glob| !glob.is_empty())
-        .map(|glob| {
-            GlobBuilder::new(glob)
-                .literal_separator(true)
-                .backslash_escape(false)
-                .empty_alternates(true)
-                .build()
-                .map_err(|error| format!("\"{pattern}\" cannot be read: {}.", error.kind()))
-        })
-        .collect()
+    let path = segments.join("/");
+    let folder = names_folder.then(|| {
+        segments.push("**".to_string());
+        segments.join("/")
+    });
+    Ok(std::iter::once(path)
+        .filter(|path| !path.is_empty())
+        .chain(folder)
+        .collect())
 }
 
 /// Whether `segment` has a `*` or `?` that is not written as itself, in brackets.
@@ -276,6 +353,20 @@ mod tests {
     }
 
     #[test]
+    fn a_wildcard_stands_for_a_character_of_any_script() {
+        for pattern in [
+            "Gr?ße/*",
+            "Gr[öo]ße/*",
+            "Gr[!a]ße/*",
+            "Gr[^a]ße/*",
+            "Größe/?.md",
+        ] {
+            assert!(matches(pattern, List::Include, "Größe/日.md"), "{pattern}");
+        }
+        assert!(!matches("Größe/??.md", List::Include, "Größe/日.md"));
+    }
+
+    #[test]
     fn a_pattern_that_can_match_nothing_says_why() {
         for (pattern, why) in [
             ("", "empty"),
@@ -286,7 +377,11 @@ mod tests {
             ("a**b.md", "** stands for whole folders"),
             ("***", "** stands for whole folders"),
             ("docs/[ab.md", "cannot be read"),
-            ("*.{md,typ", "cannot be read"),
+            ("*.{md,typ", "a { without a }"),
+            ("*.md}", "a } without a {"),
+            ("{,}", "it is empty"),
+            (&"{a,b}".repeat(40), "too many choices"),
+            (&"{".repeat(100_000), "nested too deep"),
         ] {
             let problem = pattern_problem(pattern).unwrap_or_default();
             assert!(problem.contains(why), "{pattern:?}: {problem:?}");
