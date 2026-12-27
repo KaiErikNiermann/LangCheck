@@ -108,12 +108,10 @@ in.
 | `languages`        | `string[]`          | `[]`    | BCP-47 tags to check; empty means any language with a pack       |
 | `dictionary_paths` | `map<string,string>`| `{}`    | Per-language override: a directory, a stem, or either file       |
 | `search_paths`     | `string[]`          | `[]`    | Extra directories, searched before the platform's own            |
-| `auto_install`     | `bool`              | `false` | Fetch a missing pack without asking                              |
 
 A relative path in `dictionary_paths` or `search_paths` is read from the workspace root. A dictionary named for `de` is used for `de-DE` and the other regions too.
 
-`auto_install` is off because a dictionary is a third-party download under its
-own license, and that is a decision to put to you rather than make for you.
+A missing dictionary is never downloaded without asking: it is a third-party file under its own license.
 
 ## What can go wrong
 

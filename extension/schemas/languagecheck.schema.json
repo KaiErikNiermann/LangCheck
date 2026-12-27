@@ -181,7 +181,6 @@
             }
           ],
           "default": {
-            "auto_install": false,
             "dictionary_paths": {},
             "enabled": false,
             "languages": [],
@@ -366,12 +365,6 @@
       "description": "Hunspell: spelling for the languages the other engines do not read.\n\n```yaml\nengines:\n  hunspell:\n    enabled: true\n    languages: [\"he\", \"la\"]\n    dictionary_paths:\n      la: /opt/dictionaries/latin\n```",
       "markdownDescription": "Hunspell: spelling for the languages the other engines do not read.\n\n```yaml\nengines:\n  hunspell:\n    enabled: true\n    languages: [\"he\", \"la\"]\n    dictionary_paths:\n      la: /opt/dictionaries/latin\n```",
       "properties": {
-        "auto_install": {
-          "default": false,
-          "description": "Fetch a missing pack without being asked.\n\nOff by default: a dictionary is a third-party download under its own\nlicence -- Hspell is AGPL-3.0, the Latin pack GPL -- and that is a\ndecision to put to the user rather than to make for them.",
-          "markdownDescription": "Fetch a missing pack without being asked.\n\nOff by default: a dictionary is a third-party download under its own\nlicence -- Hspell is AGPL-3.0, the Latin pack GPL -- and that is a\ndecision to put to the user rather than to make for them.",
-          "type": "boolean"
-        },
         "dictionary_paths": {
           "additionalProperties": {
             "type": "string"
@@ -940,7 +933,6 @@
           "linters": {}
         },
         "hunspell": {
-          "auto_install": false,
           "dictionary_paths": {},
           "enabled": false,
           "languages": [],

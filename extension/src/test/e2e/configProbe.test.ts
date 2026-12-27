@@ -368,6 +368,16 @@ suite('config status, live', () => {
         );
     });
 
+    test('a setting an engine does not have is squiggled where it stands', async function () {
+        this.timeout(BUDGET_MS + 30_000);
+        // Was offered once and never did anything.
+        await write(
+            'engines:\n  hunspell:\n    enabled: false\n    auto_install: true\n  spell_language: "en-US"\n',
+        );
+        const squiggle = await squiggleMatching(/"auto_install" is not a setting/i);
+        assert.strictEqual(squiggle.range.start.line, 3);
+    });
+
     test('a language nothing enabled can check is reported against spell_language', async function () {
         this.timeout(BUDGET_MS + 30_000);
         // Harper reads English only, so this workspace is configured to check

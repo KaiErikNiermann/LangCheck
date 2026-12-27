@@ -146,7 +146,6 @@ Spelling for the languages the other engines do not read. See
 | `languages`        | `string[]`           | `[]`    | BCP-47 tags to check; empty means any language with a pack |
 | `dictionary_paths` | `map<string,string>` | `{}`    | Per-language override: a directory, a stem, or either file |
 | `search_paths`     | `string[]`           | `[]`    | Extra directories, searched before the platform's own      |
-| `auto_install`     | `bool`               | `false` | Fetch a missing pack without asking                        |
 
 A relative path in `dictionary_paths` or `search_paths` is read from the workspace root. A dictionary named for `de` is used for `de-DE` and the other regions too.
 

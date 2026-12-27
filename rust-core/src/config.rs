@@ -3,6 +3,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use tracing::warn;
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema, Clone)]
@@ -807,13 +808,6 @@ pub struct HunspellConfig {
     /// Extra directories to search, before the platform's own.
     #[serde(default)]
     pub search_paths: Vec<String>,
-    /// Fetch a missing pack without being asked.
-    ///
-    /// Off by default: a dictionary is a third-party download under its own
-    /// licence -- Hspell is AGPL-3.0, the Latin pack GPL -- and that is a
-    /// decision to put to the user rather than to make for them.
-    #[serde(default)]
-    pub auto_install: bool,
 }
 
 impl EngineToggle for HunspellConfig {
@@ -1277,28 +1271,13 @@ impl Config {
         let Ok(value) = serde_yaml::from_str::<serde_yaml::Value>(text) else {
             return Vec::new();
         };
-        let mut out: Vec<String> = unknown_keys(&value, KNOWN_TOP_LEVEL_KEYS);
-        if let Some(engines) = value.get("engines") {
-            out.extend(
-                unknown_keys(engines, KNOWN_ENGINE_KEYS)
-                    .into_iter()
-                    .map(|k| format!("engines.{k}")),
-            );
-        }
-        if let Some(typst) = value.get("typst") {
-            out.extend(
-                unknown_keys(typst, KNOWN_TYPST_KEYS)
-                    .into_iter()
-                    .map(|k| format!("typst.{k}")),
-            );
-        }
-        out
+        unknown_keys(&value)
     }
 
     /// JSON Schema for `.languagecheck.yaml`, for editor completion and validation.
     ///
-    /// Every table is closed to unknown keys: serde drops them without a word, so an editor
-    /// flagging `enabeld` is the only place that typo gets noticed below the top level.
+    /// Every table is closed to unknown keys, which serde drops without a word; see
+    /// [`Self::unknown_key_paths`].
     #[must_use]
     pub fn json_schema() -> serde_json::Value {
         let mut schema = schemars::generate::SchemaSettings::draft07()
@@ -1499,51 +1478,97 @@ fn duplicate_rule_keys(content: &str) -> Vec<String> {
     duplicates
 }
 
-/// Top-level keys [`Config`] understands.
-const KNOWN_TOP_LEVEL_KEYS: &[&str] = &[
-    "engines",
-    "rules",
-    "include",
-    "file_types",
-    "exclude",
-    "auto_fix",
-    "performance",
-    "dictionaries",
-    "languages",
-    "typst",
-    "workspace",
-    "names",
-    "morphology",
-    "identifiers",
-];
+/// The dotted paths of the keys in `value` that the schema of [`Config`] does not have.
+///
+/// From the schema, which is generated from the types that are read, so a key that is
+/// added or removed there is known or unknown here too.
+fn unknown_keys(value: &serde_yaml::Value) -> Vec<String> {
+    static SCHEMA: LazyLock<serde_json::Value> = LazyLock::new(Config::json_schema);
+    let mut found = Vec::new();
+    find_unknown_keys(value, &shapes(&SCHEMA, &SCHEMA), &SCHEMA, "", &mut found);
+    found
+}
 
-/// Keys [`EngineConfig`] understands, including the deprecated flat aliases.
-const KNOWN_ENGINE_KEYS: &[&str] = &[
-    "harper",
-    "languagetool",
-    "vale",
-    "proselint",
-    "hunspell",
-    "external",
-    "wasm_plugins",
-    "spell_language",
-    "languagetool_url",
-    "vale_config",
-];
-
-/// Keys [`TypstConfig`] understands.
-const KNOWN_TYPST_KEYS: &[&str] = &["inline_functions", "aside_functions"];
-
-/// Collect the keys of `value`'s `section` mapping that are not in `known`.
-fn unknown_keys(value: &serde_yaml::Value, known: &[&str]) -> Vec<String> {
-    let Some(map) = value.as_mapping() else {
-        return Vec::new();
+/// Adds the unknown keys of `value`, which stands at `path` and has one of `allowed`.
+fn find_unknown_keys(
+    value: &serde_yaml::Value,
+    allowed: &[&serde_json::Value],
+    root: &serde_json::Value,
+    path: &str,
+    found: &mut Vec<String>,
+) {
+    let below = |key: &str| {
+        if path.is_empty() {
+            key.to_string()
+        } else {
+            format!("{path}.{key}")
+        }
     };
-    map.keys()
-        .filter_map(serde_yaml::Value::as_str)
-        .filter(|k| !known.contains(k))
-        .map(ToString::to_string)
-        .collect()
+    if let Some(items) = value.as_sequence() {
+        let inner: Vec<_> = allowed
+            .iter()
+            .filter_map(|shape| shape.get("items"))
+            .flat_map(|items| shapes(items, root))
+            .collect();
+        for (index, item) in items.iter().enumerate() {
+            find_unknown_keys(item, &inner, root, &below(&index.to_string()), found);
+        }
+    }
+    let Some(map) = value.as_mapping() else {
+        return;
+    };
+    let tables: Vec<_> = allowed
+        .iter()
+        .filter(|shape| shape.get("additionalProperties").is_some())
+        .collect();
+    // A table where something else belongs is an error of its own.
+    if tables.is_empty() {
+        return;
+    }
+    for (key, value) in map {
+        let Some(key) = key.as_str() else { continue };
+        let inner: Vec<_> = tables
+            .iter()
+            .filter_map(|table| {
+                let named = table.get("properties").and_then(|keys| keys.get(key));
+                named.or_else(|| {
+                    table
+                        .get("additionalProperties")
+                        .filter(|any| any.is_object())
+                })
+            })
+            .collect();
+        if inner.is_empty() {
+            found.push(below(key));
+            continue;
+        }
+        let inner: Vec<_> = inner.into_iter().flat_map(|s| shapes(s, root)).collect();
+        find_unknown_keys(value, &inner, root, &below(key), found);
+    }
+}
+
+/// `schema` and every schema it refers to or is put together from.
+fn shapes<'a>(
+    schema: &'a serde_json::Value,
+    root: &'a serde_json::Value,
+) -> Vec<&'a serde_json::Value> {
+    let mut all = vec![schema];
+    let mut next = 0;
+    while let Some(&schema) = all.get(next) {
+        next += 1;
+        let referred = schema.get("$ref").and_then(serde_json::Value::as_str);
+        all.extend(referred.and_then(|to| root.pointer(to.trim_start_matches('#'))));
+        for parts in ["allOf", "anyOf", "oneOf"] {
+            all.extend(
+                schema
+                    .get(parts)
+                    .and_then(serde_json::Value::as_array)
+                    .into_iter()
+                    .flatten(),
+            );
+        }
+    }
+    all
 }
 
 /// Warn about config keys nothing reads.
@@ -1553,21 +1578,9 @@ fn unknown_keys(value: &serde_yaml::Value, known: &[&str]) -> Vec<String> {
 /// and the user is left debugging the default. Reporting them turns a silent
 /// no-op into a line in the log.
 fn warn_unknown_keys(value: &serde_yaml::Value) {
-    let unknown = unknown_keys(value, KNOWN_TOP_LEVEL_KEYS);
+    let unknown = unknown_keys(value);
     if !unknown.is_empty() {
         warn!(keys = ?unknown, "Unknown keys in workspace config; they have no effect.");
-    }
-    if let Some(engines) = value.get("engines") {
-        let unknown = unknown_keys(engines, KNOWN_ENGINE_KEYS);
-        if !unknown.is_empty() {
-            warn!(keys = ?unknown, "Unknown keys under `engines:`; they have no effect.");
-        }
-    }
-    if let Some(typst) = value.get("typst") {
-        let unknown = unknown_keys(typst, KNOWN_TYPST_KEYS);
-        if !unknown.is_empty() {
-            warn!(keys = ?unknown, "Unknown keys under `typst:`; they have no effect.");
-        }
     }
 }
 
@@ -1609,31 +1622,6 @@ impl Default for Config {
 
 #[cfg(test)]
 mod tests {
-
-    #[test]
-    fn every_engine_key_the_config_accepts_is_declared_known() {
-        // A field that parses but is not listed here is reported to the user
-        // as having no effect, which is the opposite of true and reads as the
-        // feature being unsupported. Adding an engine means adding it twice,
-        // so this is the reminder.
-        let yaml = "\
-engines:
-  harper: false
-  languagetool: false
-  vale: false
-  proselint: false
-  hunspell:
-    enabled: true
-  spell_language: en-US
-";
-        let value: serde_yaml::Value = serde_yaml::from_str(yaml).unwrap();
-        let engines = value.get("engines").expect("engines section");
-        assert_eq!(
-            unknown_keys(engines, KNOWN_ENGINE_KEYS),
-            Vec::<String>::new(),
-            "an engine key parses but is not declared known"
-        );
-    }
     use super::*;
 
     #[test]
@@ -2710,25 +2698,42 @@ engines:
     }
 
     #[test]
-    fn unknown_keys_are_reported() {
-        let value: serde_yaml::Value =
-            serde_yaml::from_str("engines:\n  languagetol: true\n  harper: true\nrulez: {}\n")
-                .unwrap();
-        assert_eq!(unknown_keys(&value, KNOWN_TOP_LEVEL_KEYS), vec!["rulez"]);
+    fn unknown_keys_are_reported_at_every_depth() {
+        let text = "\
+engines:
+  languagetol: true
+  harper: true
+  hunspell: {enabled: true, auto_install: true}
+  external: [{name: a, command: b}, {name: c, comand: d}]
+rules: {spelling.typo: {severty: off}}
+languages: {latex: {skip_envs: [x]}}
+rulez: {}
+";
         assert_eq!(
-            unknown_keys(value.get("engines").unwrap(), KNOWN_ENGINE_KEYS),
-            vec!["languagetol"]
+            Config::unknown_key_paths(text),
+            [
+                "engines.languagetol",
+                "engines.hunspell.auto_install",
+                "engines.external.1.comand",
+                "rules.spelling.typo.severty",
+                "languages.latex.skip_envs",
+                "rulez",
+            ]
         );
     }
 
     #[test]
     fn recognised_keys_are_not_reported() {
-        let value: serde_yaml::Value = serde_yaml::from_str(
-            "engines:\n  languagetool_url: \"http://x:1\"\n  harper: true\nrules: {}\n",
+        let mut every = serde_yaml::to_value(Config::default()).unwrap();
+        assert_eq!(unknown_keys(&every), [] as [String; 0]);
+        // Names the user makes up, a deprecated key, and an engine as a switch.
+        every = serde_yaml::from_str(
+            "engines:\n  languagetool_url: \"http://x:1\"\n  harper: {linters: {SpellCheck: false}}\n  \
+             vale: true\n  hunspell: {dictionary_paths: {la: x}}\nrules: {a.b: {severity: hint}}\n\
+             languages: {extensions: {latex: [sty]}}\ndictionaries: {add_to: words.txt}\n",
         )
         .unwrap();
-        assert!(unknown_keys(&value, KNOWN_TOP_LEVEL_KEYS).is_empty());
-        assert!(unknown_keys(value.get("engines").unwrap(), KNOWN_ENGINE_KEYS).is_empty());
+        assert_eq!(unknown_keys(&every), [] as [String; 0]);
     }
 
     #[test]
@@ -2774,39 +2779,6 @@ engines:
         assert_eq!(
             config.engines.proselint.config.as_deref(),
             Some("proselint.json")
-        );
-    }
-
-    fn schema_keys(schema: &serde_json::Value, pointer: &str) -> Vec<String> {
-        let mut keys: Vec<String> = schema
-            .pointer(pointer)
-            .and_then(serde_json::Value::as_object)
-            .expect("schema has the properties table")
-            .keys()
-            .cloned()
-            .collect();
-        keys.sort();
-        keys
-    }
-
-    fn sorted(keys: &[&str]) -> Vec<String> {
-        let mut keys: Vec<String> = keys.iter().map(ToString::to_string).collect();
-        keys.sort();
-        keys
-    }
-
-    /// The schema and the unknown-key warning describe the same keys, so one cannot gain a
-    /// key the other rejects.
-    #[test]
-    fn schema_keys_match_the_unknown_key_lists() {
-        let schema = Config::json_schema();
-        assert_eq!(
-            schema_keys(&schema, "/properties"),
-            sorted(KNOWN_TOP_LEVEL_KEYS)
-        );
-        assert_eq!(
-            schema_keys(&schema, "/definitions/EngineConfig/properties"),
-            sorted(KNOWN_ENGINE_KEYS)
         );
     }
 
