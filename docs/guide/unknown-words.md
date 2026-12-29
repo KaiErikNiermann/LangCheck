@@ -54,12 +54,12 @@ The panel knows only the words of files that were checked. Under a `file:` filte
 
 ### Leaving files out
 
-**Choose files...** lists the files of the filter in their folders, all ticked. Untick a file or a whole folder and press **Check files**. That holds for this one check, unless you say otherwise with the two boxes:
+**Choose files...** lists the files of the filter in their folders, all ticked. Clear the box of a file or a whole folder, then press **Check files**. That holds for this one check, unless you say otherwise with the two boxes:
 
 | Box | What it does |
 |---|---|
 | **Use the config's exclude** (on) | Files your [`exclude`](configuration.md#exclude-patterns) turns away are listed with the pattern that does it, and cannot be ticked. Clear the box to check them this once; the configuration stays as it is. |
-| **Save to config** (off) | Adds what you unticked to the end of `exclude`, a whole folder as one pattern. Nothing there is removed. Those files are then not checked in the editor either. |
+| **Save to config** (off) | Adds the files you cleared to the end of `exclude`, a whole folder as one pattern. What the list already has stays. Those files are then not checked in the editor either. |
 
 - Some folders, such as `node_modules`, are left out whatever the boxes say. The dialog gives the number of files in them.
 - With your `exclude` set aside, a check of more than 100 files gets a warning with the number.
