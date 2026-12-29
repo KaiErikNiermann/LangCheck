@@ -42,7 +42,7 @@ A range that starts by clearing a box clears the others too.
 
 Ticks stay when the filter changes, so you can filter, tick with Ctrl+A, and go on to the next filter.
 
-`file:` looks for text in the path. With a `*`, `?` or `{` in it, it is a pattern that means what it means in [`include`](configuration.md#patterns): `file:./chapters/**.typ` is every Typst file in `chapters` and below. A pattern with braces needs quotes, since a comma separates choices: `file:"**/*.{md,typ}"`.
+`file:` looks for text in the path, and `files:` is the same filter. With a `*`, `?` or `{` in it, it is a pattern that means what it means in [`include`](configuration.md#patterns): `file:./chapters/**.typ` is every Typst file in `chapters` and below. A pattern with braces needs quotes, since a comma separates choices: `file:"**/*.{md,typ}"`.
 
 ### Checking only some files
 

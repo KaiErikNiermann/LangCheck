@@ -18,10 +18,11 @@ function means(value: string, path: string): boolean {
   return fold(path).includes(fold(value.replaceAll('\\', '/').replace(/^(\.\/)+/, '')));
 }
 
-/** The `file:` field. `unreadable` says, for a person, that a pattern is not one. */
+/** The `file:` field, also written `files:`. `unreadable` says, for a person, that a pattern is not one. */
 export const fileField = (unreadable: () => string) =>
   customField<WordRow>({
     name: NAME,
+    aliases: ['files'],
     test: (row, value) => row.files.some((path) => means(value, path)),
     empty: (row) => row.files.length === 0,
     // Braces are not among them: the comma in them would end the value.
