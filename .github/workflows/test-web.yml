@@ -1,0 +1,68 @@
+name: Test Web Extension
+
+on:
+  push:
+    branches: [main]
+    paths: &web-paths
+      - "web/**"
+      # The browser extension compiles the VS Code extension's sources and
+      # ships its webview, so a change there can break it.
+      - "extension/**"
+      # Both sides import the code generated from it.
+      - "proto/**"
+      # A unit test holds the client's message limits to this file's.
+      - "rust-core/src/native_host.rs"
+      - ".github/workflows/test-web.yml"
+  pull_request:
+    branches: [main]
+    paths: *web-paths
+
+concurrency:
+  group: test-web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Web Extension
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320  # v5.0.0
+        with:
+          package_json_file: web/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: |
+            extension/pnpm-lock.yaml
+            extension/webview/pnpm-lock.yaml
+            web/pnpm-lock.yaml
+
+      # First, since web's own install generates the protobuf code with them.
+      - name: Install extension dependencies
+        working-directory: extension
+        run: pnpm install --frozen-lockfile
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm run typecheck
+
+      - name: ESLint
+        if: ${{ !cancelled() }}
+        run: pnpm run lint
+
+      - name: Unit tests
+        if: ${{ !cancelled() }}
+        run: pnpm run test
+
+      - name: Build
+        if: ${{ !cancelled() }}
+        run: pnpm run build
