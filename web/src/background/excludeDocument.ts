@@ -3,7 +3,8 @@
 // background does it, not the page: the config is the extension's to read
 // and write (a page may not see it, it can hold an API key), and the page
 // only names its document.
-import { addExclude, globEscape } from '../../../extension/src/config/edits';
+import { addExclude } from '../../../extension/src/config/edits';
+import { globEscape } from '../../../extension/src/config/filePatterns';
 import type { ConfigRequest } from '../messaging/config';
 import type { PageResponse } from '../messaging/protocol';
 
