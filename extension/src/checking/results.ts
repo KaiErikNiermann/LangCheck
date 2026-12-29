@@ -49,6 +49,13 @@ export class CheckResults {
      * check of them is not needed (windows.ts).
      */
     readonly checkedWhole = new Set<string>();
+    /**
+     * Documents someone asked to have checked although the config's own
+     * `exclude` turns them away. It holds until the config is read again, also
+     * for one that closes: a click on one of its words opens it, and a check
+     * without this would find nothing and take its words away.
+     */
+    readonly excludeSetAside = new Set<string>();
 
     /**
      * Forget one document, when it closes.
@@ -71,5 +78,6 @@ export class CheckResults {
         this.names.clear();
         // A new config rebuilds the core's engines, and their result cache with them.
         this.checkedWhole.clear();
+        this.excludeSetAside.clear();
     }
 }

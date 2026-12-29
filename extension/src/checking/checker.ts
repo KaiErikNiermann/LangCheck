@@ -192,6 +192,17 @@ export class Checker {
         }
     }
 
+    /** Check a document that only the config's own `exclude` turns away, and keep checking it until a reload. */
+    checkExcluded(document: vscode.TextDocument): Promise<number> {
+        const uri = uriKey(document.uri);
+        if (!this.deps.results.excludeSetAside.has(uri)) {
+            this.deps.results.excludeSetAside.add(uri);
+            // One already running was sent without this, and finds nothing.
+            this.inFlight.delete(uri);
+        }
+        return this.check(document);
+    }
+
     /**
      * How a check of `text` is made: whole (`undefined`), within
      * `check.maxBytes`, or -- a long document's first check, with
@@ -298,6 +309,7 @@ export class Checker {
                     filePath: document.uri.fsPath,
                     ...(window !== undefined && { window: { startByte: window.start, endByte: window.end } }),
                     ...(foreign.length > 0 && { foreign }),
+                    ...(results.excludeSetAside.has(uriKey(document.uri)) && { setExcludeAside: true }),
                 }
             });
             const rpcMs = performance.now() - t1;

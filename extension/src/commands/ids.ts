@@ -21,6 +21,7 @@ export const INTERNAL_COMMANDS = {
     checkOnly: 'language-check.checkOnly',
     configStatus: 'language-check.configStatus',
     deactivateRule: 'language-check.deactivateRule',
+    excludeFiles: 'language-check.excludeFiles',
     fixAllSpellingInFile: 'language-check.fixAllSpellingInFile',
     fixAllSpellingInWorkspace: 'language-check.fixAllSpellingInWorkspace',
     hideLatexEnvHint: 'language-check.hideLatexEnvHint',
@@ -35,10 +36,11 @@ export type CommandId = (typeof COMMANDS)[keyof typeof COMMANDS];
 interface CommandArgs {
     'language-check.addToDictionary': [word: string];
     'language-check.applyFix': [diagnosticId: DiagId, suggestion: string];
-    'language-check.checkFiles': [paths: readonly string[]];
+    'language-check.checkFiles': [paths: readonly string[], setExcludeAside?: boolean];
     'language-check.checkOnly': [patterns: readonly string[]];
     'language-check.configStatus': [uri?: string];
     'language-check.deactivateRule': [ruleId: string];
+    'language-check.excludeFiles': [patterns: readonly string[]];
     'language-check.fixAllSpellingInFile': [uri: UriKey, word: string, replacement: string];
     'language-check.fixAllSpellingInWorkspace': [word: string, replacement: string];
     'language-check.hideLatexEnvHint': [envName: string];

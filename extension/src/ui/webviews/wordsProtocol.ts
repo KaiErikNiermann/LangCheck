@@ -43,6 +43,17 @@ export interface WordsLabels {
     filesNone: string;
     checkFiles: string;
     checkOnly: string;
+    choose: string;
+    chooseTitle: string;
+    filterFiles: string;
+    allFiles: string;
+    useExclude: string;
+    saveExclude: string;
+    addsToExclude: string;
+    alwaysLeftOut: string;
+    manyFiles: string;
+    staysExcluded: string;
+    cancel: string;
     checkOnlyHint: string;
     onlyChecked: string;
     notChecked: string;
@@ -64,8 +75,8 @@ export interface WordsState {
 /** The files that can be checked, relative to the workspace, by whether the config selects them. */
 export interface WordsFiles {
     selected: string[];
-    /** Each with the config key that leaves it out. */
-    skipped: { path: string; by: string }[];
+    /** Each with the config key that leaves it out, and the config's own `exclude` pattern that does, if one does. */
+    skipped: { path: string; by: string; pattern: string }[];
 }
 
 /** A check the panel started, by the button it is from. */
@@ -80,11 +91,19 @@ export type ExtensionToWordsMessage =
     /** What came of `addWords`: the words now in the dictionary, and those that are not and why. */
     | { type: 'wordsAdded'; payload: { added: readonly string[]; refused: readonly { word: string; reason: string }[] } };
 
+/** Files to check, as {@link WordsFiles} names them. */
+export interface FileCheck {
+    paths: string[];
+    /** Patterns to add to the config's `exclude` first. */
+    exclude: string[];
+    /** Also check those among them that only the config's own `exclude` leaves out. */
+    setExcludeAside: boolean;
+}
+
 export type WordsToExtensionMessage =
     | { type: 'ready' }
     | { type: 'checkWorkspace' }
-    /** Check these files, as `WordsFiles` names them. */
-    | { type: 'checkFiles'; payload: string[] }
+    | { type: 'checkFiles'; payload: FileCheck }
     /** Make these patterns the config's `include`, and check what they select. */
     | { type: 'checkOnly'; payload: string[] }
     | { type: 'editConfig' }

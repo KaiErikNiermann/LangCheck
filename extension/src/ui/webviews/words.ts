@@ -6,12 +6,13 @@ import * as vscode from 'vscode';
 
 import type { WorkspaceFiles } from '../../checking/workspaceFiles';
 import { COMMANDS, executeCommand } from '../../commands/ids';
+import { filePattern } from '../../config/filePatterns';
 import { parseFileScope } from '../../config/parsing';
 import type { AddedWords } from '../../diagnostics/dictionary';
 import type { DiagnosticStore } from '../../diagnostics/store';
 import { unknownWords, type UnknownWord } from '../../diagnostics/unknownWords';
 import { createBesidePanel, webviewHtml } from './html';
-import type { ExtensionToWordsMessage, WordRow, WordsCheck, WordsFiles, WordsLabels, WordsToExtensionMessage } from './wordsProtocol';
+import type { ExtensionToWordsMessage, FileCheck, WordRow, WordsCheck, WordsFiles, WordsLabels, WordsToExtensionMessage } from './wordsProtocol';
 
 export interface WordsDeps {
     readonly context: vscode.ExtensionContext;
@@ -57,6 +58,17 @@ function labels(): WordsLabels {
         filesNone: vscode.l10n.t('No file that can be checked matches this filter.'),
         checkFiles: vscode.l10n.t('Check files: {0}'),
         checkOnly: vscode.l10n.t('Only check these files'),
+        choose: vscode.l10n.t('Choose files...'),
+        chooseTitle: vscode.l10n.t('Choose files to check'),
+        filterFiles: vscode.l10n.t('Filter the files'),
+        allFiles: vscode.l10n.t('All files'),
+        useExclude: vscode.l10n.t("Use the config's exclude (files: {0})"),
+        saveExclude: vscode.l10n.t('Save to config: files left out are then never checked, also not in the editor'),
+        addsToExclude: vscode.l10n.t('Added to exclude: {0}'),
+        alwaysLeftOut: vscode.l10n.t('Always left out, such as those in node_modules: {0}'),
+        manyFiles: vscode.l10n.t('This checks {0} files. The config excludes {1} of them.'),
+        staysExcluded: vscode.l10n.t('The config still excludes files you ticked, so later checks leave them out again: {0}'),
+        cancel: vscode.l10n.t('Cancel'),
         checkOnlyHint: vscode.l10n.t('Filter by file first, e.g. {0}', 'file:docs/**'),
         onlyChecked: vscode.l10n.t('Only checked: {0}'),
         notChecked: vscode.l10n.t('Not checked: {0}'),
@@ -175,7 +187,7 @@ export class WordsPanel {
             if (files.sorted) {
                 payload = {
                     selected: files.selected.map(uri => relative(uri)),
-                    skipped: files.skipped.map(({ uri, by }) => ({ path: relative(uri), by })),
+                    skipped: files.skipped.map(({ uri, by, pattern }) => ({ path: relative(uri), by, pattern })),
                 };
             }
         } catch {
@@ -197,6 +209,23 @@ export class WordsPanel {
         return this.check('workspace', () => executeCommand(COMMANDS.checkWorkspace));
     }
 
+    private async checkFiles({ paths, exclude, setExcludeAside }: FileCheck): Promise<void> {
+        await this.check('files', async () => {
+            const wanted = new Set(paths);
+            if (exclude.length > 0) {
+                // The reload drops the words of files that are not open. Those checked
+                // before are checked again, less the ones that are excluded with this.
+                const matchers = exclude.map(pattern => filePattern(pattern));
+                for (const [uri] of this.deps.store) {
+                    const file = relative(vscode.Uri.parse(uri));
+                    if (!matchers.some(matches => matches?.(file))) wanted.add(file);
+                }
+                if (!await executeCommand<boolean>(COMMANDS.excludeFiles, exclude)) return;
+            }
+            await executeCommand(COMMANDS.checkFiles, [...wanted], setExcludeAside);
+        });
+    }
+
     private async receive(message: WordsToExtensionMessage): Promise<void> {
         switch (message.type) {
             case 'ready':
@@ -208,7 +237,7 @@ export class WordsPanel {
                 await this.checkWorkspace();
                 break;
             case 'checkFiles':
-                await this.check('files', () => executeCommand(COMMANDS.checkFiles, message.payload));
+                await this.checkFiles(message.payload);
                 break;
             case 'checkOnly':
                 // The reload dropped the words of the files that are not open.

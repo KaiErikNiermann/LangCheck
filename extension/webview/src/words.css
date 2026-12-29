@@ -52,6 +52,10 @@
     --ring: 2px;
     --count-width: 2rem;
     --z-bar: 1;
+    --text-title: 0.9375rem;
+    --dialog-width: 40rem;
+    --dialog-height: 44rem;
+    --backdrop: rgb(0 0 0 / 50%);
 
     /* The search bar's own inputs. */
     --cs-font-mono: var(--vscode-editor-font-family, monospace);
@@ -77,6 +81,9 @@
     --cs-hover: var(--hover);
     --cs-selected: var(--vscode-editorSuggestWidget-selectedBackground, var(--hover));
     --cs-notice: var(--vscode-editorWarning-foreground, var(--ink));
+
+    /* For text: as it is, the editor's warning colour is too pale on white. */
+    --warning-ink: color-mix(in srgb, var(--cs-notice) 55%, var(--ink));
     --cs-correction: var(--vscode-textLink-foreground);
     --cs-correction-change: var(--vscode-editor-findMatchHighlightBackground, var(--hover));
     --cs-shadow: 0 0.25rem 0.75rem var(--vscode-widget-shadow, transparent);
@@ -106,6 +113,48 @@
     background: var(--surface);
     color: var(--ink);
     font: var(--text) / var(--leading) var(--vscode-font-family, sans-serif);
+  }
+
+  .button {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: var(--row);
+    padding-inline: var(--space-3);
+    border: var(--hairline) solid var(--button-line);
+    border-radius: var(--radius);
+    background: var(--button);
+    color: var(--button-ink);
+    font: inherit;
+    font-weight: var(--weight-button);
+    cursor: pointer;
+  }
+
+  .button:hover {
+    background: var(--button-hover);
+  }
+
+  .button.main {
+    background: var(--button-main);
+    color: var(--button-main-ink);
+  }
+
+  .button.main:hover {
+    background: var(--button-main-hover);
+  }
+
+  .button[aria-disabled='true'] {
+    border-color: var(--line);
+    background: transparent;
+    color: var(--ink-secondary);
+    cursor: default;
+  }
+
+  .button[aria-busy='true'] {
+    cursor: progress;
+  }
+
+  .button span {
+    text-box: trim-both cap alphabetic;
   }
 
   :focus-visible {

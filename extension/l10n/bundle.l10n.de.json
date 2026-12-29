@@ -134,5 +134,16 @@
   "Files matching: {0}, all left out by the config: {1}": "Passende Dateien: {0}, alle durch die Konfiguration ausgelassen: {1}",
   "No file that can be checked matches this filter.": "Keine prüfbare Datei passt zu diesem Filter.",
   "Check files: {0}": "Dateien prüfen: {0}",
-  "Checking files...": "Dateien werden geprüft..."
+  "Checking files...": "Dateien werden geprüft...",
+  "Choose files...": "Dateien auswählen...",
+  "Choose files to check": "Zu prüfende Dateien auswählen",
+  "Filter the files": "Dateien filtern",
+  "All files": "Alle Dateien",
+  "Use the config's exclude (files: {0})": "exclude der Konfiguration verwenden (Dateien: {0})",
+  "Save to config: files left out are then never checked, also not in the editor": "In der Konfiguration speichern: ausgelassene Dateien werden dann nie geprüft, auch nicht im Editor",
+  "Added to exclude: {0}": "Wird zu exclude hinzugefügt: {0}",
+  "Always left out, such as those in node_modules: {0}": "Immer ausgelassen, etwa die in node_modules: {0}",
+  "This checks {0} files. The config excludes {1} of them.": "Das prüft {0} Dateien. Die Konfiguration schließt {1} davon aus.",
+  "The config still excludes files you ticked, so later checks leave them out again: {0}": "Die Konfiguration schließt angehakte Dateien weiter aus, spätere Prüfungen lassen sie also wieder aus: {0}",
+  "Cancel": "Abbrechen"
 }

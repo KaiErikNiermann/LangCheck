@@ -28,6 +28,7 @@ const INTERNAL_COMMANDS = [
     'language-check.checkOnly',
     'language-check.configStatus',
     'language-check.deactivateRule',
+    'language-check.excludeFiles',
     'language-check.fixAllSpellingInFile',
     'language-check.fixAllSpellingInWorkspace',
     'language-check.hideLatexEnvHint',

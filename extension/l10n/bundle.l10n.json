@@ -134,5 +134,16 @@
   "Files matching: {0}, all left out by the config: {1}": "Files matching: {0}, all left out by the config: {1}",
   "No file that can be checked matches this filter.": "No file that can be checked matches this filter.",
   "Check files: {0}": "Check files: {0}",
-  "Checking files...": "Checking files..."
+  "Checking files...": "Checking files...",
+  "Choose files...": "Choose files...",
+  "Choose files to check": "Choose files to check",
+  "Filter the files": "Filter the files",
+  "All files": "All files",
+  "Use the config's exclude (files: {0})": "Use the config's exclude (files: {0})",
+  "Save to config: files left out are then never checked, also not in the editor": "Save to config: files left out are then never checked, also not in the editor",
+  "Added to exclude: {0}": "Added to exclude: {0}",
+  "Always left out, such as those in node_modules: {0}": "Always left out, such as those in node_modules: {0}",
+  "This checks {0} files. The config excludes {1} of them.": "This checks {0} files. The config excludes {1} of them.",
+  "The config still excludes files you ticked, so later checks leave them out again: {0}": "The config still excludes files you ticked, so later checks leave them out again: {0}",
+  "Cancel": "Cancel"
 }

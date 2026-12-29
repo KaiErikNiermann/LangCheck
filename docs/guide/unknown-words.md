@@ -48,9 +48,24 @@ The panel knows only the words of files that were checked. Under a `file:` filte
 
 | Line under the filter | What it means |
 |---|---|
-| Files matching: 50, not checked yet: 48 | The words of 48 files are missing. **Check files: 48** checks just those. |
+| Files matching: 50, not checked yet: 48 | The words of 48 files are missing. **Check files: 48** checks just those; **Choose files...** lets you leave some out first. |
 | Files matching: 3, all left out by the config: exclude | The files are there, but [`exclude`](configuration.md#exclude-patterns) turns them away. |
 | No file that can be checked matches this filter. | The pattern has a typo, or the files are of a type that is not checked. |
+
+### Leaving files out
+
+**Choose files...** lists the files of the filter in their folders, all ticked. Untick a file or a whole folder and press **Check files**. That holds for this one check, unless you say otherwise with the two boxes:
+
+| Box | What it does |
+|---|---|
+| **Use the config's exclude** (on) | Files your [`exclude`](configuration.md#exclude-patterns) turns away are listed with the pattern that does it, and cannot be ticked. Clear the box to check them this once; the configuration stays as it is. |
+| **Save to config** (off) | Adds what you unticked to the end of `exclude`, a whole folder as one pattern. Nothing there is removed. Those files are then not checked in the editor either. |
+
+- Some folders, such as `node_modules`, are left out whatever the boxes say. The dialog gives the number of files in them.
+- With your `exclude` set aside, a check of more than 100 files gets a warning with the number.
+- A file your `exclude` turns away and you tick is checked now and left out again next time. To check it always, remove its pattern with **Edit config**.
+
+From the keyboard, Up and Down move through the list, Right and Left open and close a folder, and Space ticks.
 
 ### Checking only some files
 

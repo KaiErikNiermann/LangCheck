@@ -3,7 +3,7 @@
   them were not checked, so that their words are missing, and a check of those.
 -->
 <script lang="ts">
-  import type { WordsCheck, WordsFiles, WordsLabels } from '../../src/ui/webviews/wordsProtocol';
+  import type { FileCheck, WordsCheck, WordsFiles, WordsLabels } from '../../src/ui/webviews/wordsProtocol';
   import { fill } from './fill';
 
   interface Props {
@@ -12,13 +12,18 @@
     checked: ReadonlySet<string>;
     checking: WordsCheck | null;
     labels: WordsLabels;
-    check: (paths: string[]) => void;
+    check: (files: FileCheck) => void;
+    /** Open the dialog that leaves some of them out. */
+    choose: () => void;
   }
-  const { files, inFilter, checked, checking, labels, check }: Props = $props();
+  const { files, inFilter, checked, checking, labels, check, choose }: Props = $props();
 
   const matching = $derived(files.selected.filter(inFilter));
   const unchecked = $derived(matching.filter((path) => !checked.has(path)));
   const leftOut = $derived(matching.length > 0 ? [] : files.skipped.filter((file) => inFilter(file.path)));
+
+  /** Whether there is one to tick: selected, or left out by nothing but the config's own `exclude`. */
+  const anyToChoose = $derived(matching.length > 0 || leftOut.some((file) => file.pattern));
 
   const text = $derived.by(() => {
     if (matching.length > 0) return fill(labels.filesMatching, matching.length, unchecked.length);
@@ -33,8 +38,11 @@
     <button
       aria-busy={checking === 'files'}
       aria-disabled={checking !== null || unchecked.length === 0}
-      onclick={() => check(unchecked)}
+      onclick={() => check({ paths: unchecked, exclude: [], setExcludeAside: false })}
     >{fill(labels.checkFiles, unchecked.length)}</button>
+  {/if}
+  {#if anyToChoose}
+    <button aria-disabled={checking !== null} onclick={() => { if (!checking) choose(); }}>{labels.choose}</button>
   {/if}
 </div>
 
@@ -58,7 +66,7 @@
   }
 
   .warning {
-    color: var(--cs-notice);
+    color: var(--warning-ink);
   }
 
   button {

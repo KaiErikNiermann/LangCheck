@@ -2,7 +2,8 @@
   import { Schema, Vocabulary, enumField, flagField, numberField, parse, textField, vocabEntry } from 'catsearch';
   import { SearchBar } from 'catsearch/svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import type { ExtensionToWordsMessage, WordRow, WordsCheck, WordsFiles, WordsLabels, WordsState, WordsToExtensionMessage } from '../../src/ui/webviews/wordsProtocol';
+  import type { ExtensionToWordsMessage, FileCheck, WordRow, WordsCheck, WordsFiles, WordsLabels, WordsState, WordsToExtensionMessage } from '../../src/ui/webviews/wordsProtocol';
+  import FileChooser from './FileChooser.svelte';
   import FileLine from './FileLine.svelte';
   import WordGroup from './WordGroup.svelte';
   import { fileField, filesOf, includeOf } from './fileFilter';
@@ -31,6 +32,7 @@
   let files = $state.raw<WordsFiles | null>(null);
   let checking = $state<WordsCheck | null>(null);
   let query = $state('');
+  let choosing = $state(false);
   let adding = $state(false);
   let refused: { word: string; reason: string }[] = $state.raw([]);
   /** Kept when a word leaves the list: a re-check takes it out and puts it back. */
@@ -75,8 +77,8 @@
     if (wanted.length > 0 && !checking) vscode.postMessage({ type: 'checkOnly', payload: [...wanted] });
   }
 
-  function checkFiles(paths: string[]) {
-    if (paths.length > 0 && !checking) vscode.postMessage({ type: 'checkFiles', payload: paths });
+  function checkFiles(files: FileCheck) {
+    if (files.paths.length > 0 && !checking) vscode.postMessage({ type: 'checkFiles', payload: files });
   }
 
   /** Each word with the reason it was refused for, the words with the same one together. */
@@ -146,11 +148,11 @@
     <header>
       <div class="search">
         <SearchBar {schema} {vocabulary} bind:value={query} label={labels.search} placeholder={labels.placeholder} />
-        {#if files && inFilter}<FileLine {files} {inFilter} {checked} {checking} {labels} check={checkFiles} />{/if}
+        {#if files && inFilter}<FileLine {files} {inFilter} {checked} {checking} {labels} check={checkFiles} choose={() => { choosing = true; }} />{/if}
       </div>
       <div class="actions">
         <button
-          class="check"
+          class="button"
           aria-busy={checking === 'workspace'}
           aria-disabled={checking !== null}
           onclick={() => { if (!checking) vscode.postMessage({ type: 'checkWorkspace' }); }}
@@ -158,6 +160,7 @@
           <span>{checking === 'workspace' ? labels.checking : labels.checkWorkspace}</span>
         </button>
         <button
+          class="button"
           aria-disabled={checking !== null || wanted.length === 0}
           title={wanted.length > 0 ? wanted.join('\n') : labels.checkOnlyHint}
           onclick={checkOnly}
@@ -190,12 +193,16 @@
     <footer>
       {#if refused.length > 0}<p class="refused" role="alert">{fill(labels.refused, refusals())}</p>{/if}
       <div class="actions">
-        <button class="add" aria-busy={adding} aria-disabled={adding || ticked.length === 0} onclick={add}>
+        <button class="button main add" aria-busy={adding} aria-disabled={adding || ticked.length === 0} onclick={add}>
           <span>{adding ? labels.adding : fill(labels.add, ticked.length)}</span>
         </button>
         {#if hidden > 0}<span class="shown">{fill(labels.hidden, hidden)}</span>{/if}
       </div>
     </footer>
+
+    {#if choosing && files && inFilter}
+      <FileChooser {files} {inFilter} {labels} check={checkFiles} closed={() => { choosing = false; }} />
+    {/if}
   </main>
 {/if}
 
@@ -272,55 +279,18 @@
     white-space: nowrap;
   }
 
-  button {
-    display: inline-flex;
-    align-items: center;
+  .link {
     min-block-size: var(--row);
-    padding-inline: var(--space-3);
-    border: var(--hairline) solid var(--button-line);
-    border-radius: var(--radius);
-    background: var(--button);
-    color: var(--button-ink);
-    font: inherit;
-    font-weight: var(--weight-button);
-    cursor: pointer;
-  }
-
-  button:hover {
-    background: var(--button-hover);
-  }
-
-  .link,
-  .link:hover {
-    padding-inline: 0;
-    border-color: transparent;
+    padding: 0;
+    border: none;
     background: none;
     color: var(--vscode-textLink-foreground);
-    font-weight: inherit;
+    font: inherit;
+    cursor: pointer;
   }
 
   .link:hover {
     text-decoration: underline;
-  }
-
-  button[aria-disabled='true'] {
-    color: var(--ink-secondary);
-    background: transparent;
-    border-color: var(--line);
-    cursor: default;
-  }
-
-  button[aria-busy='true'] {
-    cursor: progress;
-  }
-
-  .add:not([aria-disabled='true']) {
-    background: var(--button-main);
-    color: var(--button-main-ink);
-  }
-
-  .add:not([aria-disabled='true']):hover {
-    background: var(--button-main-hover);
   }
 
   .add span {
@@ -341,10 +311,6 @@
     overflow-y: auto;
     overflow-wrap: anywhere;
     color: var(--vscode-errorForeground);
-  }
-
-  button span {
-    text-box: trim-both cap alphabetic;
   }
 
   .groups {

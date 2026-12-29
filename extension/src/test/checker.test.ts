@@ -90,6 +90,32 @@ describe('Checker', () => {
         expect(published).toEqual([['newer']]);
     });
 
+    it('checks a file the config excludes when asked to, and keeps doing so until a reload', async () => {
+        const { checker, pending, published, requests, results } = harness();
+        const doc = editableDocument('teh') as unknown as vscode.TextDocument;
+        // Opening the file started a check, which finds nothing. It is not the one asked for.
+        const opened = checker.check(doc);
+        await settle();
+        const asked = checker.checkExcluded(doc);
+        await settle();
+        pending[1]!(answer('found'));
+        pending[0]!({ checkProse: { diagnostics: [] } });
+        await Promise.all([opened, asked]);
+        expect(published).toEqual([['found']]);
+
+        const again = async () => {
+            const check = checker.check(doc);
+            await settle();
+            pending.at(-1)!(answer('found'));
+            await check;
+        };
+        results.forget(doc.uri.toString()); // The file is closed, and a click on a word opens it.
+        await again();
+        results.clearDocuments();
+        await again();
+        expect(requests.map(({ checkProse }) => 'setExcludeAside' in checkProse)).toEqual([false, true, true, false]);
+    });
+
     it('publishes an answer nothing newer has replaced', async () => {
         const { checker, pending, published } = harness();
         const doc = editableDocument('teh');

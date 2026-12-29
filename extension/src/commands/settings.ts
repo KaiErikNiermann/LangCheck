@@ -232,6 +232,22 @@ export function settingsCommands(app: App) {
                 showConfigUpdateError(err);
             }
         },
+        /** Add `patterns` to `exclude`, which keeps what it has. Says whether they are there now. */
+        [COMMANDS.excludeFiles]: async (patterns: readonly string[]): Promise<boolean> => {
+            const folder = workspaceFolderOrWarn();
+            if (!folder) return false;
+            const targetUri = await resolveConfigForEdit(folder);
+            try {
+                const before = await readTextOrEmpty(targetUri);
+                let after = before;
+                for (const pattern of patterns) after = addExclude(after, pattern).content;
+                if (after !== before) await writeAndReload(targetUri, after, vscode.l10n.t('Excluded "{0}". Reloading...', patterns.join(', ')));
+                return true;
+            } catch (err) {
+                showConfigUpdateError(err);
+                return false;
+            }
+        },
         /** Limit the check to `patterns`. Says whether that was done. */
         [COMMANDS.checkOnly]: async (patterns: readonly string[]): Promise<boolean> => {
             const folder = workspaceFolderOrWarn();

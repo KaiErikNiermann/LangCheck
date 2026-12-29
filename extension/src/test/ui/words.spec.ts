@@ -278,7 +278,7 @@ test('a file filter without files to check says why', async () => {
     await expect(checkFilesButton(panel)).toHaveCount(0);
     await expect(only).toHaveAttribute('aria-disabled', 'true');
     await filterBy(panel, 'file:excluded/*');
-    await expect(fileLine(panel)).toHaveText('Files matching: 1, all left out by the config: exclude');
+    await expect(fileLine(panel).getByRole('status')).toHaveText('Files matching: 1, all left out by the config: exclude');
     await expect(only).toHaveAttribute('aria-disabled', 'true');
     // The search bar's own message takes the line.
     await filterBy(panel, 'file:chapters count:abc');
@@ -292,6 +292,136 @@ test('file: completes to files that were not checked', async () => {
     await window.page.keyboard.type('files:');
     await expect(panel.getByRole('option')).toContainText(['doc.md', 'chapters/one.typ']);
     await expect(panel.getByRole('option')).toHaveCount(2);
+});
+
+const dialog = (panel: FrameLocator) => panel.getByRole('dialog', { name: 'Choose files to check' });
+const item = (panel: FrameLocator, name: string) => dialog(panel).getByRole('treeitem', { name, exact: true });
+const option = (panel: FrameLocator, name: RegExp) => dialog(panel).getByRole('checkbox', { name });
+const configText = () => fs.readFileSync(path.join(window.workspace, '.languagecheck.yaml'), 'utf8');
+
+/** Put files with one unknown word each in the workspace, and open the dialog on every file there is. */
+async function openChooser(panel: FrameLocator, files: Record<string, string>): Promise<void> {
+    for (const [name, word] of Object.entries(files)) {
+        const file = path.join(window.workspace, name);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, `A ${word} stands here.\n`);
+    }
+    await filterBy(panel, 'file:**');
+    const added = Object.keys(files).filter(name => !/^(?:excluded|node_modules)/.test(name)).length;
+    await expect(fileLine(panel)).toContainText(`Files matching: ${added + 2}, `);
+    await panel.getByRole('button', { name: 'Choose files...' }).click();
+    await expect(dialog(panel)).toBeVisible();
+}
+
+test('files and folders are left out of one check, by mouse and by keyboard', async () => {
+    const panel = await openWords();
+    const before = configText();
+    await openChooser(panel, { 'drafts/a.md': 'wuggleplonk', 'drafts/b.md': 'zibberflax', 'notes/c.md': 'frobnitzel', 'notes/d.md': 'glimmerock' });
+    const check = dialog(panel).getByRole('button', { name: /^Check files/ });
+    await expect(check).toHaveText('Check files: 6');
+
+    await item(panel, 'drafts').click();
+    await expect(item(panel, 'a.md')).toHaveAttribute('aria-checked', 'false');
+    await expect(item(panel, 'All files')).toHaveAttribute('aria-checked', 'mixed');
+    await expect(check).toHaveText('Check files: 4');
+
+    // Down past the folder's name to its first file, and out again to the folder.
+    await item(panel, 'notes').focus();
+    await window.page.keyboard.press('ArrowRight');
+    await window.page.keyboard.press('Space');
+    await expect(item(panel, 'c.md')).toHaveAttribute('aria-checked', 'false');
+    await window.page.keyboard.press('ArrowLeft');
+    await expect(item(panel, 'notes')).toBeFocused();
+    await window.page.keyboard.press('ArrowLeft');
+    await expect(item(panel, 'd.md')).toHaveCount(0);
+    await expect(check).toHaveText('Check files: 3');
+
+    // Cancelled, it did nothing, and it starts afresh.
+    await dialog(panel).getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog(panel)).toHaveCount(0);
+    await expect(fileLine(panel)).toContainText('Files matching: 6, not checked yet: 5');
+    await panel.getByRole('button', { name: 'Choose files...' }).click();
+    await expect(check).toHaveText('Check files: 6');
+
+    // The filter of the dialog narrows what a folder ticks.
+    await dialog(panel).getByRole('textbox', { name: 'Filter the files' }).fill('a.md');
+    await item(panel, 'All files').click();
+    await dialog(panel).getByRole('textbox', { name: 'Filter the files' }).fill('');
+    await expect(item(panel, 'drafts')).toHaveAttribute('aria-checked', 'mixed');
+    await expect(check).toHaveText('Check files: 5');
+    await item(panel, 'notes').click();
+    await check.click();
+    await expect(dialog(panel)).toHaveCount(0);
+    await expect(fileLine(panel)).toContainText('Files matching: 6, not checked yet: 3', { timeout: 60_000 });
+    await expect(row(panel, 'zibberflax')).toHaveCount(1);
+    for (const word of ['wuggleplonk', 'frobnitzel', 'glimmerock']) await expect(row(panel, word)).toHaveCount(0);
+    expect(configText()).toBe(before);
+});
+
+test('what is left out can be added to exclude, a whole folder as one pattern', async () => {
+    const panel = await openWords();
+    const before = configText();
+    await openChooser(panel, { 'drafts/a.md': 'wuggleplonk', 'drafts/b.md': 'zibberflax', 'notes/c.md': 'frobnitzel', 'notes/d.md': 'glimmerock' });
+    const save = option(panel, /^Save to config/);
+    // With nothing left out there is nothing to save.
+    await expect(save).toBeDisabled();
+    await item(panel, 'drafts').click();
+    await item(panel, 'c.md').click();
+    // Open and checked before, and left out from now on.
+    await item(panel, 'doc.md').click();
+    const place = await save.boundingBox();
+    await save.check();
+    await expect(dialog(panel).getByText('Added to exclude: doc.md, drafts, notes/c.md')).toBeVisible();
+    expect(await save.boundingBox()).toEqual(place);
+
+    // Set aside the config's exclude as well: the file it is about stays excluded later.
+    await option(panel, /^Use the config's exclude/).uncheck();
+    await expect(dialog(panel).getByText('so later checks leave them out again: 1')).toBeVisible();
+    await dialog(panel).getByRole('button', { name: 'Check files: 3' }).click();
+    await expect(row(panel, 'glimmerock')).toHaveCount(1, { timeout: 60_000 });
+    await expect(row(panel, 'quibblesnatch')).toHaveCount(1, { timeout: 60_000 });
+    expect(configText()).toBe(`${before}  - doc.md\n  - drafts\n  - notes/c.md\n`);
+    await expect(checkFilesButton(panel)).toHaveAttribute('aria-disabled', 'true');
+    await expect(panel.locator('.word').filter({ hasText: /recieve|wuggleplonk|zibberflax|frobnitzel/ })).toHaveCount(0);
+});
+
+test('what the config excludes is marked, and can be checked once, but not what is always left out', async () => {
+    const panel = await openWords();
+    const before = configText();
+    await openChooser(panel, { 'node_modules/p/e.md': 'zibberflax' });
+    await expect(item(panel, 'skip.md')).toHaveAttribute('aria-disabled', 'true');
+    await expect(item(panel, 'skip.md')).toContainText('exclude: excluded/**');
+    // Forced, since a test waits for a disabled row otherwise.
+    await item(panel, 'skip.md').click({ force: true });
+    await expect(item(panel, 'skip.md')).toHaveAttribute('aria-checked', 'false');
+    await expect(dialog(panel).getByText('Always left out, such as those in node_modules: 1')).toBeVisible();
+    await expect(dialog(panel).getByRole('button', { name: 'Check files: 2' })).toBeVisible();
+
+    await option(panel, /^Use the config's exclude \(files: 1\)/).uncheck();
+    await expect(item(panel, 'skip.md')).toHaveAttribute('aria-checked', 'true');
+    await expect(item(panel, 'e.md')).toHaveCount(0);
+    await expect(dialog(panel).locator('.warning')).toHaveCount(0);
+    await dialog(panel).getByRole('button', { name: 'Check files: 3' }).click();
+    await expect(row(panel, 'quibblesnatch')).toHaveCount(1, { timeout: 60_000 });
+    await expect(row(panel, 'größenmaß')).toHaveCount(1);
+    await expect(row(panel, 'zibberflax')).toHaveCount(0);
+    // Its words stay when a click opens the file, which checks it again.
+    await panel.getByRole('button', { name: 'quibblesnatch', exact: true }).click();
+    await expect(window.page.locator('.tab', { hasText: 'skip.md' })).toBeVisible();
+    await waitForSquiggles(window.page);
+    await expect(row(panel, 'quibblesnatch')).toHaveCount(1);
+    expect(configText()).toBe(before);
+});
+
+test('setting exclude aside warns when that makes many files', async () => {
+    const panel = await openWords();
+    await openChooser(panel, Object.fromEntries(Array.from({ length: 98 }, (_, i) => [`excluded/${i}.md`, 'zibberflax'])));
+    const warning = dialog(panel).locator('.warning');
+    await option(panel, /^Use the config's exclude/).uncheck();
+    await expect(warning).toHaveText('This checks 101 files. The config excludes 99 of them.');
+    await item(panel, 'doc.md').click();
+    await expect(dialog(panel).getByRole('button', { name: 'Check files: 100' })).toBeVisible();
+    await expect(warning).toHaveCount(0);
 });
 
 test('the files of the filter become the only ones checked', async () => {

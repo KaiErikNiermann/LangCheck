@@ -18,6 +18,23 @@ const member = (text: string): string => literal(text).replace('-', String.raw`\
 /** Escape glob metacharacters so a file name matches only itself. */
 export const globEscape = (name: string): string => name.replace(/[*?[\]{}]/g, '[$&]');
 
+/** The folders `path` is in, the outermost first. */
+const foldersOf = (path: string): string[] =>
+    path.split('/').slice(0, -1).map((_, at, names) => names.slice(0, at + 1).join('/'));
+
+/**
+ * The `exclude` patterns that take the files `out` away from `files`, and no
+ * other of them. A folder that loses all of its several files is one pattern.
+ */
+export function excludesFor(out: ReadonlySet<string>, files: readonly string[]): string[] {
+    const kept = new Set(files.filter(path => !out.has(path)).flatMap(path => foldersOf(path)));
+    const sizes = new Map<string, number>();
+    for (const folder of files.flatMap(path => foldersOf(path))) sizes.set(folder, (sizes.get(folder) ?? 0) + 1);
+    const patterns = files.filter(path => out.has(path)).map(path =>
+        globEscape(foldersOf(path).find(folder => !kept.has(folder) && (sizes.get(folder) ?? 0) > 1) ?? path));
+    return [...new Set(patterns)].sort((a, b) => a.localeCompare(b));
+}
+
 /** Whether `value` is meant as a pattern, rather than as a part of a path. */
 export const hasWildcard = (value: string): boolean => /[*?{]/.test(value);
 

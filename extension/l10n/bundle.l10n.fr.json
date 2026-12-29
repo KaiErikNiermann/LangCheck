@@ -134,5 +134,16 @@
   "Files matching: {0}, all left out by the config: {1}": "Fichiers correspondants : {0}, tous écartés par la configuration : {1}",
   "No file that can be checked matches this filter.": "Aucun fichier vérifiable ne correspond à ce filtre.",
   "Check files: {0}": "Vérifier les fichiers : {0}",
-  "Checking files...": "Vérification des fichiers..."
+  "Checking files...": "Vérification des fichiers...",
+  "Choose files...": "Choisir les fichiers...",
+  "Choose files to check": "Choisir les fichiers à vérifier",
+  "Filter the files": "Filtrer les fichiers",
+  "All files": "Tous les fichiers",
+  "Use the config's exclude (files: {0})": "Utiliser exclude de la configuration (fichiers : {0})",
+  "Save to config: files left out are then never checked, also not in the editor": "Enregistrer dans la configuration : les fichiers écartés ne sont alors jamais vérifiés, même dans l'éditeur",
+  "Added to exclude: {0}": "Ajouté à exclude : {0}",
+  "Always left out, such as those in node_modules: {0}": "Toujours écartés, comme ceux de node_modules : {0}",
+  "This checks {0} files. The config excludes {1} of them.": "Ceci vérifie {0} fichiers. La configuration en exclut {1}.",
+  "The config still excludes files you ticked, so later checks leave them out again: {0}": "La configuration exclut toujours des fichiers cochés, les prochaines vérifications les écarteront donc : {0}",
+  "Cancel": "Annuler"
 }
