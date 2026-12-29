@@ -77,7 +77,7 @@ pub fn select_files(
 pub fn walk<'a>(
     folder: &Path,
     skip: Option<&'a PathFilter<'a>>,
-) -> impl Iterator<Item = walkdir::Result<DirEntry>> + 'a {
+) -> impl Iterator<Item = Result<DirEntry, walkdir::Error>> + 'a {
     WalkDir::new(folder)
         .follow_links(true)
         .into_iter()
