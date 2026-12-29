@@ -17,6 +17,7 @@ import type { UriKey } from '../shared/documents';
 export const INTERNAL_COMMANDS = {
     addToDictionary: 'language-check.addToDictionary',
     applyFix: 'language-check.applyFix',
+    checkFiles: 'language-check.checkFiles',
     checkOnly: 'language-check.checkOnly',
     configStatus: 'language-check.configStatus',
     deactivateRule: 'language-check.deactivateRule',
@@ -34,6 +35,7 @@ export type CommandId = (typeof COMMANDS)[keyof typeof COMMANDS];
 interface CommandArgs {
     'language-check.addToDictionary': [word: string];
     'language-check.applyFix': [diagnosticId: DiagId, suggestion: string];
+    'language-check.checkFiles': [paths: readonly string[]];
     'language-check.checkOnly': [patterns: readonly string[]];
     'language-check.configStatus': [uri?: string];
     'language-check.deactivateRule': [ruleId: string];

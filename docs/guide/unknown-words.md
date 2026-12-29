@@ -44,6 +44,14 @@ Ticks stay when the filter changes, so you can filter, tick with Ctrl+A, and go 
 
 `file:` looks for text in the path, and `files:` is the same filter. With a `*`, `?` or `{` in it, it is a pattern that means what it means in [`include`](configuration.md#patterns): `file:./chapters/**.typ` is every Typst file in `chapters` and below. A pattern with braces needs quotes, since a comma separates choices: `file:"**/*.{md,typ}"`.
 
+The panel knows only the words of files that were checked. Under a `file:` filter it says how many files match and how many of those were not checked yet:
+
+| Line under the filter | What it means |
+|---|---|
+| Files matching: 50, not checked yet: 48 | The words of 48 files are missing. **Check files: 48** checks just those. |
+| Files matching: 3, all left out by the config: exclude | The files are there, but [`exclude`](configuration.md#exclude-patterns) turns them away. |
+| No file that can be checked matches this filter. | The pattern has a typo, or the files are of a type that is not checked. |
+
 ### Checking only some files
 
 The filter hides words; the files are still checked. To check only the files of a `file:` filter, press **Only check these files**. It writes them to `include` in the configuration, asks first if that would replace patterns you have there, and checks the files again.

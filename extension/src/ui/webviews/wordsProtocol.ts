@@ -38,6 +38,10 @@ export interface WordsLabels {
     none: string;
     noMatch: string;
     badPattern: string;
+    filesMatching: string;
+    filesLeftOut: string;
+    filesNone: string;
+    checkFiles: string;
     checkOnly: string;
     checkOnlyHint: string;
     onlyChecked: string;
@@ -51,22 +55,36 @@ export interface WordsLabels {
 
 export interface WordsState {
     words: WordRow[];
-    /** How many documents have been checked. */
-    documents: number;
+    /** The files checked so far, relative to the workspace. */
+    checked: string[];
     /** What `include` and `exclude` list in the config. */
     scope: { include: readonly string[]; exclude: readonly string[] };
 }
 
+/** The files that can be checked, relative to the workspace, by whether the config selects them. */
+export interface WordsFiles {
+    selected: string[];
+    /** Each with the config key that leaves it out. */
+    skipped: { path: string; by: string }[];
+}
+
+/** A check the panel started, by the button it is from. */
+export type WordsCheck = 'workspace' | 'files';
+
 export type ExtensionToWordsMessage =
     | { type: 'setLabels'; payload: WordsLabels }
     | { type: 'setWords'; payload: WordsState }
-    | { type: 'setChecking'; payload: boolean }
+    /** `null` when nobody can say which files the config selects. */
+    | { type: 'setFiles'; payload: WordsFiles | null }
+    | { type: 'setChecking'; payload: WordsCheck | null }
     /** What came of `addWords`: the words now in the dictionary, and those that are not and why. */
     | { type: 'wordsAdded'; payload: { added: readonly string[]; refused: readonly { word: string; reason: string }[] } };
 
 export type WordsToExtensionMessage =
     | { type: 'ready' }
     | { type: 'checkWorkspace' }
+    /** Check these files, as `WordsFiles` names them. */
+    | { type: 'checkFiles'; payload: string[] }
     /** Make these patterns the config's `include`, and check what they select. */
     | { type: 'checkOnly'; payload: string[] }
     | { type: 'editConfig' }

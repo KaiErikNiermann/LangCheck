@@ -4,24 +4,32 @@
  */
 import * as vscode from 'vscode';
 
+import type { WorkspaceFiles } from '../../checking/workspaceFiles';
 import { COMMANDS, executeCommand } from '../../commands/ids';
 import { parseFileScope } from '../../config/parsing';
 import type { AddedWords } from '../../diagnostics/dictionary';
 import type { DiagnosticStore } from '../../diagnostics/store';
 import { unknownWords, type UnknownWord } from '../../diagnostics/unknownWords';
 import { createBesidePanel, webviewHtml } from './html';
-import type { ExtensionToWordsMessage, WordRow, WordsLabels, WordsToExtensionMessage } from './wordsProtocol';
+import type { ExtensionToWordsMessage, WordRow, WordsCheck, WordsFiles, WordsLabels, WordsToExtensionMessage } from './wordsProtocol';
 
 export interface WordsDeps {
     readonly context: vscode.ExtensionContext;
     readonly store: DiagnosticStore;
     /** The config's text, `''` without one. */
     readonly configText: () => string;
+    /** The files that can be checked, and a call for each time there may be others. */
+    readonly files: {
+        list(): Promise<WorkspaceFiles>;
+        watch(changed: () => void): vscode.Disposable;
+    };
     readonly addWords: (words: readonly string[]) => Promise<AddedWords>;
 }
 
 /** How long a run of finished checks is gathered into one update of the list. */
 const UPDATE_DELAY_MS = 100;
+/** The same for files that come and go. Listing them walks the workspace. */
+const FILES_DELAY_MS = 500;
 
 function labels(): WordsLabels {
     return {
@@ -44,6 +52,10 @@ function labels(): WordsLabels {
         none: vscode.l10n.t('No unknown words in the documents checked so far.'),
         noMatch: vscode.l10n.t('No word matches the filter.'),
         badPattern: vscode.l10n.t('this file pattern cannot be read'),
+        filesMatching: vscode.l10n.t('Files matching: {0}, not checked yet: {1}'),
+        filesLeftOut: vscode.l10n.t('Files matching: {0}, all left out by the config: {1}'),
+        filesNone: vscode.l10n.t('No file that can be checked matches this filter.'),
+        checkFiles: vscode.l10n.t('Check files: {0}'),
         checkOnly: vscode.l10n.t('Only check these files'),
         checkOnlyHint: vscode.l10n.t('Filter by file first, e.g. {0}', 'file:docs/**'),
         onlyChecked: vscode.l10n.t('Only checked: {0}'),
@@ -56,12 +68,14 @@ function labels(): WordsLabels {
     };
 }
 
+const relative = (uri: vscode.Uri): string => vscode.workspace.asRelativePath(uri);
+
 function toRow(word: UnknownWord): WordRow {
     return {
         key: word.key,
         word: word.word,
         count: word.uses.length,
-        files: word.uris.map(uri => vscode.workspace.asRelativePath(vscode.Uri.parse(uri))),
+        files: word.uris.map(uri => relative(vscode.Uri.parse(uri))),
         languages: [...word.languages],
         suggestion: word.suggestion ?? '',
         typo: word.likelyTypo,
@@ -89,6 +103,9 @@ export class WordsPanel {
     private panel: vscode.WebviewPanel | null = null;
     private listeners: vscode.Disposable[] = [];
     private pending: ReturnType<typeof setTimeout> | undefined;
+    private pendingFiles: ReturnType<typeof setTimeout> | undefined;
+    /** Counts the listings, so that a slow one does not replace a later one. */
+    private listing = 0;
 
     constructor(private readonly deps: WordsDeps) {}
 
@@ -104,9 +121,12 @@ export class WordsPanel {
         this.panel.webview.html = webviewHtml(this.panel.webview, extensionPath, { script: 'words', title });
         this.listeners.push(this.panel.webview.onDidReceiveMessage(
             (message: WordsToExtensionMessage) => this.receive(message)));
+        this.listeners.push(this.deps.files.watch(() => this.updateFiles()));
         this.panel.onDidDispose(() => {
             clearTimeout(this.pending);
+            clearTimeout(this.pendingFiles);
             this.pending = undefined;
+            this.pendingFiles = undefined;
             this.panel = null;
             for (const listener of this.listeners) listener.dispose();
             this.listeners = [];
@@ -122,6 +142,15 @@ export class WordsPanel {
         }, UPDATE_DELAY_MS);
     }
 
+    /** List the files again, soon: some came or went, or the config selects others. */
+    updateFiles(): void {
+        if (!this.panel || this.pendingFiles !== undefined) return;
+        this.pendingFiles = setTimeout(() => {
+            this.pendingFiles = undefined;
+            void this.sendFiles();
+        }, FILES_DELAY_MS);
+    }
+
     private post(message: ExtensionToWordsMessage): void {
         void this.panel?.webview.postMessage(message);
     }
@@ -132,19 +161,40 @@ export class WordsPanel {
             type: 'setWords',
             payload: {
                 words: unknownWords(documents).map(word => toRow(word)),
-                documents: documents.length,
+                checked: documents.map(([uri]) => relative(vscode.Uri.parse(uri))),
                 scope: parseFileScope(this.deps.configText()),
             },
         });
     }
 
-    private async checkWorkspace(): Promise<void> {
-        this.post({ type: 'setChecking', payload: true });
+    private async sendFiles(): Promise<void> {
+        const listing = ++this.listing;
+        let payload: WordsFiles | null = null;
         try {
-            await executeCommand(COMMANDS.checkWorkspace);
-        } finally {
-            this.post({ type: 'setChecking', payload: false });
+            const files = await this.deps.files.list();
+            if (files.sorted) {
+                payload = {
+                    selected: files.selected.map(uri => relative(uri)),
+                    skipped: files.skipped.map(({ uri, by }) => ({ path: relative(uri), by })),
+                };
+            }
+        } catch {
+            // The core went away. Its successor has the files listed again.
         }
+        if (listing === this.listing) this.post({ type: 'setFiles', payload });
+    }
+
+    private async check(what: WordsCheck, run: () => Thenable<unknown>): Promise<void> {
+        this.post({ type: 'setChecking', payload: what });
+        try {
+            await run();
+        } finally {
+            this.post({ type: 'setChecking', payload: null });
+        }
+    }
+
+    private checkWorkspace(): Promise<void> {
+        return this.check('workspace', () => executeCommand(COMMANDS.checkWorkspace));
     }
 
     private async receive(message: WordsToExtensionMessage): Promise<void> {
@@ -152,9 +202,13 @@ export class WordsPanel {
             case 'ready':
                 this.post({ type: 'setLabels', payload: labels() });
                 this.sendWords();
+                await this.sendFiles();
                 break;
             case 'checkWorkspace':
                 await this.checkWorkspace();
+                break;
+            case 'checkFiles':
+                await this.check('files', () => executeCommand(COMMANDS.checkFiles, message.payload));
                 break;
             case 'checkOnly':
                 // The reload dropped the words of the files that are not open.

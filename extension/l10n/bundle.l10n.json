@@ -129,5 +129,10 @@
   "Replace": "Replace",
   "Only check {0}?": "Only check {0}?",
   "This replaces what \"include\" lists now: {0}": "This replaces what \"include\" lists now: {0}",
-  "Only checking {0}. Reloading...": "Only checking {0}. Reloading..."
+  "Only checking {0}. Reloading...": "Only checking {0}. Reloading...",
+  "Files matching: {0}, not checked yet: {1}": "Files matching: {0}, not checked yet: {1}",
+  "Files matching: {0}, all left out by the config: {1}": "Files matching: {0}, all left out by the config: {1}",
+  "No file that can be checked matches this filter.": "No file that can be checked matches this filter.",
+  "Check files: {0}": "Check files: {0}",
+  "Checking files...": "Checking files..."
 }

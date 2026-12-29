@@ -203,7 +203,7 @@ test('suggestions closed with Escape stay closed when the words change', async (
     // As a check that ends just then would send them.
     await panel.locator('body').evaluate(body => {
         const word = { key: 'zibble', word: 'zibble', count: 1, files: ['a.md'], languages: ['en'], suggestion: '', typo: false };
-        body.ownerDocument.defaultView!.postMessage({ type: 'setWords', payload: { words: [word], documents: 1, scope: { include: [], exclude: [] } } }, '*');
+        body.ownerDocument.defaultView!.postMessage({ type: 'setWords', payload: { words: [word], checked: ['a.md'], scope: { include: [], exclude: [] } } }, '*');
     });
     await expect(panel.locator('.word')).toHaveText(['zibble']);
     await expect(panel.getByRole('option')).toHaveCount(0);
@@ -237,6 +237,61 @@ test('file: takes a pattern as include does, and a part of a path as text', asyn
     await expect(panel.locator('.word')).toHaveText(all);
     await filterBy(panel, 'file:cha**ers');
     await expect(panel.getByText('this file pattern cannot be read')).toBeVisible();
+});
+
+const fileLine = (panel: FrameLocator) => panel.locator('.file-line');
+const checkFilesButton = (panel: FrameLocator) => panel.getByRole('button', { name: /^Check files/ });
+
+test('a file filter says how many files are not checked yet, and checks those alone', async () => {
+    const panel = await openWords();
+    const write = (name: string, word: string) => fs.writeFileSync(path.join(window.workspace, name), `A ${word} stands here.\n`);
+    // Nothing is said about files without a filter for them, and nothing moves when it is.
+    await expect(fileLine(panel)).toHaveCount(0);
+    const place = await panel.getByRole('button', { name: 'Check whole workspace' }).boundingBox();
+
+    await filterBy(panel, 'files:chapters/**.typ');
+    await expect(fileLine(panel)).toContainText('Files matching: 1, not checked yet: 1');
+    expect(await panel.getByRole('button', { name: 'Check whole workspace' }).boundingBox()).toEqual(place);
+    // Files that come later count too.
+    write('chapters/two.typ', 'wuggleplonk');
+    write('other.md', 'frobnitzel');
+    await expect(fileLine(panel)).toContainText('Files matching: 2, not checked yet: 2');
+    await expect(rows(panel)).toHaveCount(0);
+
+    await checkFilesButton(panel).click();
+    await expect(fileLine(panel)).toContainText('Files matching: 2, not checked yet: 0', { timeout: 60_000 });
+    await expect(checkFilesButton(panel)).toHaveAttribute('aria-disabled', 'true');
+    await expect(row(panel, 'größenmaß')).toHaveCount(1);
+    await expect(row(panel, 'wuggleplonk')).toHaveCount(1);
+
+    await filterBy(panel, 'file:other.md,doc.md');
+    await expect(fileLine(panel)).toContainText('Files matching: 2, not checked yet: 1');
+    await filterBy(panel, '');
+    await expect(row(panel, 'frobnitzel')).toHaveCount(0);
+});
+
+test('a file filter without files to check says why', async () => {
+    const panel = await openWords();
+    const only = panel.getByRole('button', { name: 'Only check these files' });
+    await filterBy(panel, 'file:nowhere/**.typ');
+    await expect(fileLine(panel)).toHaveText('No file that can be checked matches this filter.');
+    await expect(checkFilesButton(panel)).toHaveCount(0);
+    await expect(only).toHaveAttribute('aria-disabled', 'true');
+    await filterBy(panel, 'file:excluded/*');
+    await expect(fileLine(panel)).toHaveText('Files matching: 1, all left out by the config: exclude');
+    await expect(only).toHaveAttribute('aria-disabled', 'true');
+    // The search bar's own message takes the line.
+    await filterBy(panel, 'file:chapters count:abc');
+    await expect(panel.getByText('count:abc: not a number')).toBeVisible();
+    await expect(fileLine(panel)).toBeHidden();
+});
+
+test('file: completes to files that were not checked', async () => {
+    const panel = await openWords();
+    await filter(panel).click();
+    await window.page.keyboard.type('files:');
+    await expect(panel.getByRole('option')).toContainText(['doc.md', 'chapters/one.typ']);
+    await expect(panel.getByRole('option')).toHaveCount(2);
 });
 
 test('the files of the filter become the only ones checked', async () => {

@@ -2,9 +2,10 @@
   import { Schema, Vocabulary, enumField, flagField, numberField, parse, textField, vocabEntry } from 'catsearch';
   import { SearchBar } from 'catsearch/svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import type { ExtensionToWordsMessage, WordRow, WordsLabels, WordsState, WordsToExtensionMessage } from '../../src/ui/webviews/wordsProtocol';
+  import type { ExtensionToWordsMessage, WordRow, WordsCheck, WordsFiles, WordsLabels, WordsState, WordsToExtensionMessage } from '../../src/ui/webviews/wordsProtocol';
+  import FileLine from './FileLine.svelte';
   import WordGroup from './WordGroup.svelte';
-  import { fileField, includeOf } from './fileFilter';
+  import { fileField, filesOf, includeOf } from './fileFilter';
   import { fill } from './fill';
   import { Ticks } from './ticks';
 
@@ -26,7 +27,9 @@
   let labels: WordsLabels | undefined = $state.raw();
   let words: WordRow[] = $state.raw([]);
   let scope: WordsState['scope'] = $state.raw({ include: [], exclude: [] });
-  let checking = $state(false);
+  let checked: ReadonlySet<string> = $state.raw(new Set());
+  let files = $state.raw<WordsFiles | null>(null);
+  let checking = $state<WordsCheck | null>(null);
   let query = $state('');
   let adding = $state(false);
   let refused: { word: string; reason: string }[] = $state.raw([]);
@@ -35,9 +38,9 @@
   /** The use of each word a click goes to next. */
   const nextUses = new SvelteMap<string, number>();
 
-  /** The files to complete `file:` with, those with the most words first. */
+  /** The files to complete `file:` with: all the config selects, those with the most words first. */
   function fileEntries() {
-    const uses: Record<string, number> = {};
+    const uses: Record<string, number> = Object.fromEntries((files?.selected ?? []).map((file) => [file, 0]));
     for (const file of words.flatMap((w) => w.files)) uses[file] = (uses[file] ?? 0) + 1;
     return Object.entries(uses).sort(([, a], [, b]) => b - a).map(([file, count]) => vocabEntry(file, count));
   }
@@ -45,9 +48,14 @@
   const vocabulary = $derived(schema.vocabulary(words).merged(new Vocabulary({ file: fileEntries() })));
   const parsed = $derived(parse(query, schema));
   const shown = $derived(parsed.filter(words));
+  /** The files `include` can select: also those it leaves out now. */
+  const includable = $derived(files
+    ? [...files.selected, ...files.skipped.filter((f) => f.by === 'include').map((f) => f.path)]
+    : [...new Set(words.flatMap((w) => w.files))]);
+  const inFilter = $derived(filesOf(parsed.expr));
   /** What the filter's files are as `include` patterns, unless the config says just that. */
   const wanted = $derived.by(() => {
-    const patterns = includeOf(parsed.expr, words);
+    const patterns = includeOf(parsed.expr, includable);
     return patterns.join('\n') === scope.include.join('\n') ? [] : patterns;
   });
   const real = $derived(shown.filter((w) => !w.typo));
@@ -65,6 +73,10 @@
 
   function checkOnly() {
     if (wanted.length > 0 && !checking) vscode.postMessage({ type: 'checkOnly', payload: [...wanted] });
+  }
+
+  function checkFiles(paths: string[]) {
+    if (paths.length > 0 && !checking) vscode.postMessage({ type: 'checkFiles', payload: paths });
   }
 
   /** Each word with the reason it was refused for, the words with the same one together. */
@@ -112,7 +124,9 @@
     else if (data.type === 'setWords') {
       words = data.payload.words;
       scope = data.payload.scope;
+      checked = new Set(data.payload.checked);
     }
+    else if (data.type === 'setFiles') files = data.payload;
     else if (data.type === 'setChecking') checking = data.payload;
     else {
       adding = false;
@@ -130,18 +144,21 @@
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <main onkeydown={keepSelectAll}>
     <header>
-      <SearchBar {schema} {vocabulary} bind:value={query} label={labels.search} placeholder={labels.placeholder} />
+      <div class="search">
+        <SearchBar {schema} {vocabulary} bind:value={query} label={labels.search} placeholder={labels.placeholder} />
+        {#if files && inFilter}<FileLine {files} {inFilter} {checked} {checking} {labels} check={checkFiles} />{/if}
+      </div>
       <div class="actions">
         <button
           class="check"
-          aria-busy={checking}
-          aria-disabled={checking}
+          aria-busy={checking === 'workspace'}
+          aria-disabled={checking !== null}
           onclick={() => { if (!checking) vscode.postMessage({ type: 'checkWorkspace' }); }}
         >
-          <span>{checking ? labels.checking : labels.checkWorkspace}</span>
+          <span>{checking === 'workspace' ? labels.checking : labels.checkWorkspace}</span>
         </button>
         <button
-          aria-disabled={checking || wanted.length === 0}
+          aria-disabled={checking !== null || wanted.length === 0}
           title={wanted.length > 0 ? wanted.join('\n') : labels.checkOnlyHint}
           onclick={checkOnly}
         >
@@ -200,6 +217,30 @@
     /* Over the list, for the search bar's dropdown. */
     position: relative;
     z-index: var(--z-bar);
+  }
+
+  /* The line under the field is the search bar's, for its messages. It is empty
+     without one, and says then what the filter means for the files. */
+  .search {
+    display: grid;
+  }
+
+  .search > :global(*) {
+    grid-area: 1 / 1;
+    min-inline-size: 0;
+  }
+
+  .search:has(:global(.cs-chin > :not([hidden]))) > :global(.file-line) {
+    visibility: hidden;
+  }
+
+  /* It lies over the line, and lets clicks through where it says nothing. */
+  .search :global(.cs-bar) {
+    pointer-events: none;
+  }
+
+  .search :global(:is(.cs-field, .cs-chin > *)) {
+    pointer-events: auto;
   }
 
   .actions {

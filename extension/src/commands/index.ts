@@ -45,6 +45,7 @@ const REGISTRATION_ORDER = [
     COMMANDS.excludeCurrentFile,
     COMMANDS.checkOnly,
     COMMANDS.checkDocument,
+    COMMANDS.checkFiles,
     COMMANDS.checkWorkspace,
     COMMANDS.openSpeedFix,
     COMMANDS.openInspector,

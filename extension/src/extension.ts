@@ -16,6 +16,7 @@ import { registerDeletedFiles } from './checking/deletedFiles';
 import { LanguageToolRecovery } from './checking/languageToolRecovery';
 import { Reloader } from './checking/reload';
 import { CheckTriggers } from './checking/triggers';
+import { watchWorkspaceFiles, workspaceFiles } from './checking/workspaceFiles';
 import { registerCommands } from './commands';
 import { COMMANDS, registerCommand } from './commands/ids';
 import { ConfigStatusView } from './config/gutter';
@@ -68,6 +69,7 @@ export async function activate(context: vscode.ExtensionContext) {
     const words = new WordsPanel({
         context, store,
         configText: () => configState.seen.state === 'present' ? configState.seen.text : '',
+        files: { list: () => workspaceFiles(core), watch: watchWorkspaceFiles },
         addWords: added => addWords(
             { core, store, suppression, checker }, added, vscode.window.visibleTextEditors.map(e => e.document).filter(d => isCheckable(d))),
     });
@@ -105,7 +107,11 @@ export async function activate(context: vscode.ExtensionContext) {
             configStatusView.refresh();
         },
         wordListProblems: problems => wordListMarks.show(problems),
-        initialized: () => inlayHintEmitter.fire(),
+        initialized: () => {
+            inlayHintEmitter.fire();
+            // Also after the config changed, which may select other files.
+            words.updateFiles();
+        },
     });
     const checker = new Checker({
         core, log, store, suppression, results, statusBars, inspectorLog,

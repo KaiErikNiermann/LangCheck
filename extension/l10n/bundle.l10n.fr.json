@@ -129,5 +129,10 @@
   "Replace": "Remplacer",
   "Only check {0}?": "Vérifier uniquement {0} ?",
   "This replaces what \"include\" lists now: {0}": "Cela remplace ce que \"include\" contient actuellement : {0}",
-  "Only checking {0}. Reloading...": "Seul {0} est vérifié. Rechargement..."
+  "Only checking {0}. Reloading...": "Seul {0} est vérifié. Rechargement...",
+  "Files matching: {0}, not checked yet: {1}": "Fichiers correspondants : {0}, pas encore vérifiés : {1}",
+  "Files matching: {0}, all left out by the config: {1}": "Fichiers correspondants : {0}, tous écartés par la configuration : {1}",
+  "No file that can be checked matches this filter.": "Aucun fichier vérifiable ne correspond à ce filtre.",
+  "Check files: {0}": "Vérifier les fichiers : {0}",
+  "Checking files...": "Vérification des fichiers..."
 }
