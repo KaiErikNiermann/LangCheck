@@ -965,7 +965,8 @@ fn default_lt_url() -> String {
 fn default_spell_language() -> String {
     "en-US".to_string()
 }
-fn default_exclude() -> Vec<String> {
+/// The excludes that hold in every project, on top of a config's own.
+pub(crate) fn default_exclude() -> Vec<String> {
     // Each directory name carries a `**/` prefix because a glob is anchored
     // at the start of the workspace-relative path. Written as `.venv/**`
     // these covered a virtualenv at the repository root and nothing else, so

@@ -20,7 +20,8 @@ use insights::ProseInsights;
 use lang_check::dictionary::{AddError, Added, Dictionary};
 use lang_check::morphology::AffixAnalyzer;
 use lang_check::names::NameFilter;
-use lang_check::path_filter::PathFilter;
+use lang_check::path_filter::{OwnExcludes, PathFilter};
+use lang_check::selection::RejectedBy;
 use lang_check::sls::SchemaRegistry;
 use lang_check::suppression::{InlineDirectives, retain_visible};
 use lang_check::word_list_problem::WordListProblem;
@@ -618,7 +619,11 @@ async fn main() -> Result<()> {
                         let root = state.root.as_ref()?;
                         document_path.as_ref().map(|d| root.join(d))
                     });
-                    if place.is_some_and(|path| !state.selects(&path)) {
+                    let checks = |path: &Path| {
+                        state.selects(path)
+                            || (req.set_exclude_aside && state.only_own_exclude_rejects(path))
+                    };
+                    if place.is_some_and(|path| !checks(&path)) {
                         debug!(id = request_id, file = ?file_path, document = ?document_path, "CheckProse: not selected by config");
                         break 'check Some(response::Payload::CheckProse(CheckResponse::default()));
                     }
@@ -1278,17 +1283,22 @@ fn list_config_files(root: &Path, documents: Option<&[String]>) -> ListConfigFil
             .to_string_lossy()
             .replace('\\', "/")
     };
+    let own_excludes = OwnExcludes::new(&config, root);
+    let skipped = (selection.rejected.iter())
+        .map(|(path, by)| SkippedFile {
+            path: relative(path),
+            rejected_by: by.key().to_string(),
+            exclude_pattern: (*by == RejectedBy::Exclude)
+                .then(|| own_excludes.covering(path))
+                .flatten()
+                .unwrap_or_default()
+                .to_string(),
+        })
+        .collect();
     ListConfigFilesResponse {
         config_path: Config::file_in(root).map_or_default(|p| p.to_string_lossy().into_owned()),
         selected: selection.selected.iter().map(|p| relative(p)).collect(),
-        skipped: selection
-            .rejected
-            .iter()
-            .map(|(p, by)| SkippedFile {
-                path: relative(p),
-                rejected_by: by.key().to_string(),
-            })
-            .collect(),
+        skipped,
         include: config.include,
         exclude: config.exclude,
         file_types: config.file_types,
@@ -1388,6 +1398,40 @@ mod tests {
         assert_eq!(
             skipped,
             [("docs/drafts/b.md", "exclude"), ("notes.md", "include")]
+        );
+    }
+
+    #[test]
+    fn a_skipped_file_names_the_configs_own_exclude_and_no_built_in_one() {
+        let dir = tempfile::tempdir().unwrap();
+        for folder in ["drafts", "node_modules/p", "notes/drafts"] {
+            std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+            std::fs::write(dir.path().join(folder).join("a.md"), "Text.").unwrap();
+        }
+        std::fs::write(
+            dir.path().join(".languagecheck.yaml"),
+            "exclude:\n  - '**/drafts'\n  - '**/*.md'\ninclude: [drafts, node_modules]\n",
+        )
+        .unwrap();
+
+        let listing = list_config_files(dir.path(), None);
+
+        let skipped: Vec<(&str, &str, &str)> = (listing.skipped.iter())
+            .map(|s| {
+                (
+                    s.path.as_str(),
+                    s.rejected_by.as_str(),
+                    s.exclude_pattern.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            skipped,
+            [
+                ("drafts/a.md", "exclude", "**/drafts"),
+                ("node_modules/p/a.md", "exclude", ""),
+                ("notes/drafts/a.md", "include", ""),
+            ]
         );
     }
 

@@ -1518,3 +1518,41 @@ fn a_provider_runs_in_the_workspace_and_its_script_is_followed() {
     child.kill().ok();
     child.wait().ok();
 }
+
+/// Someone can ask for one check of what their `exclude` leaves out. That
+/// reaches no further: not into `node_modules`, and not past `include`.
+#[test]
+fn only_the_configs_own_exclude_can_be_set_aside_for_a_check() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join(".languagecheck.yaml"),
+        "engines: { harper: true }\ninclude: [docs, node_modules]\nexclude: [docs/drafts, '**/node_modules/**/*.md']\n",
+    )
+    .unwrap();
+    let mut child = server();
+    initialize(&mut child, dir.path(), &dir.path().join("index.db"));
+    let text = "They recieve it.\n";
+    let mut found = |id, file: &str, set_exclude_aside| {
+        let request = request::Payload::CheckProse(CheckRequest {
+            text: text.into(),
+            language_id: "markdown".into(),
+            file_path: Some(dir.path().join(file).to_string_lossy().into_owned()),
+            set_exclude_aside,
+            ..Default::default()
+        });
+        match ask(&mut child, id, request).payload {
+            Some(response::Payload::CheckProse(answer)) => {
+                !rules_at(&answer, text, "recieve").is_empty()
+            }
+            other => panic!("{other:?}"),
+        }
+    };
+    assert!(found(10, "docs/a.md", false));
+    assert!(!found(11, "docs/drafts/b.md", false));
+    assert!(found(12, "docs/drafts/b.md", true));
+    assert!(!found(13, "node_modules/p/c.md", true));
+    assert!(!found(14, "notes/d.md", true));
+    // It held for that one check.
+    assert!(!found(15, "docs/drafts/b.md", false));
+    child.kill().ok();
+}

@@ -25,7 +25,9 @@ use crate::dictionary::Dictionary;
 use crate::hashing::IgnoreStore;
 use crate::morphology::AffixAnalyzer;
 use crate::names::NameFilter;
+use crate::path_filter::{OwnExcludes, PathFilter};
 use crate::prose::ExtractOptions;
+use crate::selection::RejectedBy;
 use crate::sls::SchemaRegistry;
 use crate::suppression::{InlineDirectives, SuppressionContext};
 
@@ -54,6 +56,18 @@ impl WorkspaceState {
         self.root
             .as_ref()
             .is_none_or(|root| self.config.checks(path, root))
+    }
+
+    /// Whether the config's own `exclude` is all that keeps the file at `path`
+    /// from being checked. A check asked for by hand can set that aside.
+    #[must_use]
+    pub fn only_own_exclude_rejects(&self, path: &Path) -> bool {
+        self.root.as_ref().is_some_and(|root| {
+            PathFilter::new(&self.config, root).rejected_by(path) == Some(RejectedBy::Exclude)
+                && OwnExcludes::new(&self.config, root)
+                    .covering(path)
+                    .is_some()
+        })
     }
 
     /// What a check of `text`, read as `language`, depends on, for looking a stored

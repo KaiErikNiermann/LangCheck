@@ -149,6 +149,10 @@ message CheckRequest {
   // against `include`, `exclude` and `file_types` as `file_path` is, and used
   // for nothing else. Ignored when `file_path` is set.
   optional string document_path = 7;
+  // Check the file although the config's own `exclude` turns it away: someone
+  // asked for that file this once. `include`, `file_types` and the built-in
+  // excludes still hold.
+  bool set_exclude_aside = 8;
 }
 
 // One finding of a checker that is not one of ours (rust-core/src/foreign.rs).
@@ -448,6 +452,10 @@ message SkippedFile {
   string path = 1;
   // The config key that turned it away: "include", "exclude" or "file_types".
   string rejected_by = 2;
+  // The pattern of `exclude` in the config file that covers it. Empty when
+  // `exclude` did not turn it away, and when a built-in exclude covers it too:
+  // those hold whatever the config says.
+  string exclude_pattern = 3;
 }
 
 // The answer to Initialize.

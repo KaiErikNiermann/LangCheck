@@ -9,7 +9,7 @@ use std::path::Path;
 
 use regex::RegexSet;
 
-use crate::config::Config;
+use crate::config::{Config, default_exclude};
 use crate::selection::RejectedBy;
 
 /// Which list a pattern is in.
@@ -104,6 +104,45 @@ impl<'a> PathFilter<'a> {
     pub fn excludes_folder(&self, folder: &Path) -> bool {
         // A name no pattern is written for: only one for the whole folder matches it.
         self.excludes(&folder.join("\u{1}any\u{1}"))
+    }
+}
+
+/// The excludes a config has of its own, each on its own.
+///
+/// A reader can set those aside for one check. The built-in ones always hold.
+#[derive(Debug)]
+pub struct OwnExcludes<'a> {
+    root: &'a Path,
+    built_in: Patterns,
+    own: Vec<(&'a str, Patterns)>,
+}
+
+impl<'a> OwnExcludes<'a> {
+    #[must_use]
+    pub fn new(config: &'a Config, root: &'a Path) -> Self {
+        let built_in = default_exclude();
+        let own = (config.exclude.iter())
+            .filter(|pattern| !built_in.contains(pattern))
+            .filter_map(|pattern| Some((pattern.as_str(), single_pattern(pattern, List::Exclude)?)))
+            .collect();
+        Self {
+            root,
+            built_in: pattern_set(&built_in, List::Exclude),
+            own,
+        }
+    }
+
+    /// The first pattern of the config that covers `path`, or `None` when a
+    /// built-in one covers it as well.
+    #[must_use]
+    pub fn covering(&self, path: &Path) -> Option<&'a str> {
+        let path = relative(path, self.root);
+        if self.built_in.is_match(&path) {
+            return None;
+        }
+        (self.own.iter())
+            .find(|(_, files)| files.is_match(&path))
+            .map(|(pattern, _)| *pattern)
     }
 }
 
