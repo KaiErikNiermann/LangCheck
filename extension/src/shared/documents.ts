@@ -25,3 +25,8 @@ export function uriKey(uri: vscode.Uri): UriKey {
 export function findOpenDocument(uri: UriKey): vscode.TextDocument | undefined {
     return vscode.workspace.textDocuments.find(d => uriKey(d.uri) === uri);
 }
+
+/** Where `range` starts and ends in the text of `document`. */
+export function offsetsOf(document: vscode.TextDocument, range: vscode.Range): { start: number; end: number } {
+    return { start: document.offsetAt(range.start), end: document.offsetAt(range.end) };
+}

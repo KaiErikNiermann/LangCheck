@@ -17,7 +17,7 @@ import { addSuggestionEdit, ignoreRequest, insertedText, isSpellingOf, type Diag
 import { applyChange, byteDelta, rebaseSpan, type Span, type TextChange } from './rebase';
 import type { FixTarget } from './fixTarget';
 import type { DiagnosticStore } from './store';
-import { findOpenDocument, uriKey, type UriKey } from '../shared/documents';
+import { findOpenDocument, offsetsOf, type UriKey, uriKey } from '../shared/documents';
 
 export interface DiagnosticActionDeps {
     readonly core: CoreHandle;
@@ -36,7 +36,7 @@ function suggestionChange(document: vscode.TextDocument, diagnostic: ExtendedDia
         const at = document.offsetAt(diagnostic.range.end);
         return { start: at, end: at, text: inserted };
     }
-    return { start: document.offsetAt(diagnostic.range.start), end: document.offsetAt(diagnostic.range.end), text: suggestion };
+    return { ...offsetsOf(document, diagnostic.range), text: suggestion };
 }
 
 /**
@@ -175,7 +175,7 @@ export class DiagnosticActions {
             const before = { text: document.getText(), version: document.version };
             const change = suggestionChange(document, diagnostic, suggestion);
             const others = diagnostics.filter((_, i) => i !== index);
-            const spans = others.map((d) => ({ start: document.offsetAt(d.range.start), end: document.offsetAt(d.range.end) }));
+            const spans = others.map((d) => offsetsOf(document, d.range));
             const edit = new vscode.WorkspaceEdit();
             addSuggestionEdit(edit, uri, diagnostic.range, suggestion);
             const applied = await vscode.workspace.applyEdit(edit);

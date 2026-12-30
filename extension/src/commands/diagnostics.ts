@@ -6,7 +6,7 @@ import { readTextOrEmpty, resolveConfigForEdit, writeConfigText } from '../confi
 import type { WorkspaceConfigState } from '../config/state';
 import { ignoreRequest, ruleIdOf, type DiagId } from '../diagnostics/diagnostic';
 import { addWords } from '../diagnostics/dictionary';
-import { uriKey, type UriKey } from '../shared/documents';
+import { offsetsOf, type UriKey, uriKey } from '../shared/documents';
 import { spanned } from '../shared/ignoreSpan';
 import type { Checker } from '../checking/checker';
 import type { CoreHandle } from '../core/transport';
@@ -68,13 +68,13 @@ export function diagnosticsCommands(app: DiagnosticsCommandDeps) {
                 return;
             }
 
-            const start = startOffset ?? document.offsetAt(editor.selection.start);
-            const end = endOffset ?? document.offsetAt(editor.selection.end);
+            const selected = offsetsOf(document, editor.selection);
+            const start = startOffset ?? selected.start;
+            const end = endOffset ?? selected.end;
             const chosen = spanned(
                 { start, end },
                 diagnostics.map((d, index) => ({
-                    start: document.offsetAt(d.range.start),
-                    end: document.offsetAt(d.range.end),
+                    ...offsetsOf(document, d.range),
                     index,
                 })),
             );

@@ -16,7 +16,7 @@ import {
     ruleIdOf,
 } from '../diagnostics/diagnostic';
 import type { DiagnosticStore } from '../diagnostics/store';
-import { findOpenDocument, uriKey } from '../shared/documents';
+import { findOpenDocument, offsetsOf, uriKey } from '../shared/documents';
 import { engines as enginesBehind, spanned } from '../shared/ignoreSpan';
 
 export interface CodeActionDeps {
@@ -181,14 +181,11 @@ export function registerCodeActions(subscriptions: vscode.Disposable[], deps: Co
                 // message, so a phrase three engines all dislike takes three
                 // trips through the lightbulb -- and the second and third
                 // only appear once the one above has gone.
+                const asked = offsetsOf(document, range);
                 const here = spanned(
-                    {
-                        start: document.offsetAt(range.start),
-                        end: document.offsetAt(range.end),
-                    },
+                    asked,
                     diagnostics.filter(d => isStillThere(document, d)).map(d => ({
-                        start: document.offsetAt(d.range.start),
-                        end: document.offsetAt(d.range.end),
+                        ...offsetsOf(document, d.range),
                         code: ruleIdOf(d, undefined),
                     })),
                 );
@@ -201,8 +198,8 @@ export function registerCodeActions(subscriptions: vscode.Disposable[], deps: Co
                         COMMANDS.ignoreSelection,
                         'Ignore all issues here',
                         uriKey(document.uri),
-                        document.offsetAt(range.start),
-                        document.offsetAt(range.end),
+                        asked.start,
+                        asked.end,
                     );
                     actions.push(silenceAll);
                 }
