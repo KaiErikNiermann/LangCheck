@@ -235,6 +235,33 @@ fn a_spell_language_from_the_editor_counts_as_one_from_the_config() {
 }
 
 #[test]
+fn hunspell_is_switched_from_the_editor() {
+    let dir = tempfile::tempdir().unwrap();
+    let packs = dir.path().join("packs");
+    std::fs::create_dir(&packs).unwrap();
+    std::fs::write(packs.join("de_DE.aff"), "SET UTF-8\n").unwrap();
+    std::fs::write(packs.join("de_DE.dic"), "4\nDas\nHaus\nist\nklein\n").unwrap();
+    let mut server = serve(
+        dir.path(),
+        &format!(
+            "  hunspell:\n    enabled: false\n    languages: [de]\n    search_paths: ['{}']\n  \
+             spell_language: de-DE\n",
+            packs.display()
+        ),
+    );
+    let (path, text) = (dir.path().join("a.md"), "Das Hauss ist klein.\n");
+    assert_eq!(open(&mut server, &path, "markdown", text), [] as [&str; 0]);
+    for (enabled, found) in [(true, &["Hauss"][..]), (false, &[][..])] {
+        server.send(
+            &json!({"jsonrpc": "2.0", "method": "workspace/didChangeConfiguration", "params": {
+                "settings": {"langCheck": {"engines": {"hunspell": enabled}}},
+            }}),
+        );
+        assert_eq!(published(&server, &path, text), found);
+    }
+}
+
+#[test]
 fn a_document_over_the_size_limit_says_that_it_is_not_checked() {
     let dir = tempfile::tempdir().unwrap();
     let mut server = serve(dir.path(), "performance: { max_file_size: 20 }\n");

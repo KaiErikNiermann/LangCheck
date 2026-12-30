@@ -67,6 +67,7 @@ require("lang_check").setup({
         languagetool = false,
         vale = false,
         proselint = false,
+        hunspell = false,   -- languages and packs are set in .languagecheck.yaml
       },
     },
   },

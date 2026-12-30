@@ -81,6 +81,7 @@ struct EngineSettings {
     languagetool_url: Option<String>,
     vale: Option<bool>,
     proselint: Option<bool>,
+    hunspell: Option<bool>,
     spell_language: Option<String>,
 }
 
@@ -263,6 +264,7 @@ impl Backend {
             languagetool = config.engines.languagetool.enabled,
             vale = config.engines.vale.enabled,
             proselint = config.engines.proselint.enabled,
+            hunspell = config.engines.hunspell.enabled,
             "LSP: engines configured"
         );
 
@@ -315,6 +317,9 @@ impl Backend {
             }
             if let Some(v) = eng.proselint {
                 config.engines.proselint.enabled = v;
+            }
+            if let Some(v) = eng.hunspell {
+                config.engines.hunspell.enabled = v;
             }
             if let Some(ref v) = eng.spell_language {
                 config.engines.spell_language.clone_from(v);

@@ -441,6 +441,7 @@ async fn main() -> Result<()> {
                         languagetool = config.engines.languagetool.enabled,
                         vale = config.engines.vale.enabled,
                         proselint = config.engines.proselint.enabled,
+                        hunspell = config.engines.hunspell.enabled,
                         "Initialize: engines configured"
                     );
 

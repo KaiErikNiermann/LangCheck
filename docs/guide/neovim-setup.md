@@ -114,6 +114,7 @@ require("lang_check").setup({
         languagetool_url = "http://localhost:8010",
         vale = false,
         proselint = false,
+        hunspell = false,   -- languages and packs are set in .languagecheck.yaml
         spell_language = "en-US",   -- BCP-47 tag for checking language
       },
       performance = {
