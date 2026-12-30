@@ -396,6 +396,14 @@ jobs:
         with:
           path: artifacts
 
+      # Each build is also there under its key, for a later run to reuse (see
+      # `build-binaries`). Those are the same archives under the same file
+      # names, which the release refuses as a collision.
+      - name: Drop the keyed copies of the builds
+        run: |
+          find artifacts -maxdepth 1 -type d -regextype posix-extended \
+            -regex '.*/binary-.*-[0-9a-f]{16}' -print -exec rm -r {} +
+
       # Published so a download can be verified against what was released.
       # The checksums were already computed here, for the Homebrew formula
       # alone; the extension had nothing to check an archive against.
