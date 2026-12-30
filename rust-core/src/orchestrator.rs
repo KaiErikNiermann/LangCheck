@@ -45,6 +45,59 @@ struct EngineHealthTracker {
     last_success_epoch_ms: u64,
 }
 
+/// An engine that ships with the checker, and when and how to start it.
+struct BuiltinEngine {
+    enabled: fn(&Config) -> bool,
+    /// Whether it still runs in High Performance Mode.
+    runs_in_hpm: bool,
+    start: fn(&Config) -> Box<dyn Engine + Send>,
+}
+
+/// The built-in engines, in the order they are asked.
+const BUILTIN_ENGINES: &[BuiltinEngine] = &[
+    BuiltinEngine {
+        enabled: |config| config.engines.harper.enabled,
+        runs_in_hpm: true,
+        start: |config| Box::new(HarperEngine::new(&config.engines.harper)),
+    },
+    BuiltinEngine {
+        enabled: |config| config.engines.languagetool.enabled,
+        runs_in_hpm: false,
+        start: |config| Box::new(LanguageToolEngine::new(&config.engines.languagetool)),
+    },
+    BuiltinEngine {
+        enabled: |config| config.engines.vale.enabled,
+        runs_in_hpm: false,
+        start: |config| {
+            Box::new(ValeEngine::new(
+                config.engines.vale.config.clone(),
+                config.root.clone(),
+            ))
+        },
+    },
+    BuiltinEngine {
+        enabled: |config| config.engines.proselint.enabled,
+        runs_in_hpm: false,
+        start: |config| {
+            Box::new(ProselintEngine::new(
+                config.engines.proselint.config.clone(),
+                config.root.clone(),
+            ))
+        },
+    },
+    BuiltinEngine {
+        enabled: |config| config.engines.hunspell.enabled,
+        runs_in_hpm: false,
+        start: |config| {
+            let hunspell = &config.engines.hunspell;
+            Box::new(HunspellEngine::new(
+                PackRegistry::for_hunspell(hunspell),
+                hunspell.languages.clone(),
+            ))
+        },
+    },
+];
+
 pub struct Orchestrator {
     engines: Vec<Box<dyn Engine + Send>>,
     normalizer: RuleNormalizer,
@@ -76,41 +129,15 @@ impl Orchestrator {
         self.engines.clear();
         let hpm = self.config.performance.high_performance_mode;
 
-        if self.config.engines.harper.enabled {
-            self.engines
-                .push(Box::new(HarperEngine::new(&self.config.engines.harper)));
-        }
+        self.engines.extend(
+            BUILTIN_ENGINES
+                .iter()
+                .filter(|engine| (engine.enabled)(&self.config) && (engine.runs_in_hpm || !hpm))
+                .map(|engine| (engine.start)(&self.config)),
+        );
 
-        // In HPM, skip LanguageTool and external providers for speed
+        // External providers and plugins are skipped in HPM for speed.
         if !hpm {
-            if self.config.engines.languagetool.enabled {
-                self.engines.push(Box::new(LanguageToolEngine::new(
-                    &self.config.engines.languagetool,
-                )));
-            }
-
-            if self.config.engines.vale.enabled {
-                self.engines.push(Box::new(ValeEngine::new(
-                    self.config.engines.vale.config.clone(),
-                    self.config.root.clone(),
-                )));
-            }
-
-            if self.config.engines.proselint.enabled {
-                self.engines.push(Box::new(ProselintEngine::new(
-                    self.config.engines.proselint.config.clone(),
-                    self.config.root.clone(),
-                )));
-            }
-
-            if self.config.engines.hunspell.enabled {
-                let hunspell = &self.config.engines.hunspell;
-                self.engines.push(Box::new(HunspellEngine::new(
-                    PackRegistry::for_hunspell(hunspell),
-                    hunspell.languages.clone(),
-                )));
-            }
-
             for provider in &self.config.engines.external {
                 let engine = ExternalEngine::new(
                     provider.name.clone(),
@@ -729,6 +756,41 @@ mod tests {
             },
         );
         config
+    }
+
+    type EngineSwitch = fn(&mut Config) -> &mut bool;
+
+    const ENGINE_SWITCHES: [(&str, EngineSwitch); 5] = [
+        ("harper", |c| &mut c.engines.harper.enabled),
+        ("languagetool", |c| &mut c.engines.languagetool.enabled),
+        ("vale", |c| &mut c.engines.vale.enabled),
+        ("proselint", |c| &mut c.engines.proselint.enabled),
+        ("hunspell", |c| &mut c.engines.hunspell.enabled),
+    ];
+
+    /// The engines started when only those in `enabled` are switched on.
+    fn engines_started(enabled: &[&str], high_performance_mode: bool) -> Vec<&'static str> {
+        let mut config = Config::default();
+        config.performance.high_performance_mode = high_performance_mode;
+        for (name, switch) in ENGINE_SWITCHES {
+            *switch(&mut config) = enabled.contains(&name);
+        }
+        let orchestrator = Orchestrator::new(config);
+        orchestrator.engines.iter().map(|e| e.name()).collect()
+    }
+
+    #[test]
+    fn each_engine_is_started_by_its_own_switch() {
+        for (name, _) in ENGINE_SWITCHES {
+            assert_eq!(engines_started(&[name], false), [name]);
+        }
+    }
+
+    #[test]
+    fn high_performance_mode_starts_harper_alone() {
+        let all = ENGINE_SWITCHES.map(|(name, _)| name);
+        assert_eq!(engines_started(&all, false), all);
+        assert_eq!(engines_started(&all, true), ["harper"]);
     }
 
     #[test]
