@@ -331,10 +331,10 @@ impl Orchestrator {
         let spell_language = language.to_string();
         let mut per_text: Vec<Vec<Diagnostic>> = vec![Vec::new(); texts.len()];
         let mut engines_ran = 0u32;
-        // Engines that ran and failed outright, with why. A failure that only
+        // The engines that failed on each text, with why. A failure that only
         // reaches the log leaves the prose looking checked and clean, which is
         // the worst of the three possible answers.
-        let mut engine_failures: Vec<String> = Vec::new();
+        let mut failures: Vec<Vec<String>> = vec![Vec::new(); texts.len()];
         // Decided once: whether this language is one a pack can be fetched for.
         let installable = crate::packs::catalogue::find(&spell_language).is_some();
 
@@ -410,9 +410,8 @@ impl Orchestrator {
 
             // A batch is healthy if the engine answered at all: one bad text
             // among hundreds says nothing about reachability, whereas a down
-            // server fails every one of them. A partial failure still costs the
-            // user diagnostics on those texts, so say so rather than only
-            // flipping health when everything breaks.
+            // server fails every one it is asked. Those are the misses: after
+            // an edit that is one text, and the rest come from the cache.
             //
             // A batch served entirely from cache says nothing either way, so it
             // leaves health alone rather than reporting a server it never
@@ -424,21 +423,25 @@ impl Orchestrator {
 
             let first_error = results.iter().find_map(|r| r.as_ref().err());
             let failed = results.iter().filter(|r| r.is_err()).count();
-            if failed > 0 && failed < results.len() {
+            for (reasons, result) in failures.iter_mut().zip(&results) {
+                if let Err(e) = result {
+                    reasons.push(format!("{engine_name}: {e}"));
+                }
+            }
+            if failed > 0 && failed < misses.len() {
                 warn!(
                     engine = engine_name,
                     failed,
-                    total = results.len(),
+                    asked = misses.len(),
                     "Some texts went unchecked; their diagnostics are missing"
                 );
             }
             let tracker = self.engine_health.entry(engine_name.clone()).or_default();
             match first_error {
-                Some(e) if failed == results.len() => {
+                Some(e) if failed == misses.len() => {
                     tracker.consecutive_failures += 1;
                     tracker.last_error = Some(e.to_string());
                     warn!(engine = engine_name, "Engine error: {e}");
-                    engine_failures.push(format!("{engine_name}: {e}"));
                 }
                 _ => {
                     tracker.consecutive_failures = 0;
@@ -458,7 +461,7 @@ impl Orchestrator {
             adopt_results(&self.normalizer, &self.config, &mut per_text, results);
         }
 
-        for all_diagnostics in &mut per_text {
+        for (all_diagnostics, failures) in per_text.iter_mut().zip(&failures) {
             // Say so when nothing could read this language, rather than
             // leaving prose that was never checked looking clean. Covers both
             // an engine that declines the language up front (Harper outside
@@ -479,8 +482,8 @@ impl Orchestrator {
                     // spurious install prompt would come from.
                     installable,
                 ));
-            } else if !engine_failures.is_empty() && all_diagnostics.is_empty() {
-                // Every engine that took this on failed. Without this the
+            } else if !failures.is_empty() && all_diagnostics.is_empty() {
+                // An engine failed here and no other found anything. Without this the
                 // passage reads as clean and the reason is a line in a log the
                 // user has no reason to open -- a broken dictionary would
                 // silently stop checking a language and look like success.
@@ -488,10 +491,7 @@ impl Orchestrator {
                     &self.config,
                     "languagecheck.engine-error",
                     Severity::Warning,
-                    format!(
-                        "This passage went unchecked: {}",
-                        engine_failures.join("; ")
-                    ),
+                    format!("This passage went unchecked: {}", failures.join("; ")),
                     &spell_language,
                     // A pack that is present and broken is not fixed by
                     // fetching it again, so nothing is offered.
@@ -1322,6 +1322,58 @@ mod tests {
             "the report must name what broke: {}",
             batch[0][0].message
         );
+    }
+
+    /// Reads every text but those with "poison" in them.
+    struct PickyEngine;
+
+    #[async_trait::async_trait]
+    impl Engine for PickyEngine {
+        fn name(&self) -> &'static str {
+            "external"
+        }
+
+        async fn check(&mut self, text: &str, _language_id: &str) -> Result<Vec<Diagnostic>> {
+            anyhow::ensure!(!text.contains("poison"), "cannot read {text}");
+            Ok(Vec::new())
+        }
+    }
+
+    #[tokio::test]
+    async fn only_the_passages_an_engine_failed_on_are_called_unchecked() {
+        let mut orchestrator = Orchestrator::new(Config::default());
+        orchestrator.engines = vec![Box::new(PickyEngine)];
+        let texts = ["alpha", "poison", "beta"].map(str::to_string);
+        // The second time, the texts it could read come from the cache.
+        for _ in 0..2 {
+            let batch = orchestrator.check_batch(&texts, "en-US").await.unwrap();
+            assert_eq!(
+                messages(&batch),
+                [
+                    None,
+                    Some("This passage went unchecked: external: cannot read poison"),
+                    None
+                ]
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_engine_that_goes_down_while_editing_is_not_healthy() {
+        let mut orchestrator = Orchestrator::new(Config::default());
+        orchestrator.engines = vec![Box::new(PickyEngine)];
+        let failures = |orchestrator: &Orchestrator| {
+            orchestrator.engine_health_report()[0].consecutive_failures
+        };
+        let mut texts = ["alpha", "beta", "gamma"].map(str::to_string);
+        orchestrator.check_batch(&texts, "en-US").await.unwrap();
+        assert_eq!(failures(&orchestrator), 0);
+        // One text is edited, and it is the only one the engine is asked.
+        for edits in 1..=3 {
+            texts[1] = format!("poison {edits}");
+            orchestrator.check_batch(&texts, "en-US").await.unwrap();
+            assert_eq!(failures(&orchestrator), edits);
+        }
     }
 
     #[tokio::test]

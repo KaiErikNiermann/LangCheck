@@ -193,7 +193,7 @@ What the checker says about itself has rules too, and can be switched off the sa
 | Rule | Said when |
 |------|-----------|
 | `languagecheck.no-provider` | No enabled engine reads the language of a passage |
-| `languagecheck.engine-error` | Every engine failed on a passage |
+| `languagecheck.engine-error` | An engine failed on a passage, and no other found anything in it |
 | `languagecheck.file-too-large` | The file is over `performance.max_file_size` |
 
 ## Auto-Fix
