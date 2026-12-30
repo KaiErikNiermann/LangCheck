@@ -3,7 +3,7 @@
  * in its order. Pure data, so the browser extension lists the same engines.
  */
 export interface EngineSpec {
-    readonly name: 'harper' | 'languagetool' | 'vale' | 'proselint';
+    readonly name: 'harper' | 'languagetool' | 'vale' | 'proselint' | 'hunspell';
     /** 'builtin' engines are always available; 'external' ones run outside the core. */
     readonly type: 'builtin' | 'external';
     /** Whether `engines.<name>` is on when the config does not say. */
@@ -23,4 +23,6 @@ export const ENGINES: readonly EngineSpec[] = [
     { name: 'languagetool', type: 'external', enabledByDefault: false },
     { name: 'vale', type: 'external', enabledByDefault: false, binary: 'vale', configFiles: ['.vale.ini', '.vale.yaml', '.vale.yml'] },
     { name: 'proselint', type: 'external', enabledByDefault: false, binary: 'proselint', configFiles: ['proselint.json', '.proselintrc'] },
+    // Part of the core; the dictionaries it reads are packs, not a program.
+    { name: 'hunspell', type: 'builtin', enabledByDefault: false },
 ];

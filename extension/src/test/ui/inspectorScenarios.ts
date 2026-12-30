@@ -125,7 +125,7 @@ export const INSPECTOR_SCENARIOS: readonly InspectorScenario[] = [
         async run(driver, expect) {
             const panel = await open(driver);
             await showTab(panel, 'Health');
-            await expect(panel.locator('.health-name')).toHaveText(['harper', 'languagetool', 'vale', 'proselint'], { ignoreCase: true });
+            await expect(panel.locator('.health-name')).toHaveText(['harper', 'languagetool', 'vale', 'proselint', 'hunspell'], { ignoreCase: true });
             await expect(panel.locator('.health-card', { hasText: 'harper' }).locator('.health-status')).toHaveText(/ok/i);
             await expect(panel.locator('.health-card', { hasText: 'languagetool' }).locator('.health-status')).toHaveText(/disabled/i);
         },
