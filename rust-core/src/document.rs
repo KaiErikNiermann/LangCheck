@@ -78,11 +78,7 @@ impl Document {
     /// Get a specific line (0-indexed).
     #[must_use]
     pub fn line(&self, idx: usize) -> Option<String> {
-        if idx < self.rope.len_lines() {
-            Some(self.rope.line(idx).to_string())
-        } else {
-            None
-        }
+        self.rope.get_line(idx).map(|line| line.to_string())
     }
 
     /// Convert a byte offset to (line, column) (0-based).

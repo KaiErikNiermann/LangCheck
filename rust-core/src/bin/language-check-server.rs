@@ -18,8 +18,6 @@ use config::{Config, NameConfig};
 use hashing::{DiagnosticFingerprint, IgnoreStore};
 use insights::ProseInsights;
 use lang_check::dictionary::{AddError, Added, Dictionary};
-use lang_check::morphology::AffixAnalyzer;
-use lang_check::names::NameFilter;
 use lang_check::path_filter::{OwnExcludes, PathFilter};
 use lang_check::selection::RejectedBy;
 use lang_check::sls::SchemaRegistry;
@@ -472,10 +470,7 @@ async fn main() -> Result<()> {
                             warn!("Could not load dictionary: {e}");
                         }
                     }
-                    next.morphology = config
-                        .morphology
-                        .enabled
-                        .then(|| Arc::new(AffixAnalyzer::new(&config.engines.spell_language)));
+                    next.morphology = config.affix_analyzer().map(Arc::new);
 
                     // What the editor sets counts where the workspace config is silent, as
                     // for workspace.index_on_open: an explicit `false` there stands.
@@ -485,14 +480,12 @@ async fn main() -> Result<()> {
                             name.parse().inspect_err(|e| warn!("Initialize: {e}")).ok()
                         }),
                     };
-                    next.names = config.names.level(&editor_names).map(|level| {
-                        info!(
-                            aggressiveness = ?level,
-                            language = config.engines.spell_language,
-                            "Name detection enabled"
-                        );
-                        Arc::new(NameFilter::new(level, &config.engines.spell_language))
-                    });
+                    next.names = config.name_filter(&editor_names).map(Arc::new);
+                    info!(
+                        aggressiveness = ?config.names.level(&editor_names),
+                        language = config.engines.spell_language,
+                        "Name detection"
+                    );
 
                     match IgnoreStore::load(&root_path) {
                         Ok(loaded_store) => next.ignores = Arc::new(loaded_store),

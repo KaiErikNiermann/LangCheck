@@ -443,20 +443,10 @@ impl CliSuppression {
             eprintln!("{} {problem}", style("warning:").yellow());
         }
 
-        let morphology = config
-            .morphology
-            .enabled
-            .then(|| AffixAnalyzer::new(&config.engines.spell_language));
-
-        let names = config
-            .names
-            .level(&NameConfig::default())
-            .map(|level| NameFilter::new(level, &config.engines.spell_language));
-
         Self {
             dictionary,
-            morphology,
-            names,
+            morphology: config.affix_analyzer(),
+            names: config.name_filter(&NameConfig::default()),
             identifiers: config.identifiers.enabled,
         }
     }

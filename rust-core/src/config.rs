@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use tracing::warn;
 
+use crate::morphology::AffixAnalyzer;
+use crate::names::NameFilter;
 use crate::path_filter::{PathFilter, pattern_problem};
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema, Clone)]
@@ -1087,6 +1089,23 @@ impl Config {
             root: Some(workspace_root.to_path_buf()),
             ..Self::default()
         }
+    }
+
+    /// What accepts the affixed forms of known words, unless the config has it off.
+    #[must_use]
+    pub fn affix_analyzer(&self) -> Option<AffixAnalyzer> {
+        self.morphology
+            .enabled
+            .then(|| AffixAnalyzer::new(&self.engines.spell_language))
+    }
+
+    /// What tells names from misspellings, when that is on. `editor` is what the
+    /// editor's own settings say, which counts where the config is silent.
+    #[must_use]
+    pub fn name_filter(&self, editor: &NameConfig) -> Option<NameFilter> {
+        self.names
+            .level(editor)
+            .map(|level| NameFilter::new(level, &self.engines.spell_language))
     }
 
     /// Whether `exclude` covers this path.

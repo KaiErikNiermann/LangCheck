@@ -30,8 +30,6 @@ use crate::checker;
 use crate::config::{AddTarget, AddTargetName, Config, NameConfig};
 use crate::dictionary::{AddError, Dictionary};
 use crate::hashing::{DiagnosticFingerprint, IgnoreStore};
-use crate::morphology::AffixAnalyzer;
-use crate::names::NameFilter;
 use crate::orchestrator::Orchestrator;
 use crate::prose::{self, is_spelling_category};
 use crate::sls::SchemaRegistry;
@@ -278,14 +276,9 @@ impl Backend {
         if let Some(dictionary) = load_dictionary(root, &config) {
             next.dictionary = Arc::new(dictionary);
         }
-        next.morphology = config
-            .morphology
-            .enabled
-            .then(|| Arc::new(AffixAnalyzer::new(&config.engines.spell_language)));
-        next.names = config.names.level(&NameConfig::default()).map(|level| {
-            info!(aggressiveness = ?level, "LSP: name detection enabled");
-            Arc::new(NameFilter::new(level, &config.engines.spell_language))
-        });
+        next.morphology = config.affix_analyzer().map(Arc::new);
+        next.names = config.name_filter(&NameConfig::default()).map(Arc::new);
+        info!(enabled = next.names.is_some(), "LSP: name detection");
         if let Ok(store) = IgnoreStore::load(root) {
             next.ignores = Arc::new(store);
         }
@@ -362,14 +355,8 @@ impl Backend {
                 .extend(dicts.disabled.iter().flatten().cloned());
             own.paths.extend(dicts.paths.iter().flatten().cloned());
         }
-        next.morphology = config
-            .morphology
-            .enabled
-            .then(|| Arc::new(AffixAnalyzer::new(&config.engines.spell_language)));
-        next.names = config
-            .names
-            .level(&NameConfig::default())
-            .map(|level| Arc::new(NameFilter::new(level, &config.engines.spell_language)));
+        next.morphology = config.affix_analyzer().map(Arc::new);
+        next.names = config.name_filter(&NameConfig::default()).map(Arc::new);
         // The wordlists loaded, and the forms accepted for them, are the language's.
         let respelled = config.engines.spell_language != next.config.engines.spell_language;
         if (settings.dictionaries.is_some() || respelled)
