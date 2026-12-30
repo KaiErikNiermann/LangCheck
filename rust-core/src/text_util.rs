@@ -12,6 +12,26 @@ pub fn without_bom(text: &str) -> &str {
     text.strip_prefix('\u{feff}').unwrap_or(text)
 }
 
+/// The lines of a word list that hold something, trimmed, each with its number from 1.
+///
+/// Blank lines and `#` comments are passed over.
+pub fn list_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    without_bom(text)
+        .lines()
+        .enumerate()
+        .map(|(index, line)| (index + 1, line.trim()))
+        .filter(|(_, line)| !line.is_empty() && !line.starts_with('#'))
+}
+
+/// `text` with its first letter as a capital.
+#[must_use]
+pub fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
 /// Slice a `&str` at byte offsets, snapping each bound to the nearest char
 /// boundary so the operation never panics on multi-byte UTF-8.
 ///

@@ -19,7 +19,7 @@ use levenshtein_automata::{Distance, LevenshteinAutomatonBuilder};
 use tracing::warn;
 
 use crate::dictionary::APOSTROPHES;
-use crate::text_util::min_suggestion_distance;
+use crate::text_util::{capitalized, min_suggestion_distance};
 
 /// How many of the user's words one finding is given, so that the engines'
 /// suggestions stay in reach.
@@ -197,14 +197,6 @@ pub fn is_near(word: &str, replacement: &str) -> bool {
     };
     min_suggestion_distance(&word, std::slice::from_ref(&replacement)).is_none_or(|distance| {
         distance <= usize::from(limit) || (distance <= 2 && letters(&word) == letters(&replacement))
-    })
-}
-
-/// `word` with its first letter as a capital.
-fn capitalized(word: &str) -> String {
-    let mut chars = word.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
     })
 }
 

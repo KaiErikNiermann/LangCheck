@@ -36,6 +36,7 @@ use std::sync::{Arc, LazyLock};
 use harper_core::spell::{Dictionary as HarperDictionary, FstDictionary};
 
 use crate::dictionary::Dictionary;
+use crate::text_util::list_lines;
 
 /// Hyphen characters treated as compound joiners.
 ///
@@ -69,11 +70,7 @@ static PREFIX_LIST: &str = include_str!("../dictionaries/affixes/prefixes.txt");
 
 /// Prefixes ordered longest first, so `counter` is tried before `co`.
 static PREFIXES: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
-    let mut prefixes: Vec<&'static str> = PREFIX_LIST
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect();
+    let mut prefixes: Vec<&'static str> = list_lines(PREFIX_LIST).map(|(_, line)| line).collect();
     prefixes.sort_unstable_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
     prefixes
 });

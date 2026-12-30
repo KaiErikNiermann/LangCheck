@@ -573,7 +573,7 @@ async fn main() -> Result<()> {
                             }
                             warnings.push(format!(
                                 "{}, so this one runs without it: results are neither shared nor kept between sessions.",
-                                capitalized(&unavailable.to_string()),
+                                lang_check::text_util::capitalized(&unavailable.to_string()),
                             ));
                         }
                     }
@@ -1341,16 +1341,8 @@ fn wire_problem(problem: &WordListProblem, root: &Path) -> Option<checker::WordL
             .iter()
             .filter_map(|&line| u32::try_from(line).ok())
             .collect(),
-        message: format!("{}.", capitalized(&problem.message)),
+        message: format!("{}.", lang_check::text_util::capitalized(&problem.message)),
         install_language: problem.installable.clone().unwrap_or_default(),
-    })
-}
-
-/// A sentence built from an error message that starts in lower case.
-fn capitalized(text: &str) -> String {
-    let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |first| {
-        first.to_uppercase().chain(chars).collect()
     })
 }
 

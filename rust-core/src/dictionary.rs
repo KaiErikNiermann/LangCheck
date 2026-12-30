@@ -14,7 +14,7 @@ use crate::near_words::NearWords;
 use crate::packs::PackRegistry;
 use crate::packs::forms::pick_forms;
 use crate::site_dictionary::SiteWords;
-use crate::text_util::{composed, without_bom};
+use crate::text_util::{composed, list_lines};
 use crate::word_list_problem::WordListProblem;
 
 /// An apostrophe as it stands in a word, `d'Quaz`, typed or typeset.
@@ -877,18 +877,14 @@ fn parse_wordlist_into(
     mut typed: Option<&mut HashMap<String, String>>,
 ) -> Option<WordListProblem> {
     let mut unusable = Vec::new();
-    for (index, line) in composed(without_bom(content)).lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
+    for (number, line) in list_lines(&composed(content)) {
         if let Ok(word) = single_word(line) {
             set.insert(word.to_lowercase());
             if let Some(typed) = typed.as_deref_mut() {
                 note_spelling(typed, word);
             }
         } else {
-            unusable.push(index + 1);
+            unusable.push(number);
         }
     }
     (!unusable.is_empty()).then(|| {

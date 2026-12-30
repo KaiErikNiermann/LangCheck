@@ -26,7 +26,7 @@ use crate::morphology::{analogy, is_english};
 use crate::packs::catalogue::{self, CataloguePack};
 use crate::packs::like::WordsLike;
 use crate::packs::{PackError, PackRegistry};
-use crate::text_util::{composed, without_bom};
+use crate::text_util::{composed, list_lines};
 use crate::word_list_problem::WordListProblem;
 
 /// What the language files of a workspace say.
@@ -173,13 +173,9 @@ impl LanguageWords {
         const BOTH: &str =
             "one line accepts this word and another rules it out with `*`; it is not accepted";
         let mut waiting = Vec::new();
-        for (index, line) in composed(without_bom(content)).lines().enumerate() {
-            let line = line.trim();
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
+        for (number, line) in list_lines(&composed(content)) {
             let mut report = |problem: &str| {
-                problems.push(WordListProblem::of_lines(path, vec![index + 1], problem));
+                problems.push(WordListProblem::of_lines(path, vec![number], problem));
             };
             match Entry::parse(line) {
                 Err(problem) => report(problem),
@@ -202,7 +198,7 @@ impl LanguageWords {
                     self.accept(word);
                     if !is_english(tag) {
                         waiting.push(Waiting {
-                            line: index + 1,
+                            line: number,
                             pair: (word.to_string(), model.to_string()),
                         });
                         continue;

@@ -27,6 +27,7 @@ use crate::dictionary::Dictionary;
 use crate::languages::primary_subtag;
 use crate::packs::{PackRegistry, ResolvedPack, catalogue};
 use crate::path_filter::{List, PathFilter, relative, single_pattern};
+use crate::text_util::list_lines;
 
 /// How long any one probe may take before it is called down.
 ///
@@ -502,11 +503,7 @@ fn probe_add_to_path(workspace_root: &Path, path: &str) -> Probe {
     }
     match std::fs::read_to_string(&full) {
         Ok(text) => {
-            let words = text
-                .lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty() && !l.starts_with('#'))
-                .count();
+            let words = list_lines(&text).count();
             Probe::new(
                 KEY,
                 "",
