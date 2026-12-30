@@ -95,18 +95,15 @@ impl WorkspaceState {
     /// inline directives are `directives`.
     #[must_use]
     pub fn suppression<'a>(&'a self, directives: &'a InlineDirectives) -> SuppressionContext<'a> {
-        let mut context = SuppressionContext::new()
-            .with_ignore(&self.ignores)
-            .with_dictionary(&self.dictionary)
-            .with_directives(directives)
-            .with_identifiers(self.config.identifiers.enabled);
-        if let Some(analyzer) = &self.morphology {
-            context = context.with_morphology(analyzer);
+        // Without `..`, so that a source added later is not forgotten here.
+        SuppressionContext {
+            ignore: Some(&self.ignores),
+            dictionary: Some(&self.dictionary),
+            morphology: self.morphology.as_deref(),
+            names: self.names.as_deref(),
+            directives: Some(directives),
+            identifiers: self.config.identifiers.enabled,
         }
-        if let Some(filter) = &self.names {
-            context = context.with_names(filter);
-        }
-        context
     }
 }
 

@@ -24,6 +24,7 @@ language-check <COMMAND>
 
 - `--help` works after every command, and `language-check --version` prints the version.
 - The [configuration](config-schema.md) and your dictionary are read from the directory you run the command in. No option names another one.
+- A finding ignored in the editor is left out here too. The editor keeps those in `.languagecheck/ignores.json`.
 
 ## Checking
 

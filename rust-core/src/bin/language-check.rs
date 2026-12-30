@@ -12,6 +12,7 @@ use config::{Config, NameConfig};
 use console::style;
 use indicatif::{ProgressBar, ProgressStyle};
 use lang_check::dictionary::{AddError, Added, Dictionary};
+use lang_check::hashing::IgnoreStore;
 use lang_check::morphology::AffixAnalyzer;
 use lang_check::names::NameFilter;
 use lang_check::near_words::is_near;
@@ -416,6 +417,7 @@ async fn handle_dictionary(
 /// Bundled so the per-file functions take one parameter instead of two, and so the
 /// `SuppressionContext` is built in exactly one place.
 struct CliSuppression {
+    ignores: IgnoreStore,
     dictionary: Dictionary,
     morphology: Option<AffixAnalyzer>,
     names: Option<NameFilter>,
@@ -423,11 +425,10 @@ struct CliSuppression {
 }
 
 impl CliSuppression {
-    /// Load the workspace dictionary and, if opted in, the name filter.
+    /// Load what the workspace suppresses, so that the CLI finds what the editor shows:
+    /// the findings ignored there, the dictionary and, if opted in, the name filter.
     ///
-    /// The CLI previously ignored the user dictionary entirely, so words the user had
-    /// explicitly whitelisted still surfaced as spelling errors here while being
-    /// suppressed in the editor. A load failure is non-fatal.
+    /// A load failure is non-fatal.
     fn load(workspace_root: &std::path::Path, config: &Config) -> Self {
         let (dictionary, problems) =
             Dictionary::for_workspace(workspace_root, config, &config.dictionaries).unwrap_or_else(
@@ -442,8 +443,16 @@ impl CliSuppression {
         for problem in problems {
             eprintln!("{} {problem}", style("warning:").yellow());
         }
+        let ignores = IgnoreStore::load(workspace_root).unwrap_or_else(|e| {
+            eprintln!(
+                "{} Could not read the ignored findings, so all of them are reported: {e}",
+                style("warning:").yellow()
+            );
+            IgnoreStore::new()
+        });
 
         Self {
+            ignores,
             dictionary,
             morphology: config.affix_analyzer(),
             names: config.name_filter(&NameConfig::default()),
@@ -452,16 +461,14 @@ impl CliSuppression {
     }
 
     const fn context<'a>(&'a self, directives: &'a InlineDirectives) -> SuppressionContext<'a> {
-        let mut ctx = SuppressionContext::new()
-            .with_dictionary(&self.dictionary)
-            .with_directives(directives)
-            .with_identifiers(self.identifiers);
-        if let Some(analyzer) = &self.morphology {
-            ctx = ctx.with_morphology(analyzer);
-        }
-        match &self.names {
-            Some(filter) => ctx.with_names(filter),
-            None => ctx,
+        // Without `..`, so that a source added later is not forgotten here.
+        SuppressionContext {
+            ignore: Some(&self.ignores),
+            dictionary: Some(&self.dictionary),
+            morphology: self.morphology.as_ref(),
+            names: self.names.as_ref(),
+            directives: Some(directives),
+            identifiers: self.identifiers,
         }
     }
 }

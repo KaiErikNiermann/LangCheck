@@ -32,8 +32,7 @@ const REPEATED_WORD: &str = "typography.repeated_word";
 
 /// The suppression sources available at a given call site.
 ///
-/// Each is optional because the entry points differ in what they have: the CLI has no
-/// ignore store, and the name filter is only present when the user opts in.
+/// Each is optional: the name filter, say, is only present when the user opts in.
 ///
 /// `identifiers` is a switch rather than a source: the check reads only the document.
 /// It starts off so that an empty context suppresses nothing.
