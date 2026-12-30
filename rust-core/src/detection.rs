@@ -40,65 +40,49 @@ pub fn detect_with_allowlist(text: &str, allowed: &[&str]) -> Option<DetectedLan
     })
 }
 
-/// Convert `whatlang::Lang` to a BCP-47 language tag.
+/// The supported languages, each with its BCP-47 primary subtag.
+const LANG_TAGS: &[(Lang, &str)] = &[
+    (Lang::Eng, "en"),
+    (Lang::Fra, "fr"),
+    (Lang::Deu, "de"),
+    (Lang::Spa, "es"),
+    (Lang::Por, "pt"),
+    (Lang::Ita, "it"),
+    (Lang::Nld, "nl"),
+    (Lang::Rus, "ru"),
+    (Lang::Pol, "pl"),
+    (Lang::Swe, "sv"),
+    (Lang::Dan, "da"),
+    (Lang::Nob, "no"),
+    (Lang::Fin, "fi"),
+    (Lang::Ukr, "uk"),
+    (Lang::Ces, "cs"),
+    (Lang::Ron, "ro"),
+    (Lang::Hun, "hu"),
+    (Lang::Tur, "tr"),
+    (Lang::Jpn, "ja"),
+    (Lang::Cmn, "zh"),
+    (Lang::Kor, "ko"),
+    (Lang::Ara, "ar"),
+    (Lang::Hin, "hi"),
+];
+
+/// Convert `whatlang::Lang` to a BCP-47 language tag, or "und" (undetermined).
 fn lang_to_tag(lang: Lang) -> String {
-    match lang {
-        Lang::Eng => "en",
-        Lang::Fra => "fr",
-        Lang::Deu => "de",
-        Lang::Spa => "es",
-        Lang::Por => "pt",
-        Lang::Ita => "it",
-        Lang::Nld => "nl",
-        Lang::Rus => "ru",
-        Lang::Pol => "pl",
-        Lang::Swe => "sv",
-        Lang::Dan => "da",
-        Lang::Nob => "no",
-        Lang::Fin => "fi",
-        Lang::Ukr => "uk",
-        Lang::Ces => "cs",
-        Lang::Ron => "ro",
-        Lang::Hun => "hu",
-        Lang::Tur => "tr",
-        Lang::Jpn => "ja",
-        Lang::Cmn => "zh",
-        Lang::Kor => "ko",
-        Lang::Ara => "ar",
-        Lang::Hin => "hi",
-        _ => "und", // undetermined
-    }
-    .to_string()
+    LANG_TAGS
+        .iter()
+        .find(|(l, _)| *l == lang)
+        .map_or("und", |(_, tag)| tag)
+        .to_string()
 }
 
 /// Convert a BCP-47 tag back to `whatlang::Lang`, if supported.
 fn tag_to_lang(tag: &str) -> Option<Lang> {
-    match crate::languages::primary_subtag(tag) {
-        "en" => Some(Lang::Eng),
-        "fr" => Some(Lang::Fra),
-        "de" => Some(Lang::Deu),
-        "es" => Some(Lang::Spa),
-        "pt" => Some(Lang::Por),
-        "it" => Some(Lang::Ita),
-        "nl" => Some(Lang::Nld),
-        "ru" => Some(Lang::Rus),
-        "pl" => Some(Lang::Pol),
-        "sv" => Some(Lang::Swe),
-        "da" => Some(Lang::Dan),
-        "no" => Some(Lang::Nob),
-        "fi" => Some(Lang::Fin),
-        "uk" => Some(Lang::Ukr),
-        "cs" => Some(Lang::Ces),
-        "ro" => Some(Lang::Ron),
-        "hu" => Some(Lang::Hun),
-        "tr" => Some(Lang::Tur),
-        "ja" => Some(Lang::Jpn),
-        "zh" => Some(Lang::Cmn),
-        "ko" => Some(Lang::Kor),
-        "ar" => Some(Lang::Ara),
-        "hi" => Some(Lang::Hin),
-        _ => None,
-    }
+    let primary = crate::languages::primary_subtag(tag);
+    LANG_TAGS
+        .iter()
+        .find(|(_, t)| *t == primary)
+        .map(|(lang, _)| *lang)
 }
 
 #[cfg(test)]
@@ -162,14 +146,19 @@ mod tests {
         assert!(d.tag == "en" || d.tag == "fr");
     }
 
+    /// Also fails if a language or a tag is listed twice.
     #[test]
     fn tag_roundtrip() {
-        for tag in ["en", "fr", "de", "es", "ja", "zh", "ko"] {
-            let lang = tag_to_lang(tag);
-            assert!(lang.is_some(), "tag_to_lang failed for {tag}");
-            let back = lang_to_tag(lang.unwrap());
-            assert_eq!(back, tag, "roundtrip failed for {tag}");
+        for &(lang, tag) in LANG_TAGS {
+            assert_eq!(lang_to_tag(lang), tag);
+            assert_eq!(tag_to_lang(tag), Some(lang), "tag {tag}");
         }
+    }
+
+    #[test]
+    fn unlisted_language_is_undetermined() {
+        assert_eq!(lang_to_tag(Lang::Epo), "und");
+        assert_eq!(tag_to_lang("eo"), None);
     }
 
     #[test]
