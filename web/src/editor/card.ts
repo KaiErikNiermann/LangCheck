@@ -14,6 +14,7 @@
 import { actionKind } from './actionKind';
 import type { Popover, PopoverContent } from './popover';
 import type { ActionSource, EditorAdapter, HoverSource, RenderedDiagnostic } from './types';
+import { errorMessage } from '../../../extension/src/shared/errors';
 
 /** Pointer must rest this long before we ask for actions (VS Code uses 300ms). */
 export const HOVER_DELAY_MS = 300;
@@ -165,7 +166,7 @@ export class CardController {
         const finding = target.kind === 'diagnostic' ? this.host.findingAt(target.from) : undefined;
         const report = (error: unknown): never[] => {
             console.error('[language-check]', error);
-            this.host.popover.toast(`LangCheck: ${error instanceof Error ? error.message : String(error)}`);
+            this.host.popover.toast(`LangCheck: ${errorMessage(error)}`);
             return [];
         };
         const [actions, hover] = await Promise.all([

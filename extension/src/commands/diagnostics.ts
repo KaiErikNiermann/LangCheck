@@ -17,6 +17,7 @@ import type { Logger } from '../shared/logger';
 import type { InspectorLog } from '../ui/inspectorLog';
 import type { SpeedFixPanel } from '../ui/webviews/speedFix';
 import { COMMANDS, type CommandHandlers } from './ids';
+import { errorMessage } from '../shared/errors';
 
 /** What the finding commands use: VS Code's App provides it, and so does the web extension. */
 export interface DiagnosticsCommandDeps {
@@ -183,7 +184,7 @@ export function diagnosticsCommands(app: DiagnosticsCommandDeps) {
                 await core.initialize();
                 suppression.rules.delete(ruleId);
             } catch (err) {
-                vscode.window.showErrorMessage(vscode.l10n.t('Failed to deactivate rule: {0}', String(err)));
+                vscode.window.showErrorMessage(vscode.l10n.t('Failed to deactivate rule: {0}', errorMessage(err)));
             }
         },
         [COMMANDS.applyFix]: async (diagnosticId: DiagId, suggestion: string) => {

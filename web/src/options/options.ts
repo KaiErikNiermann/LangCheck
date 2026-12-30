@@ -5,11 +5,12 @@ import { CHECK_SETTINGS_KEY, parseCheckSettings, WINDOW_BYTES_RANGE } from '../m
 import { DEFAULT_PALETTE_HOTKEY, PALETTE_HOTKEY_KEY } from '../palette/protocol';
 import { PALETTE_THEME_KEY, parseTheme } from '../palette/theme';
 import { parseBinding } from '../palette/typing';
+import { errorMessage } from '../../../extension/src/shared/errors';
 
 /** What a failed read or write of the extension's storage tells the user. */
 const storageFailed = (doing: string, error: unknown): string => {
     console.warn(`[language-check] ${doing}:`, error);
-    return `Could not ${doing}: ${error instanceof Error ? error.message : String(error)}`;
+    return `Could not ${doing}: ${errorMessage(error)}`;
 };
 
 const form = document.querySelector<HTMLFormElement>('#form');

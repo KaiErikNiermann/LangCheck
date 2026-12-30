@@ -7,6 +7,7 @@
 import type { AttachedEditor, EditorHandle } from '../editor/handle';
 import { host, Uri, type TextDocument } from '../shim/vscode';
 import type { SitePage } from '../sites/site';
+import { errorMessage } from '../../../extension/src/shared/errors';
 
 /** How often the bridge looks for a swapped editor, a switched document, or a lost install. */
 export const POLL_MS = 500;
@@ -79,7 +80,7 @@ export class Bridge {
             // One failed tick must not end the poller; the next one retries.
             console.error('[language-check]', error);
             this.detach();
-            this.wait(`error: ${error instanceof Error ? error.message : String(error)}`);
+            this.wait(`error: ${errorMessage(error)}`);
         }
     }
 

@@ -8,6 +8,8 @@
  * - A reader that only looks takes the first name that actually reads, and
  *   gets nothing when none does ({@link readFirstConfig}).
  */
+import { errorMessage } from '../shared/errors';
+
 import * as vscode from 'vscode';
 
 /**
@@ -90,7 +92,7 @@ export function workspaceFolderOrWarn(): vscode.WorkspaceFolder | undefined {
 }
 
 export function showConfigUpdateError(err: unknown): void {
-    vscode.window.showErrorMessage(vscode.l10n.t('Failed to update config: {0}', String(err)));
+    vscode.window.showErrorMessage(vscode.l10n.t('Failed to update config: {0}', errorMessage(err)));
 }
 
 /**

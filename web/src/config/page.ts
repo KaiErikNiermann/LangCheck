@@ -15,6 +15,7 @@ import { CONFIG_PORT_NAME, MAX_CONFIG_TEXT_BYTES, type ConfigRequest } from '../
 import { keepBackgroundAlive } from '../messaging/keepalive';
 import type { PageResponse } from '../messaging/protocol';
 import { host, Uri, workspace } from '../shim/vscode';
+import { errorMessage } from '../../../extension/src/shared/errors';
 
 /** Typing pause before the config is saved: long enough not to save half a key. */
 const SAVE_DELAY_MS = 1000;
@@ -59,7 +60,7 @@ function connect(): (request: ConfigRequest) => Promise<PageResponse> {
             } catch (error) {
                 pending.delete(id);
                 link.port = undefined;
-                resolve({ id, ok: false, code: 'unavailable', error: error instanceof Error ? error.message : String(error) });
+                resolve({ id, ok: false, code: 'unavailable', error: errorMessage(error) });
             }
         });
 }
@@ -158,7 +159,7 @@ async function start(): Promise<void> {
                 say(`Not saved: ${answer.error}`, 'error');
             }
         }).catch((error: unknown) => {
-            say(`Not saved: ${error instanceof Error ? error.message : String(error)}`, 'error');
+            say(`Not saved: ${errorMessage(error)}`, 'error');
         });
         await saving;
     };
@@ -187,7 +188,7 @@ async function main(): Promise<void> {
         console.error('[language-check] the config page did not start:', error);
         const status = document.querySelector<HTMLElement>('#status');
         if (status === null) return;
-        status.textContent = `The config page did not start: ${error instanceof Error ? error.message : String(error)}`;
+        status.textContent = `The config page did not start: ${errorMessage(error)}`;
         status.dataset.state = 'error';
     }
 }

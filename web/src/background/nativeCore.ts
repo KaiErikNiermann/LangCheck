@@ -15,6 +15,7 @@ import type { ConfigPageRequest } from '../messaging/config';
 import type { CoreRequest, ErrorCode, PageResponse } from '../messaging/protocol';
 import { base64ToBytes, bytesToBase64 } from './base64';
 import { explainHostFailure } from './hostFailure';
+import { errorMessage } from '../../../extension/src/shared/errors';
 
 /** The name the host manifest registers (`HOST_NAME` in the core). */
 export const HOST_NAME = 'language_check';
@@ -147,7 +148,7 @@ export class CoreConnection {
         try {
             port = this.connectNative(HOST_NAME);
         } catch (error) {
-            const why = explainHostFailure(error instanceof Error ? error.message : String(error));
+            const why = explainHostFailure(errorMessage(error));
             this.recordFailure(why.detail, why.page);
             return { failure: 'unavailable', message: this.lastError, page: this.lastPage };
         }

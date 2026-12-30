@@ -20,6 +20,7 @@ import { languagecheck } from '../proto/checker';
 import { parseConfigKeys, spanForKey, type KeySpan } from './keys';
 import type { Logger } from '../shared/logger';
 import { uriKey } from '../shared/documents';
+import { errorMessage } from '../shared/errors';
 import { Debouncer } from '../checking/scheduler';
 
 /** What a probe found, in the order a rollup should prefer. */
@@ -226,7 +227,7 @@ export class ConfigStatusView implements vscode.Disposable {
         try {
             response = await this.probe(text, document.uri.fsPath, format);
         } catch (error) {
-            this.log.warn(`Config probe failed: ${error instanceof Error ? error.message : String(error)}`);
+            this.log.warn(`Config probe failed: ${errorMessage(error)}`);
         }
 
         // A newer edit already started its own probe; this answer is about

@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import type { Checker } from '../checking/checker';
 import type { CoreHandle } from '../core/transport';
 import type { DiagnosticStore, Suppression } from './store';
+import { errorMessage } from '../shared/errors';
 
 export interface DictionaryDeps {
     readonly core: CoreHandle;
@@ -60,7 +61,7 @@ export async function addWords(
             if (response.ok) added.push(word);
             else refused.push({ word, reason: response.error?.message ?? '' });
         } catch (err) {
-            refused.push({ word, reason: err instanceof Error ? err.message : String(err) });
+            refused.push({ word, reason: errorMessage(err) });
         }
     }
 

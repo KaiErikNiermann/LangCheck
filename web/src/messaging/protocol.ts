@@ -8,6 +8,8 @@
 // a request lands in is never the page's to choose; the content script
 // derives it from the tab's URL (see sites/).
 
+import { errorMessage } from '../../../extension/src/shared/errors';
+
 /** Bumped on any incompatible change; the page and content script must agree. */
 export const PROTOCOL_VERSION = 2;
 
@@ -344,7 +346,7 @@ export const EXTENSION_GONE = 'LangCheck was reloaded, updated or turned off sin
 
 /** Whether `error` is the browser saying this script's extension is gone ("Extension context invalidated."). */
 export function isExtensionGone(error: unknown): boolean {
-    return /context invalidated/iu.test(error instanceof Error ? error.message : String(error));
+    return /context invalidated/iu.test(errorMessage(error));
 }
 
 /** Where the options page keeps the checking settings (browser.storage.local). */

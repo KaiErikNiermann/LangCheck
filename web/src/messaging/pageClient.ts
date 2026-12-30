@@ -25,6 +25,7 @@ import {
     type PageRequest,
     type PageResponse,
 } from './protocol';
+import { errorMessage } from '../../../extension/src/shared/errors';
 
 /** How often the page re-announces itself while waiting for its port. */
 const ANNOUNCE_EVERY_MS = 250;
@@ -192,7 +193,7 @@ export function connectCore(target: Window = window): CoreClient {
         try {
             p = await port;
         } catch (error) {
-            return { id, ok: false, code: 'unavailable', error: error instanceof Error ? error.message : String(error) };
+            return { id, ok: false, code: 'unavailable', error: errorMessage(error) };
         }
         return new Promise<PageResponse>((resolve) => {
             const timer = setTimeout(() => {

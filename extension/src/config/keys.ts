@@ -12,6 +12,8 @@
  * -- a config is a few dozen lines -- and it is the only way to squiggle a
  * value rather than the block around it.
  */
+import { errorMessage } from '../shared/errors';
+
 import { parseDocument, isMap, isSeq, isScalar, type Document, type Node } from 'yaml';
 
 /** A byte range in the config text, half-open, as the `yaml` parser reports. */
@@ -94,7 +96,7 @@ export function parseConfigKeys(text: string): ParsedConfig {
             spans,
             parsed: false,
             problems: [{
-                message: error instanceof Error ? error.message : String(error),
+                message: errorMessage(error),
                 start: 0,
                 end: Math.min(text.length, 1),
                 fatal: true,

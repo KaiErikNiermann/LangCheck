@@ -8,6 +8,7 @@ import * as os from 'os';
 import * as zlib from 'zlib';
 
 import { GITHUB_REPO } from '../shared/links';
+import { errorMessage } from '../shared/errors';
 
 const SERVER_NAME = 'language-check-server';
 /** The command line, which installs spelling dictionaries. It is run from beside the server. */
@@ -150,7 +151,7 @@ export async function downloadBinary(
     } catch (err) {
         fs.unlinkSync(archivePath);
         throw new Error(
-            `${err instanceof Error ? err.message : String(err)}\n` +
+            `${errorMessage(err)}\n` +
             `Download manually from: https://github.com/${GITHUB_REPO}/releases/tag/${release.tag_name}`,
             { cause: err },
         );
@@ -424,7 +425,7 @@ export function downloadFile(
                 await attempt();
                 return;
             } catch (err) {
-                lastReason = err instanceof Error ? err.message : String(err);
+                lastReason = errorMessage(err);
                 if (n < attempts) {
                     options.onRetry?.(n, lastReason);
                     // Backed off a little, since the usual cause is a blip
