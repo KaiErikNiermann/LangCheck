@@ -334,7 +334,7 @@ impl Orchestrator {
         // Decided once: whether this language is one a pack can be fetched for.
         let installable = crate::packs::catalogue::find(&spell_language).is_some();
 
-        for engine in &mut self.engines {
+        for (place, engine) in self.engines.iter_mut().enumerate() {
             let engine_name = engine.name();
 
             // Skip engines that don't support the configured language
@@ -355,7 +355,7 @@ impl Orchestrator {
             let mut misses: Vec<Passage> = Vec::new();
             let mut miss_slots: Vec<usize> = Vec::new();
             for (slot, text) in texts.iter().enumerate() {
-                let cached = self.results.get(engine_name, &spell_language, text);
+                let cached = self.results.get(place, &spell_language, text);
                 if cached.is_none() {
                     miss_slots.push(slot);
                     misses.push(text.clone());
@@ -372,12 +372,8 @@ impl Orchestrator {
             for (&slot, result) in miss_slots.iter().zip(fresh) {
                 let result = result.map(|found| drop_reversed_spans(engine_name, found));
                 if let Ok(ref diagnostics) = result {
-                    self.results.put(
-                        engine_name,
-                        &spell_language,
-                        &texts[slot],
-                        diagnostics.clone(),
-                    );
+                    self.results
+                        .put(place, &spell_language, &texts[slot], diagnostics.clone());
                 }
                 results[slot] = Some(result);
             }
