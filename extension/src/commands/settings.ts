@@ -15,7 +15,7 @@ import {
 import {
     configInEffect,
     NEW_CONFIG_TEXT,
-    readTextOrEmpty,
+    readConfigToEdit,
     resolveConfigForEdit,
     showConfigUpdateError,
     workspaceFolderOrWarn,
@@ -52,6 +52,20 @@ export function settingsCommands(app: App) {
         await reloader.reinitializeWithProgress(title);
     };
 
+    /** Run `edit` on the config of `folder`. Says whether it went through, and tells the user why when not. */
+    const editConfigOf = async (
+        folder: vscode.WorkspaceFolder,
+        edit: (targetUri: vscode.Uri) => Promise<void>,
+    ): Promise<boolean> => {
+        try {
+            await edit(await resolveConfigForEdit(folder));
+            return true;
+        } catch (err) {
+            showConfigUpdateError(err);
+            return false;
+        }
+    };
+
     /**
      * Add a name to one of the `languages.latex` lists, then refresh the hints.
      *
@@ -62,15 +76,12 @@ export function settingsCommands(app: App) {
         const workspaceFolder = workspaceFolderOrWarn();
         if (!workspaceFolder) return;
 
-        const targetUri = await resolveConfigForEdit(workspaceFolder);
-        try {
-            await writeAndRecord(targetUri, addLatexListEntry(await readTextOrEmpty(targetUri), list, name));
+        await editConfigOf(workspaceFolder, async (targetUri) => {
+            await writeAndRecord(targetUri, addLatexListEntry(await readConfigToEdit(targetUri), list, name));
             vscode.window.showInformationMessage(message);
             inlayHintEmitter.fire();
             await reloader.reinitializeAndRecheck();
-        } catch (err) {
-            showConfigUpdateError(err);
-        }
+        });
     };
 
     return {
@@ -123,14 +134,11 @@ export function settingsCommands(app: App) {
             const workspaceFolder = workspaceFolderOrWarn();
             if (!workspaceFolder) return;
 
-            const targetUri = await resolveConfigForEdit(workspaceFolder);
-            try {
-                const content = setSpellLanguage(await readTextOrEmpty(targetUri), selected.label);
+            await editConfigOf(workspaceFolder, async (targetUri) => {
+                const content = setSpellLanguage(await readConfigToEdit(targetUri), selected.label);
                 await writeAndReload(targetUri, content,
                     vscode.l10n.t('Spell-check language set to "{0}". Reloading...', selected.label));
-            } catch (err) {
-                showConfigUpdateError(err);
-            }
+            });
         },
         /**
          * Open the config the core reads for this workspace, creating
@@ -153,56 +161,53 @@ export function settingsCommands(app: App) {
             const workspaceFolder = workspaceFolderOrWarn();
             if (!workspaceFolder) return;
 
-            const targetUri = await resolveConfigForEdit(workspaceFolder);
-            let content = await readTextOrEmpty(targetUri);
+            await editConfigOf(workspaceFolder, async (targetUri) => {
+                let content = await readConfigToEdit(targetUri);
 
-            // Determine current language to show language-support hints
-            const spellLang = spellLanguageOf(content);
-            const isEnglish = spellLang.startsWith('en');
+                // Determine current language to show language-support hints
+                const spellLang = spellLanguageOf(content);
+                const isEnglish = spellLang.startsWith('en');
 
-            // Engine definitions: key, label, description, language constraint
-            const engines: { key: string; label: string; desc: string; englishOnly: boolean }[] = [
-                { key: 'harper', label: 'Harper', desc: vscode.l10n.t('Fast, local grammar/spelling'), englishOnly: true },
-                { key: 'languagetool', label: 'LanguageTool', desc: vscode.l10n.t('Server-based deep analysis'), englishOnly: false },
-                { key: 'vale', label: 'Vale', desc: vscode.l10n.t('Style linting with plugins'), englishOnly: false },
-                { key: 'proselint', label: 'Proselint', desc: vscode.l10n.t('English prose best practices'), englishOnly: true },
-            ];
+                // Engine definitions: key, label, description, language constraint
+                const engines: { key: string; label: string; desc: string; englishOnly: boolean }[] = [
+                    { key: 'harper', label: 'Harper', desc: vscode.l10n.t('Fast, local grammar/spelling'), englishOnly: true },
+                    { key: 'languagetool', label: 'LanguageTool', desc: vscode.l10n.t('Server-based deep analysis'), englishOnly: false },
+                    { key: 'vale', label: 'Vale', desc: vscode.l10n.t('Style linting with plugins'), englishOnly: false },
+                    { key: 'proselint', label: 'Proselint', desc: vscode.l10n.t('English prose best practices'), englishOnly: true },
+                ];
 
-            // Build multi-select items with current state
-            // Supports both bool shorthand (`harper: true`) and nested (`harper:\n  enabled: true`)
-            const items: (vscode.QuickPickItem & { engineKey: string })[] = engines
-                .map(e => {
-                    // harper defaults to true, others to false
-                    const isOn = engineEnabled(content, e.key, e.key === 'harper');
-                    const langNote = e.englishOnly && !isEnglish
-                        ? ` $(warning) ${vscode.l10n.t('English only')}`
-                        : '';
-                    return {
-                        label: e.label,
-                        description: `${e.desc}${langNote}`,
-                        picked: isOn,
-                        engineKey: e.key,
-                    };
+                // Build multi-select items with current state
+                // Supports both bool shorthand (`harper: true`) and nested (`harper:\n  enabled: true`)
+                const items: (vscode.QuickPickItem & { engineKey: string })[] = engines
+                    .map(e => {
+                        // harper defaults to true, others to false
+                        const isOn = engineEnabled(content, e.key, e.key === 'harper');
+                        const langNote = e.englishOnly && !isEnglish
+                            ? ` $(warning) ${vscode.l10n.t('English only')}`
+                            : '';
+                        return {
+                            label: e.label,
+                            description: `${e.desc}${langNote}`,
+                            picked: isOn,
+                            engineKey: e.key,
+                        };
+                    });
+
+                const selected = await vscode.window.showQuickPick(items, {
+                    canPickMany: true,
+                    placeHolder: vscode.l10n.t('Select engines to enable (language: {0})', spellLang),
                 });
+                if (!selected) return;
 
-            const selected = await vscode.window.showQuickPick(items, {
-                canPickMany: true,
-                placeHolder: vscode.l10n.t('Select engines to enable (language: {0})', spellLang),
-            });
-            if (!selected) return;
+                const enabledKeys = new Set(selected.map(s => s.engineKey));
 
-            const enabledKeys = new Set(selected.map(s => s.engineKey));
-
-            try {
                 for (const e of engines) {
                     content = setEngineEnabled(content, e.key, enabledKeys.has(e.key));
                 }
 
                 const names = selected.map(s => s.label).join(', ');
                 await writeAndReload(targetUri, content, vscode.l10n.t('Engines updated: {0}. Reloading...', names));
-            } catch (err) {
-                showConfigUpdateError(err);
-            }
+            });
         },
         [COMMANDS.excludeCurrentFile]: async () => {
             const uri = vscode.window.activeTextEditor?.document.uri;
@@ -220,52 +225,44 @@ export function settingsCommands(app: App) {
             // Patterns are workspace-relative globs with `/` separators.
             const pattern = globEscape(relative.split(path.sep).join('/'));
 
-            const targetUri = await resolveConfigForEdit(folder);
-            try {
-                const { content, alreadyExcluded } = addExclude(await readTextOrEmpty(targetUri), pattern);
+            await editConfigOf(folder, async (targetUri) => {
+                const { content, alreadyExcluded } = addExclude(await readConfigToEdit(targetUri), pattern);
                 if (alreadyExcluded) {
                     vscode.window.showInformationMessage(vscode.l10n.t('"{0}" is already excluded.', pattern));
                     return;
                 }
                 await writeAndReload(targetUri, content, vscode.l10n.t('Excluded "{0}". Reloading...', pattern));
-            } catch (err) {
-                showConfigUpdateError(err);
-            }
+            });
         },
         /** Add `patterns` to `exclude`, which keeps what it has. Says whether they are there now. */
         [COMMANDS.excludeFiles]: async (patterns: readonly string[]): Promise<boolean> => {
             const folder = workspaceFolderOrWarn();
             if (!folder) return false;
-            const targetUri = await resolveConfigForEdit(folder);
-            try {
-                const before = await readTextOrEmpty(targetUri);
+            return editConfigOf(folder, async (targetUri) => {
+                const before = await readConfigToEdit(targetUri);
                 let after = before;
                 for (const pattern of patterns) after = addExclude(after, pattern).content;
                 if (after !== before) await writeAndReload(targetUri, after, vscode.l10n.t('Excluded "{0}". Reloading...', patterns.join(', ')));
-                return true;
-            } catch (err) {
-                showConfigUpdateError(err);
-                return false;
-            }
+            });
         },
         /** Limit the check to `patterns`. Says whether that was done. */
         [COMMANDS.checkOnly]: async (patterns: readonly string[]): Promise<boolean> => {
             const folder = workspaceFolderOrWarn();
             if (!folder) return false;
-            const targetUri = await resolveConfigForEdit(folder);
-            const before = await readTextOrEmpty(targetUri);
-            const { include } = parseFileScope(before);
-            const wanted = patterns.join(', ');
-            if (include.length > 0) {
-                const replace = vscode.l10n.t('Replace');
-                const answer = await vscode.window.showWarningMessage(
-                    vscode.l10n.t('Only check {0}?', wanted),
-                    { modal: true, detail: vscode.l10n.t('This replaces what "include" lists now: {0}', include.join(', ')) },
-                    replace,
-                );
-                if (answer !== replace) return false;
-            }
             try {
+                const targetUri = await resolveConfigForEdit(folder);
+                const before = await readConfigToEdit(targetUri);
+                const { include } = parseFileScope(before);
+                const wanted = patterns.join(', ');
+                if (include.length > 0) {
+                    const replace = vscode.l10n.t('Replace');
+                    const answer = await vscode.window.showWarningMessage(
+                        vscode.l10n.t('Only check {0}?', wanted),
+                        { modal: true, detail: vscode.l10n.t('This replaces what "include" lists now: {0}', include.join(', ')) },
+                        replace,
+                    );
+                    if (answer !== replace) return false;
+                }
                 await writeAndReload(targetUri, setInclude(before, patterns), vscode.l10n.t('Only checking {0}. Reloading...', wanted));
                 return true;
             } catch (err) {

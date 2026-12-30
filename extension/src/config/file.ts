@@ -8,9 +8,9 @@
  * - A reader that only looks takes the first name that actually reads, and
  *   gets nothing when none does ({@link readFirstConfig}).
  */
-import { errorMessage } from '../shared/errors';
-
 import * as vscode from 'vscode';
+
+import { errorMessage } from '../shared/errors';
 
 /**
  * Config files are UTF-8. Decoded as Buffer#toString did: a malformed
@@ -50,12 +50,29 @@ export async function resolveConfigForEdit(folder: vscode.WorkspaceFolder): Prom
     return await existingConfig(folder) ?? vscode.Uri.joinPath(folder.uri, '.languagecheck.yaml');
 }
 
+/** Whether a file operation failed because there is no such file. */
+export function isNotFound(thrown: unknown): boolean {
+    return thrown instanceof Error && 'code' in thrown && thrown.code === 'FileNotFound';
+}
+
 /**
- * A workspace file's text, or `''` when it cannot be read.
+ * The config's text for a command to edit: `''` when there is no file yet.
  *
- * For the config, an empty string is what the edits start a new file from; it
- * is also what an unreadable existing file turns into, so an edit then
- * overwrites it. For a wordlist, a missing file simply holds no words.
+ * Any other failure is thrown: an edit of `''` would replace a config that is
+ * there and only could not be read just now.
+ */
+export async function readConfigToEdit(uri: vscode.Uri): Promise<string> {
+    try {
+        return UTF8.decode(await vscode.workspace.fs.readFile(uri));
+    } catch (err) {
+        if (isNotFound(err)) return '';
+        throw err;
+    }
+}
+
+/**
+ * A word list's text, or `''` when it cannot be read: a missing one simply
+ * holds no words. A config to be written back is {@link readConfigToEdit}'s.
  */
 export async function readTextOrEmpty(uri: vscode.Uri): Promise<string> {
     try {

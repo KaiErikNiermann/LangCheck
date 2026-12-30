@@ -12,9 +12,9 @@
  * -- a config is a few dozen lines -- and it is the only way to squiggle a
  * value rather than the block around it.
  */
-import { errorMessage } from '../shared/errors';
-
 import { parseDocument, isMap, isSeq, isScalar, type Document, type Node } from 'yaml';
+
+import { errorMessage } from '../shared/errors';
 
 /** A byte range in the config text, half-open, as the `yaml` parser reports. */
 export interface KeySpan {

@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import type { DiagnosticStore } from '../diagnostics/store';
 import { uriKey } from '../shared/documents';
 import type { CheckResults } from './results';
+import { isNotFound } from '../config/file';
 
 interface DeletedFileDeps {
     readonly results: CheckResults;
@@ -21,7 +22,7 @@ async function isGone(uri: vscode.Uri): Promise<boolean> {
         await vscode.workspace.fs.stat(uri);
         return false;
     } catch (err) {
-        return err instanceof vscode.FileSystemError && err.code === 'FileNotFound';
+        return isNotFound(err);
     }
 }
 

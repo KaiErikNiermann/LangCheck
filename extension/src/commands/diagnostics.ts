@@ -2,7 +2,7 @@
 import * as vscode from 'vscode';
 
 import { deactivateRule } from '../config/edits';
-import { readTextOrEmpty, resolveConfigForEdit, writeConfigText } from '../config/file';
+import { readConfigToEdit, resolveConfigForEdit, writeConfigText } from '../config/file';
 import type { WorkspaceConfigState } from '../config/state';
 import { ignoreRequest, ruleIdOf, type DiagId } from '../diagnostics/diagnostic';
 import { addWords } from '../diagnostics/dictionary';
@@ -145,7 +145,7 @@ export function diagnosticsCommands(app: DiagnosticsCommandDeps) {
             const targetUri = await resolveConfigForEdit(workspaceFolder);
 
             try {
-                const edit = deactivateRule(await readTextOrEmpty(targetUri), ruleId);
+                const edit = deactivateRule(await readConfigToEdit(targetUri), ruleId);
                 const alreadyDeactivated = edit.alreadyDeactivated;
                 if (!alreadyDeactivated) {
                     await writeConfigText(targetUri, edit.content);
