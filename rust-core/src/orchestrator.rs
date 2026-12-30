@@ -590,6 +590,11 @@ const fn severity_rank(severity: i32) -> u8 {
 /// tokenise independently, so spans that differ by a byte are left as separate
 /// diagnostics rather than guessed at.
 ///
+/// `style.unknown` and `grammar.unknown` say only that a rule has no category,
+/// not what it found, so under those the engine's own rule id counts too. Two
+/// Vale rules on one word are two findings. `spelling.unknown` is one problem
+/// whoever reports it.
+///
 /// Idempotent, so it runs again over a whole document once a check's foreign
 /// findings ([`crate::foreign`]) have joined the engines' already merged ones.
 #[must_use]
@@ -597,13 +602,18 @@ pub fn merge_duplicates(diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
     let mut merged: Vec<Diagnostic> = Vec::with_capacity(diagnostics.len());
     // One list of suggestions per contributing engine, per surviving slot.
     let mut contributions: Vec<Vec<Vec<String>>> = Vec::new();
-    let mut index: HashMap<(u32, u32, String), usize> = HashMap::new();
+    let mut index: HashMap<(u32, u32, String, Option<String>), usize> = HashMap::new();
 
     for mut diagnostic in diagnostics {
         let key = (
             diagnostic.start_byte,
             diagnostic.end_byte,
             diagnostic.unified_id.clone(),
+            matches!(
+                diagnostic.unified_id.as_str(),
+                "style.unknown" | "grammar.unknown"
+            )
+            .then(|| diagnostic.rule_id.clone()),
         );
         let suggestions = std::mem::take(&mut diagnostic.suggestions);
         if let Some(&slot) = index.get(&key) {
@@ -1245,6 +1255,23 @@ mod tests {
         grammar.unified_id = "grammar.agreement".to_string();
         let merged = merge_duplicates(vec![at((0, 5), "harper.Spelling", WARNING, &[]), grammar]);
         assert_eq!(merged.len(), 2);
+    }
+
+    #[test]
+    fn rules_without_a_category_are_not_taken_for_one_another() {
+        let merged_as = |unified_id: &str, rules: [&str; 2]| {
+            let found = rules.map(|rule| {
+                let mut d = at((0, 5), rule, WARNING, &[]);
+                d.unified_id = unified_id.to_string();
+                d
+            });
+            merge_duplicates(found.to_vec()).len()
+        };
+        let two = ["vale.House.Weasel", "vale.House.Jargon"];
+        assert_eq!(merged_as("style.unknown", two), 2);
+        assert_eq!(merged_as("grammar.unknown", two), 2);
+        assert_eq!(merged_as("style.unknown", [two[0]; 2]), 1);
+        assert_eq!(merged_as("spelling.unknown", two), 1);
     }
 
     #[test]
