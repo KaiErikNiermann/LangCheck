@@ -1,6 +1,35 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
+  "defaultSnippets": [
+    {
+      "body": {
+        "exclude": [
+          "^\"**/node_modules/**\"",
+          "^\"**/.git/**\"",
+          "^\"**/target/**\"",
+          "^\"**/dist/**\"",
+          "^\"**/build/**\"",
+          "^\"**/.next/**\"",
+          "^\"**/.nuxt/**\"",
+          "^\"**/vendor/**\"",
+          "^\"**/__pycache__/**\"",
+          "^\"**/.venv/**\"",
+          "^\"**/venv/**\"",
+          "^\"**/.tox/**\"",
+          "^\"**/.mypy_cache/**\"",
+          "^\"**/*.min.js\"",
+          "^\"**/*.min.css\"",
+          "^\"**/*.bundle.js\"",
+          "^\"package-lock.json\"",
+          "^\"yarn.lock\"",
+          "^\"pnpm-lock.yaml\""
+        ]
+      },
+      "description": "The patterns that are always excluded, written out. They hold without being in the config.",
+      "label": "exclude (built-in list)"
+    }
+  ],
   "definitions": {
     "AddTarget": {
       "anyOf": [
@@ -170,8 +199,7 @@
           ],
           "default": {
             "dialect": "American",
-            "enabled": true,
-            "linters": {}
+            "enabled": true
           }
         },
         "hunspell": {
@@ -181,10 +209,7 @@
             }
           ],
           "default": {
-            "dictionary_paths": {},
-            "enabled": false,
-            "languages": [],
-            "search_paths": []
+            "enabled": false
           }
         },
         "languagetool": {
@@ -194,11 +219,7 @@
             }
           ],
           "default": {
-            "disabled_categories": [],
-            "disabled_rules": [],
             "enabled": false,
-            "enabled_categories": [],
-            "enabled_rules": [],
             "level": "default",
             "max_concurrent_requests": 8,
             "max_request_bytes": 4096,
@@ -488,11 +509,7 @@
               "$ref": "#/definitions/LaTeXConfig"
             }
           ],
-          "default": {
-            "prose_environments": [],
-            "skip_commands": [],
-            "skip_environments": []
-          },
+          "default": {},
           "description": "LaTeX-specific settings.",
           "markdownDescription": "LaTeX-specific settings."
         }
@@ -925,8 +942,6 @@
       "default": {
         "add_to": "languagecheck",
         "bundled": true,
-        "disabled": [],
-        "paths": [],
         "site": "merge"
       }
     },
@@ -937,24 +952,15 @@
         }
       ],
       "default": {
-        "external": [],
         "harper": {
           "dialect": "American",
-          "enabled": true,
-          "linters": {}
+          "enabled": true
         },
         "hunspell": {
-          "dictionary_paths": {},
-          "enabled": false,
-          "languages": [],
-          "search_paths": []
+          "enabled": false
         },
         "languagetool": {
-          "disabled_categories": [],
-          "disabled_rules": [],
           "enabled": false,
-          "enabled_categories": [],
-          "enabled_rules": [],
           "level": "default",
           "max_concurrent_requests": 8,
           "max_request_bytes": 4096,
@@ -969,32 +975,11 @@
         "vale": {
           "config": null,
           "enabled": false
-        },
-        "wasm_plugins": []
+        }
       }
     },
     "exclude": {
-      "default": [
-        "**/node_modules/**",
-        "**/.git/**",
-        "**/target/**",
-        "**/dist/**",
-        "**/build/**",
-        "**/.next/**",
-        "**/.nuxt/**",
-        "**/vendor/**",
-        "**/__pycache__/**",
-        "**/.venv/**",
-        "**/venv/**",
-        "**/.tox/**",
-        "**/.mypy_cache/**",
-        "**/*.min.js",
-        "**/*.min.css",
-        "**/*.bundle.js",
-        "package-lock.json",
-        "yarn.lock",
-        "pnpm-lock.yaml"
-      ],
+      "default": [],
       "description": "Paths not to check, as workspace-relative globs, written as in `include`.\n\nThe built-in list is always in force; anything written here is added\nto it. Replacing it instead was the obvious reading and the wrong one:\na config that excluded one directory of its own silently stopped\nexcluding `node_modules/**`, so adding a single pattern could multiply\nthe work by a hundred with nothing to say it had.",
       "items": {
         "type": "string"
@@ -1036,14 +1021,7 @@
           "$ref": "#/definitions/LanguageConfig"
         }
       ],
-      "default": {
-        "extensions": {},
-        "latex": {
-          "prose_environments": [],
-          "skip_commands": [],
-          "skip_environments": []
-        }
-      }
+      "default": {}
     },
     "morphology": {
       "allOf": [
@@ -1094,10 +1072,7 @@
           "$ref": "#/definitions/TypstConfig"
         }
       ],
-      "default": {
-        "aside_functions": [],
-        "inline_functions": []
-      }
+      "default": {}
     },
     "workspace": {
       "allOf": [

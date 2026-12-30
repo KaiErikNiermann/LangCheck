@@ -645,9 +645,10 @@ fn warn_ignored_engine_key(old: &str, new: &str) {
 }
 
 /// An engine written either as a bool shorthand or as its full settings table.
-#[derive(Deserialize, JsonSchema)]
-#[serde(untagged)]
-#[schemars(rename = "{T}OrBool")]
+// The shape for the schema; `deser_engine_or_bool` is what reads it.
+#[derive(JsonSchema)]
+#[schemars(untagged, rename = "{T}OrBool")]
+#[allow(dead_code)]
 enum EngineSetting<T> {
     // First, so an editor reporting a typo in the table blames the key, not the type.
     Settings(T),
@@ -657,18 +658,22 @@ enum EngineSetting<T> {
 
 /// Deserialize an engine config from either a bool shorthand or the full struct.
 /// `harper: true` → `HarperConfig { enabled: true, ..default }`.
+///
+/// Read by way of a YAML value and not an untagged enum, which refuses a key
+/// with nothing after it (`linters:`) that the rest of the config takes as
+/// unset, and says of any mistake only that no variant matched.
 fn deser_engine_or_bool<'de, D, T>(deserializer: D) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
-    T: Deserialize<'de> + EngineToggle + Default,
+    T: serde::de::DeserializeOwned + EngineToggle + Default,
 {
-    match EngineSetting::deserialize(deserializer)? {
-        EngineSetting::Enabled(b) => {
+    match serde_yaml::Value::deserialize(deserializer)? {
+        serde_yaml::Value::Bool(enabled) => {
             let mut cfg = T::default();
-            cfg.set_enabled(b);
+            cfg.set_enabled(enabled);
             Ok(cfg)
         }
-        EngineSetting::Settings(s) => Ok(s),
+        settings => serde_yaml::from_value(settings).map_err(serde::de::Error::custom),
     }
 }
 
@@ -965,6 +970,66 @@ fn default_lt_url() -> String {
 fn default_spell_language() -> String {
     "en-US".to_string()
 }
+/// Fit the schema's defaults to what an editor makes of them.
+///
+/// yaml-language-server writes a `default` out as text when its key is
+/// completed, and does it wrongly for two kinds of value. The items of a list
+/// are not quoted, so `**/target/**` is read as an alias and the file no longer
+/// parses. An empty list or map inside a table is left out after its key, which
+/// is then null and of the wrong type.
+fn make_completions_safe(schema: &mut serde_json::Value) {
+    drop_empty_defaults(schema);
+    if let Some(exclude) = schema.pointer_mut("/properties/exclude") {
+        // What a config adds to the built-in list, which is nothing.
+        exclude["default"] = serde_json::json!([]);
+    }
+    // A leading `^` has the rest inserted as it stands, quotes included.
+    let quoted: Vec<String> = default_exclude()
+        .iter()
+        .map(|pattern| format!("^\"{pattern}\""))
+        .collect();
+    schema["defaultSnippets"] = serde_json::json!([{
+        "label": "exclude (built-in list)",
+        "description": "The patterns that are always excluded, written out. \
+                        They hold without being in the config.",
+        "body": { "exclude": quoted },
+    }]);
+}
+
+/// Take the empty lists and maps out of every table given as a `default`.
+///
+/// A null stays: only a key that may be null has one.
+fn drop_empty_defaults(schema: &mut serde_json::Value) {
+    use serde_json::Value;
+
+    fn is_empty(value: &Value) -> bool {
+        match value {
+            Value::Array(items) => items.is_empty(),
+            Value::Object(table) => table.is_empty(),
+            _ => false,
+        }
+    }
+    fn prune(value: &mut Value) {
+        if let Value::Object(table) = value {
+            table.values_mut().for_each(prune);
+            table.retain(|_, entry| !is_empty(entry));
+        }
+    }
+    match schema {
+        Value::Object(table) => {
+            for (key, value) in table {
+                if key == "default" {
+                    prune(value);
+                } else {
+                    drop_empty_defaults(value);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(drop_empty_defaults),
+        _ => {}
+    }
+}
+
 /// The excludes that hold in every project, on top of a config's own.
 pub(crate) fn default_exclude() -> Vec<String> {
     // Each directory name carries a `**/` prefix because a glob is anchored
@@ -1317,7 +1382,9 @@ impl Config {
             .into_generator()
             .into_root_schema_for::<Self>();
         schema.insert("title".into(), ".languagecheck.yaml".into());
-        schema.to_value()
+        let mut schema = schema.to_value();
+        make_completions_safe(&mut schema);
+        schema
     }
 
     /// The names a workspace config may have, in the order they are tried.
@@ -2900,6 +2967,49 @@ engines:
             serde_yaml::from_str("engines: { harper: false, vale: { enabled: true } }")
                 .expect("valid YAML");
         assert!(validator.is_valid(&good));
+    }
+
+    #[test]
+    fn an_engine_setting_with_nothing_after_it_is_unset() {
+        let config = Config::parse_text(
+            "engines:\n  external:\n  harper:\n    dialect: British\n    linters:\n  \
+             languagetool:\n    enabled: true\n    disabled_rules:\n    mother_tongue:\n  \
+             hunspell:\n    languages:\n",
+            Path::new("/ws"),
+            "yaml",
+        )
+        .expect("empty keys are read");
+        assert_eq!(config.engines.harper.dialect, "British");
+        assert!(config.engines.languagetool.enabled);
+        assert!(!config.engines.hunspell.enabled);
+    }
+
+    #[test]
+    fn no_default_in_the_schema_is_completed_to_broken_yaml() {
+        fn check(value: &serde_json::Value, at: &str) {
+            match value {
+                serde_json::Value::Object(table) => {
+                    for (key, value) in table {
+                        let at = format!("{at}/{key}");
+                        if key == "default" {
+                            // Written out item by item, without quotes.
+                            assert!(value.as_array().is_none_or(Vec::is_empty), "{at}");
+                            for (name, entry) in value.as_object().into_iter().flatten() {
+                                let empty =
+                                    entry.as_object().is_some_and(serde_json::Map::is_empty);
+                                assert!(!entry.is_array() && !empty, "{at}/{name}");
+                            }
+                        }
+                        check(value, &at);
+                    }
+                }
+                serde_json::Value::Array(items) => {
+                    items.iter().for_each(|item| check(item, at));
+                }
+                _ => {}
+            }
+        }
+        check(&Config::json_schema(), "");
     }
 
     /// The extension ships a copy of the schema. Regenerate it with

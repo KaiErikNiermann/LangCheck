@@ -147,6 +147,7 @@ Patterns in `include` and `exclude` start at the workspace folder and use `/` on
 | `[[]draft[]].md` | A character in brackets is itself: `[draft].md` |
 
 - `*` and `?` never match a `/`; only `**` goes through folders. Up to 0.9.5, `*` did too: a pattern such as `*.md` that is to match in every folder is now `**/*.md`.
+- Put a pattern that starts with `*`, `[`, `{` or `!` in quotes, as YAML gives those a meaning of its own.
 - In `exclude`, `docs/*` also excludes the folders in `docs`. In `include` it selects only the files directly in `docs`.
 - A leading `/`, `..` and a leading `!` do not work. To leave files out, use `exclude`.
 - Links are followed, except one that leads back to a folder it is in.

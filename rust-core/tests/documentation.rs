@@ -138,7 +138,11 @@ fn every_config_key_has_a_row_with_its_default() {
                 continue;
             };
             let default = property.get("default").unwrap_or(&Value::Null);
-            let expected = match (table, key.as_str(), written(default)) {
+            // The schema gives a table without its empty lists and maps, and
+            // `exclude` without the built-in list: see `make_completions_safe`.
+            let is_table = property.get("allOf").is_some() && default.is_object();
+            let plain = written(default).filter(|_| !is_table && key != "exclude");
+            let expected = match (table, key.as_str(), plain) {
                 // An engine's table says more; its row in `Engines` says whether it is on.
                 (&"EngineConfig", _, None) => format!("`{}`", default["enabled"]),
                 (_, _, Some(plain)) => plain,
