@@ -354,6 +354,7 @@ impl Orchestrator {
 
         for (place, engine) in self.engines.iter_mut().enumerate() {
             let engine_name = &engine.id();
+            let provider = engine.name();
 
             // Skip engines that don't support the configured language
             if !engine_supports_language(engine.as_ref(), &spell_language) {
@@ -431,7 +432,13 @@ impl Orchestrator {
             // leaves health alone rather than reporting a server it never
             // reached as reachable.
             if misses.is_empty() {
-                adopt_results(&self.normalizer, &self.config, &mut per_text, results);
+                adopt_results(
+                    &self.normalizer,
+                    &self.config,
+                    provider,
+                    &mut per_text,
+                    results,
+                );
                 continue;
             }
 
@@ -473,7 +480,13 @@ impl Orchestrator {
                 }
             }
 
-            adopt_results(&self.normalizer, &self.config, &mut per_text, results);
+            adopt_results(
+                &self.normalizer,
+                &self.config,
+                provider,
+                &mut per_text,
+                results,
+            );
         }
 
         for (all_diagnostics, failures) in per_text.iter_mut().zip(&failures) {
@@ -687,7 +700,7 @@ fn drop_reversed_spans(engine: &str, mut found: Vec<Diagnostic>) -> Vec<Diagnost
     found
 }
 
-/// Normalise each engine answer and fold it into the per-text results.
+/// Normalise each answer of an engine called `provider` and fold it into the per-text results.
 ///
 /// A free function because the caller holds `&mut self.engines` for the length
 /// of the engine loop, so a method on `self` would not borrow-check; it needs
@@ -695,6 +708,7 @@ fn drop_reversed_spans(engine: &str, mut found: Vec<Diagnostic>) -> Vec<Diagnost
 fn adopt_results(
     normalizer: &RuleNormalizer,
     config: &Config,
+    provider: &str,
     per_text: &mut [Vec<Diagnostic>],
     results: Vec<Result<Vec<Diagnostic>>>,
 ) {
@@ -704,21 +718,6 @@ fn adopt_results(
         };
 
         for d in &mut diagnostics {
-            let provider = if d.rule_id.starts_with("harper") {
-                "harper"
-            } else if d.rule_id.starts_with("hunspell.") {
-                "hunspell"
-            } else if d.rule_id.starts_with("vale.") {
-                "vale"
-            } else if d.rule_id.starts_with("proselint.") {
-                "proselint"
-            } else if d.rule_id.starts_with("wasm.") {
-                "wasm"
-            } else if d.rule_id.starts_with("external.") {
-                "external"
-            } else {
-                "languagetool"
-            };
             d.unified_id = normalizer.normalize(provider, &d.rule_id);
             assign_severity(config, d);
         }
