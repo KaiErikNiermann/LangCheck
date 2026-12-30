@@ -665,8 +665,7 @@ mod tests {
             severity: 2,
             unified_id: "test.unified".to_string(),
             confidence: 0.9,
-            language: String::new(),
-            pack_installable: false,
+            ..Diagnostic::default()
         }];
 
         idx.store_check("test.md", 7, &diags).unwrap();
@@ -702,8 +701,7 @@ mod tests {
             severity: 2,
             unified_id: "spelling.typo".to_string(),
             confidence: 0.8,
-            language: String::new(),
-            pack_installable: false,
+            ..Diagnostic::default()
         }];
         idx.store_check("f.md", 100, &diags).unwrap();
 

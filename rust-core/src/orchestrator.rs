@@ -875,8 +875,7 @@ mod tests {
                 severity: Severity::Warning as i32,
                 unified_id: String::new(),
                 confidence: 1.0,
-                language: String::new(),
-                pack_installable: false,
+                ..Diagnostic::default()
             }])
         }
     }
@@ -905,8 +904,7 @@ mod tests {
                 severity: Severity::Warning as i32,
                 unified_id: String::new(),
                 confidence: 1.0,
-                language: String::new(),
-                pack_installable: false,
+                ..Diagnostic::default()
             }])
         }
     }
@@ -1164,8 +1162,7 @@ mod tests {
             severity,
             unified_id: "spelling.typo".to_string(),
             confidence: 0.8,
-            language: String::new(),
-            pack_installable: false,
+            ..Diagnostic::default()
         }
     }
 

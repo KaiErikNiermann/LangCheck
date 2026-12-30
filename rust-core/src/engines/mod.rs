@@ -258,8 +258,7 @@ impl Engine for HarperEngine {
                     severity: Severity::Warning as i32,
                     unified_id: String::new(), // Will be filled by normalizer
                     confidence: 0.8,
-                    language: String::new(),
-                    pack_installable: false,
+                    ..Diagnostic::default()
                 }
             })
             .collect();
@@ -632,8 +631,7 @@ async fn languagetool_request(
                 severity: severity as i32,
                 unified_id: String::new(), // Will be filled by normalizer
                 confidence: 0.8,
-                language: String::new(),
-                pack_installable: false,
+                ..Diagnostic::default()
             }
         })
         .collect())
@@ -885,8 +883,7 @@ impl PluginDiagnostic {
             severity: self.severity.unwrap_or(Severity::Warning as i32),
             unified_id: String::new(),
             confidence: self.confidence.filter(|c| *c > 0.0).unwrap_or(0.7),
-            language: String::new(),
-            pack_installable: false,
+            ..Diagnostic::default()
         }
     }
 }
@@ -1446,8 +1443,7 @@ mod tests {
             severity: 2,
             unified_id: String::new(),
             confidence: 0.8,
-            language: String::new(),
-            pack_installable: false,
+            ..Diagnostic::default()
         }
     }
 
