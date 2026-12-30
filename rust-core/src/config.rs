@@ -685,6 +685,27 @@ pub trait EngineToggle {
     fn set_enabled(&mut self, v: bool);
 }
 
+macro_rules! engine_toggle {
+    ($($config:ty),+ $(,)?) => {
+        $(impl EngineToggle for $config {
+            fn enabled(&self) -> bool {
+                self.enabled
+            }
+            fn set_enabled(&mut self, v: bool) {
+                self.enabled = v;
+            }
+        })+
+    };
+}
+
+engine_toggle!(
+    HarperConfig,
+    LanguageToolConfig,
+    ValeConfig,
+    ProselintConfig,
+    HunspellConfig,
+);
+
 /// Harper engine configuration.
 #[derive(Debug, Serialize, Deserialize, JsonSchema, Clone)]
 pub struct HarperConfig {
@@ -716,15 +737,6 @@ fn default_harper_config() -> HarperConfig {
 
 fn default_dialect() -> String {
     "American".to_string()
-}
-
-impl EngineToggle for HarperConfig {
-    fn enabled(&self) -> bool {
-        self.enabled
-    }
-    fn set_enabled(&mut self, v: bool) {
-        self.enabled = v;
-    }
 }
 
 /// `LanguageTool` engine configuration.
@@ -839,24 +851,6 @@ pub struct HunspellConfig {
     pub search_paths: Vec<String>,
 }
 
-impl EngineToggle for HunspellConfig {
-    fn enabled(&self) -> bool {
-        self.enabled
-    }
-    fn set_enabled(&mut self, v: bool) {
-        self.enabled = v;
-    }
-}
-
-impl EngineToggle for LanguageToolConfig {
-    fn enabled(&self) -> bool {
-        self.enabled
-    }
-    fn set_enabled(&mut self, v: bool) {
-        self.enabled = v;
-    }
-}
-
 /// Vale engine configuration.
 #[derive(Debug, Default, Serialize, Deserialize, JsonSchema, Clone)]
 pub struct ValeConfig {
@@ -867,15 +861,6 @@ pub struct ValeConfig {
     pub config: Option<String>,
 }
 
-impl EngineToggle for ValeConfig {
-    fn enabled(&self) -> bool {
-        self.enabled
-    }
-    fn set_enabled(&mut self, v: bool) {
-        self.enabled = v;
-    }
-}
-
 /// Proselint engine configuration.
 #[derive(Debug, Default, Serialize, Deserialize, JsonSchema, Clone)]
 pub struct ProselintConfig {
@@ -884,15 +869,6 @@ pub struct ProselintConfig {
     /// Path to `proselint.json` config. When empty, proselint uses its own search logic.
     #[serde(default)]
     pub config: Option<String>,
-}
-
-impl EngineToggle for ProselintConfig {
-    fn enabled(&self) -> bool {
-        self.enabled
-    }
-    fn set_enabled(&mut self, v: bool) {
-        self.enabled = v;
-    }
 }
 
 /// An external checker binary that communicates via stdin/stdout JSON.
