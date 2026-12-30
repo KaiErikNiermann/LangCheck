@@ -44,7 +44,30 @@ use crate::workspace_state::SharedState;
 #[serde(default)]
 struct LspSettings {
     #[serde(alias = "langCheck")]
-    lang_check: LangCheckSettings,
+    lang_check: Option<LangCheckSettings>,
+}
+
+/// The settings in what a client sent, and the keys among them that are none.
+///
+/// A client sends the settings of other servers along, so only what is under `langCheck`
+/// is looked at. The error names the setting that cannot be read.
+fn read_settings(
+    given: &serde_json::Value,
+) -> std::result::Result<(LangCheckSettings, Vec<String>), String> {
+    if given.is_null() {
+        return Ok((LangCheckSettings::default(), Vec::new()));
+    }
+    // An optional table shows up in a path as a `?` of its own.
+    let named = |path: String| path.replace(".?", "");
+    let mut unknown = Vec::new();
+    let mut track = serde_path_to_error::Track::new();
+    let read: std::result::Result<LspSettings, _> = serde_ignored::deserialize(
+        serde_path_to_error::Deserializer::new(given, &mut track),
+        |path| unknown.push(named(path.to_string())),
+    );
+    let settings = read.map_err(|e| format!("{}: {e}", named(track.path().to_string())))?;
+    unknown.retain(|key| key.starts_with("langCheck.") || key.starts_with("lang_check."));
+    Ok((settings.lang_check.unwrap_or_default(), unknown))
 }
 
 #[derive(Debug, Default, Clone, serde::Deserialize)]
@@ -271,17 +294,27 @@ impl Backend {
         next.morphology = config.affix_analyzer().map(Arc::new);
         next.names = config.name_filter(&NameConfig::default()).map(Arc::new);
         info!(enabled = next.names.is_some(), "LSP: name detection");
-        if let Ok(store) = IgnoreStore::load(root) {
-            next.ignores = Arc::new(store);
+        match IgnoreStore::load(root) {
+            Ok(store) => next.ignores = Arc::new(store),
+            Err(e) => warn!("Could not load ignore store: {e}"),
         }
-        if let Ok(reg) = SchemaRegistry::from_workspace(root) {
-            next.schemas = Arc::new(reg);
+        match SchemaRegistry::from_workspace(root) {
+            Ok(schemas) => next.schemas = Arc::new(schemas),
+            Err(e) => warn!("Could not load the SLS schemas: {e}"),
         }
         next.root = Some(root.to_path_buf());
 
         self.orchestrator.lock().await.update_config(config.clone());
         next.config = Arc::new(config);
         writing.publish(next);
+    }
+
+    /// Say `problem` in the log and to the person at the editor.
+    async fn warn_client(&self, problem: String) {
+        warn!("{problem}");
+        self.client
+            .show_message(MessageType::WARNING, problem)
+            .await;
     }
 
     /// Apply LSP settings on top of the workspace config.
@@ -627,9 +660,24 @@ impl LanguageServer for Backend {
     }
 
     async fn did_change_configuration(&self, params: DidChangeConfigurationParams) {
-        let settings: LspSettings = serde_json::from_value(params.settings).unwrap_or_default();
-        self.load(|session| session.settings = settings.lang_check)
+        let (settings, unknown) = match read_settings(&params.settings) {
+            Ok(read) => read,
+            Err(problem) => {
+                self.warn_client(format!(
+                    "The settings could not be read, so the previous ones stay in use. {problem}"
+                ))
+                .await;
+                return;
+            }
+        };
+        if !unknown.is_empty() {
+            self.warn_client(format!(
+                "These settings are not known and do nothing: {}",
+                unknown.join(", ")
+            ))
             .await;
+        }
+        self.load(|session| session.settings = settings).await;
         self.rediagnose_all().await;
     }
 

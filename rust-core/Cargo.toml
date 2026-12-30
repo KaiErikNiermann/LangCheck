@@ -76,6 +76,8 @@ arc-swap = "1.9.5"
 base64 = "0.23"
 thiserror = "2"
 httpdate = "1"
+serde_ignored = "0.1"
+serde_path_to_error = "0.1"
 
 [dev-dependencies]
 insta = { version = "1.47", features = ["yaml"] }

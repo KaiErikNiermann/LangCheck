@@ -120,6 +120,77 @@ fn the_clients_word_lists_go_with_the_workspaces() {
     }
 }
 
+/// Sends `settings` as the ones the client has now.
+fn configure(server: &mut Server, settings: &Value) {
+    server.send(&json!({
+        "jsonrpc": "2.0", "method": "workspace/didChangeConfiguration",
+        "params": { "settings": settings },
+    }));
+}
+
+/// The text of the next message the server shows.
+fn shown(server: &Server) -> String {
+    let messages = server.until(|m| m["method"] == "window/showMessage");
+    messages.last().unwrap()["params"]["message"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn a_setting_of_the_wrong_kind_is_said_and_changes_none() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("theirs.txt"), "quuxterm\n").unwrap();
+    let mut server = serve(dir.path(), "");
+    let (path, text) = (dir.path().join("a.md"), "A zorblat and a quuxterm.\n");
+    assert_eq!(
+        open(&mut server, &path, "markdown", text),
+        ["zorblat", "quuxterm"]
+    );
+    let theirs = json!({ "paths": ["theirs.txt"] });
+    configure(
+        &mut server,
+        &json!({ "langCheck": { "dictionaries": theirs } }),
+    );
+    assert_eq!(published(&server, &path, text), ["zorblat"]);
+    configure(
+        &mut server,
+        &json!({ "langCheck": { "dictionaries": theirs, "engines": { "vale": "yes" } } }),
+    );
+    let said = shown(&server);
+    assert!(
+        said.contains("langCheck.engines.vale: invalid type"),
+        "{said}"
+    );
+    assert!(said.contains("the previous ones stay in use"), "{said}");
+    // Once the word list was dropped here, with every other setting.
+    assert_eq!(save(&mut server, &path, text), ["zorblat"]);
+}
+
+#[test]
+fn a_setting_that_is_none_is_named_and_the_others_apply() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("theirs.txt"), "quuxterm\n").unwrap();
+    let mut server = serve(dir.path(), "");
+    let (path, text) = (dir.path().join("a.md"), "A zorblat and a quuxterm.\n");
+    open(&mut server, &path, "markdown", text);
+    configure(
+        &mut server,
+        &json!({
+            "langCheck": {
+                "dictionaries": { "paths": ["theirs.txt"] },
+                "engines": { "harper": true, "languagetol": true },
+            },
+            "otherServer": { "anything": 1 },
+        }),
+    );
+    assert_eq!(
+        shown(&server),
+        "These settings are not known and do nothing: langCheck.engines.languagetol"
+    );
+    assert_eq!(published(&server, &path, text), ["zorblat"]);
+}
+
 #[test]
 fn a_client_may_name_the_workspace_by_its_folders_alone() {
     let dir = tempfile::tempdir().unwrap();

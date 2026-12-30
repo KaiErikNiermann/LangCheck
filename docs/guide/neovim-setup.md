@@ -136,6 +136,8 @@ require("lang_check").setup({
 })
 ```
 
+A key the server does not know, or a value of the wrong kind, is named in a warning. A value of the wrong kind leaves the settings as they were.
+
 ### Common Configurations
 
 **LanguageTool enabled with German checking:**
