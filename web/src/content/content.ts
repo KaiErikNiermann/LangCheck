@@ -56,11 +56,14 @@ export function startContent(site: SiteWorkspace): void {
         if (owner === undefined) return;
         pagePorts.get(owner.port)?.postMessage({ ...message, panel: owner.panel });
     };
+    const toPages = (message: object): void => {
+        for (const port of pagePorts.values()) port.postMessage(message);
+    };
     const background = new BackgroundLink(
         (message) => {
             if (message.op === 'closed') panels.delete(message.panel);
             // A config page is the workspace's, not one port's: every page hears.
-            if (message.op === 'configNotOpened') for (const port of pagePorts.values()) port.postMessage(message);
+            if (message.op === 'configNotOpened') toPages(message);
             else toOwner(message);
         },
         () => {
@@ -70,13 +73,13 @@ export function startContent(site: SiteWorkspace): void {
         () => browser.runtime.connect({ name: BACKGROUND_PORT_NAME }),
         workspaceNow,
         () => {
-            for (const port of pagePorts.values()) port.postMessage({ type: RELOAD_TYPE });
+            toPages({ type: RELOAD_TYPE });
         },
     );
     const excludeAsked = new UserAsked();
     startPalette((id) => {
         if (id === commands.excludeCurrentFile) excludeAsked.arm();
-        for (const port of pagePorts.values()) port.postMessage({ type: COMMAND_TYPE, command: id });
+        toPages({ type: COMMAND_TYPE, command: id });
     });
     let ports = 0;
     /**
@@ -99,7 +102,7 @@ export function startContent(site: SiteWorkspace): void {
         const change = changes[CHECK_SETTINGS_KEY];
         if (area !== 'local' || change === undefined) return;
         settings = parseCheckSettings(change.newValue);
-        for (const port of pagePorts.values()) port.postMessage({ type: SETTINGS_TYPE, settings });
+        toPages({ type: SETTINGS_TYPE, settings });
     });
     /** An answer is on its way (the settings are loading): the page re-announces until one comes, and gets one port, not one per announcement. */
     let answering = false;
