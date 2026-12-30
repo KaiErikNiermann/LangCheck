@@ -324,10 +324,7 @@ mod tests {
     fn every_exception_is_well_formed_and_listed_once() {
         let source = include_str!("../../dictionaries/affixes/exceptions.txt");
         let mut seen = std::collections::HashSet::new();
-        for line in source
-            .lines()
-            .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        {
+        for (_, line) in crate::text_util::list_lines(source) {
             let fields: Vec<&str> = line.split_whitespace().collect();
             let word = fields[0];
             assert!(fields.len() > 1, "{line}: no forms and no `-`");

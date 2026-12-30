@@ -773,3 +773,86 @@ rules:
       exclude:
         - "**/rust-core/src/packs/mod.rs"
     pattern: $REGISTRY.with_search_path(...)
+
+  - id: use-list-lines
+    languages: [rust]
+    severity: WARNING
+    message: >-
+      `text_util::list_lines` gives the lines of a word list: trimmed, numbered from 1, without
+      blank ones and `#` comments, and without a byte order mark. Five sites did it by hand, two
+      of them with the mark left on the first word. Matched 6 sites on the pre-refactor revision,
+      one of them in a test.
+    paths:
+      include:
+        - "**/rust-core/src/"
+      exclude:
+        - "**/rust-core/src/text_util.rs"
+        # Reads the head of a file for its settings and keeps the comments.
+        - "**/rust-core/src/packs/mod.rs"
+    patterns:
+      - pattern-either:
+          - pattern: "!$LINE.is_empty() && !$LINE.starts_with('#')"
+          - pattern: $LINE.is_empty() || $LINE.starts_with('#')
+      # Asks about one word, not about the lines of a list.
+      - pattern-not-inside: |
+          fn is_one_word(...) -> bool { ... }
+
+  - id: use-line-start
+    languages: [rust]
+    severity: WARNING
+    message: >-
+      `text_util::line_start` gives where the line of an offset starts, and takes an offset
+      inside a character. Six sites searched back for the newline themselves, and a seventh walked
+      the text and put such an offset on the last line. Matched 6 sites on the pre-refactor
+      revision.
+    paths:
+      include:
+        - "**/rust-core/src/"
+      exclude:
+        - "**/rust-core/src/text_util.rs"
+        # The start of the line before a newline already found.
+        - "**/rust-core/src/scoping.rs"
+    pattern: $TEXT.rfind('\n').map_or(0, |$END| $END + 1)
+
+  - id: use-error-payload
+    languages: [rust]
+    severity: WARNING
+    message: >-
+      `wire::error_payload` builds the answer to a request that failed. Ten answers spelled it
+      out. Write out `ErrorResponse` only for a message that `for_page` sends to the person at the
+      page. Matched 11 sites on the pre-refactor revision, one of them in a test.
+    paths:
+      include:
+        - "**/rust-core/src/"
+      exclude:
+        - "**/rust-core/src/wire.rs"
+    pattern: "ErrorResponse { message: $MESSAGE, for_page: false }"
+
+  - id: use-error-message
+    languages: [typescript]
+    severity: WARNING
+    message: >-
+      `errorMessage` from `shared/errors` gives what to tell a person about something thrown.
+      Fourteen places had their own copy, and two messages used `String()` alone, which adds
+      "Error: ". Matched 14 sites on the pre-refactor revision.
+    paths:
+      include:
+        - "**/extension/src/"
+        - "**/web/src/"
+      exclude:
+        - "**/extension/src/shared/errors.ts"
+    pattern: "$E instanceof Error ? $E.message : String($E)"
+
+  - id: use-offsets-of
+    languages: [typescript]
+    severity: WARNING
+    message: >-
+      `offsetsOf` from `shared/documents` turns a range into its start and end offsets. Matched 5
+      sites on the pre-refactor revision.
+    paths:
+      include:
+        - "**/extension/src/"
+      exclude:
+        - "**/extension/src/shared/documents.ts"
+        - "**/extension/src/test/"
+    pattern: "{ ..., start: $D.offsetAt($R.start), end: $D.offsetAt($R.end), ... }"

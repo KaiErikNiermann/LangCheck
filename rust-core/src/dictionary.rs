@@ -814,11 +814,7 @@ fn refuse_repository_internals(path: &Path) -> Result<()> {
 /// line of its own at the end. Nothing is written when a line has it already.
 fn append_word(path: &Path, content: String, word: &str) -> Result<()> {
     let lower = word.to_lowercase();
-    let present = content
-        .lines()
-        .map(str::trim)
-        .any(|line| !line.starts_with('#') && line.to_lowercase() == lower);
-    if present {
+    if list_lines(&content).any(|(_, line)| line.to_lowercase() == lower) {
         return Ok(());
     }
     let mut text = content;

@@ -143,9 +143,7 @@ fn collect_content(content: Node, text: &str, out: &mut Vec<ProseRange>) {
     let end = content.end_byte();
     // The content node starts at the first word, not at column 0; back up to
     // the start of that line so the first line's indent is measurable.
-    let start = text[..content.start_byte()]
-        .rfind('\n')
-        .map_or(0, |nl| nl + 1);
+    let start = crate::text_util::line_start(text, content.start_byte());
 
     let mut paragraph: Option<(usize, usize)> = None;
     let mut skipping_under: Option<usize> = None;
