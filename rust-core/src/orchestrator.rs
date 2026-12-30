@@ -12,7 +12,7 @@ use crate::rules::RuleNormalizer;
 use anyhow::Result;
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 /// What the engines are told about the document a check came from.
 ///
@@ -170,6 +170,8 @@ impl Orchestrator {
                 }
             }
         }
+        let running: Vec<String> = self.engines.iter().map(|engine| engine.id()).collect();
+        info!(engines = ?running, high_performance = hpm, "Engines started");
     }
 
     pub fn update_config(&mut self, config: Config) {

@@ -91,6 +91,12 @@ impl WorkspaceState {
         ExtractOptions::from_config(&self.config)
     }
 
+    /// The workspace's folder, or the working directory while there is none.
+    #[must_use]
+    pub fn root_or_here(&self) -> PathBuf {
+        self.root.clone().unwrap_or_else(|| PathBuf::from("."))
+    }
+
     /// The filters a check's diagnostics pass through, for a document whose
     /// inline directives are `directives`.
     #[must_use]

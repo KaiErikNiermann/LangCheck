@@ -18,10 +18,11 @@ use config::{Config, NameConfig};
 use hashing::{DiagnosticFingerprint, IgnoreStore};
 use insights::ProseInsights;
 use lang_check::dictionary::{AddError, Added, Dictionary};
-use lang_check::path_filter::{OwnExcludes, PathFilter};
+use lang_check::path_filter::{OwnExcludes, PathFilter, relative};
 use lang_check::selection::RejectedBy;
 use lang_check::sls::SchemaRegistry;
 use lang_check::suppression::{InlineDirectives, retain_visible};
+use lang_check::wire::error_payload;
 use lang_check::word_list_problem::WordListProblem;
 use lang_check::workspace_state::SharedState;
 use lang_check::{checker, config, hashing, insights, orchestrator, prose, workspace};
@@ -368,10 +369,7 @@ async fn main() -> Result<()> {
                 // waiting out its timeout for an answer filed under 0.
                 let response = Response {
                     id: lang_check::wire::leading_request_id(&msg_data).unwrap_or(0),
-                    payload: Some(response::Payload::Error(ErrorResponse {
-                        message: format!("Failed to decode request: {e}"),
-                        for_page: false,
-                    })),
+                    payload: Some(error_payload(format!("Failed to decode request: {e}"))),
                 };
                 send_response(&stdout_arc, response).await?;
                 continue;
@@ -423,15 +421,6 @@ async fn main() -> Result<()> {
                     next.root = Some(root_path.clone());
 
                     let config = Config::load_or_warn(&root_path);
-                    info!(
-                        id = request_id,
-                        harper = config.engines.harper.enabled,
-                        languagetool = config.engines.languagetool.enabled,
-                        vale = config.engines.vale.enabled,
-                        proselint = config.engines.proselint.enabled,
-                        hunspell = config.engines.hunspell.enabled,
-                        "Initialize: engines configured"
-                    );
 
                     // The VS Code globals combine with the workspace config rather than
                     // overriding it. `bundled` defaults to true on both sides, so we
@@ -892,10 +881,7 @@ async fn main() -> Result<()> {
                                 window: req.window,
                             }))
                         }
-                        Err(e) => Some(response::Payload::Error(ErrorResponse {
-                            message: format!("Extraction error: {e}"),
-                            for_page: false,
-                        })),
+                        Err(e) => Some(error_payload(format!("Extraction error: {e}"))),
                     }
                 }
                 Some(checker::request::Payload::GetMetadata(_)) => {
@@ -921,11 +907,7 @@ async fn main() -> Result<()> {
                     // asks about text that may never have been saved, which
                     // is the point: the answer has to arrive while the URL is
                     // still being typed, not after the mistake is committed.
-                    let root = state
-                        .snapshot()
-                        .root
-                        .clone()
-                        .unwrap_or_else(|| PathBuf::from("."));
+                    let root = state.snapshot().root_or_here();
                     let root = req
                         .file_path
                         .as_deref()
@@ -998,11 +980,7 @@ async fn main() -> Result<()> {
                     }
                 }
                 Some(checker::request::Payload::ListConfigFiles(listing)) => {
-                    let root = state
-                        .snapshot()
-                        .root
-                        .clone()
-                        .unwrap_or_else(|| PathBuf::from("."));
+                    let root = state.snapshot().root_or_here();
                     // A glob walk over the workspace: off the runtime, so a
                     // large tree does not hold up the checks queued behind it.
                     let documents = listing.documents.map(|list| list.paths);
@@ -1020,10 +998,9 @@ async fn main() -> Result<()> {
                             );
                             Some(response::Payload::ListConfigFiles(listing))
                         }
-                        Err(e) => Some(response::Payload::Error(ErrorResponse {
-                            message: format!("Listing the config's files failed: {e}"),
-                            for_page: false,
-                        })),
+                        Err(e) => Some(error_payload(format!(
+                            "Listing the config's files failed: {e}"
+                        ))),
                     }
                 }
                 Some(checker::request::Payload::Ignore(req)) => {
@@ -1092,11 +1069,7 @@ async fn main() -> Result<()> {
                     response::Payload::WordForms(word_forms(&state.snapshot().dictionary, &req)),
                 ),
                 Some(checker::request::Payload::ReadConfig(_)) => {
-                    let root = state
-                        .snapshot()
-                        .root
-                        .clone()
-                        .unwrap_or_else(|| PathBuf::from("."));
+                    let root = state.snapshot().root_or_here();
                     match Config::read_text(&root) {
                         Ok((file_name, text)) => {
                             Some(response::Payload::ReadConfig(checker::ReadConfigResponse {
@@ -1107,19 +1080,12 @@ async fn main() -> Result<()> {
                         }
                         Err(e) => {
                             warn!(id = request_id, "ReadConfig: {e}");
-                            Some(response::Payload::Error(ErrorResponse {
-                                message: format!("The config could not be read: {e}"),
-                                for_page: false,
-                            }))
+                            Some(error_payload(format!("The config could not be read: {e}")))
                         }
                     }
                 }
                 Some(checker::request::Payload::WriteConfig(req)) => {
-                    let root = state
-                        .snapshot()
-                        .root
-                        .clone()
-                        .unwrap_or_else(|| PathBuf::from("."));
+                    let root = state.snapshot().root_or_here();
                     match Config::write_text(&root, &req.text) {
                         Ok(path) => {
                             info!(id = request_id, file = %path.display(), "WriteConfig: written");
@@ -1127,10 +1093,9 @@ async fn main() -> Result<()> {
                         }
                         Err(e) => {
                             warn!(id = request_id, "WriteConfig: {e}");
-                            Some(response::Payload::Error(ErrorResponse {
-                                message: format!("The config could not be written: {e}"),
-                                for_page: false,
-                            }))
+                            Some(error_payload(format!(
+                                "The config could not be written: {e}"
+                            )))
                         }
                     }
                 }
@@ -1144,20 +1109,17 @@ async fn main() -> Result<()> {
                     // fallback other requests use (the working directory) is
                     // the web host's root, shared by every workspace.
                     let Some(root) = current.root.clone() else {
-                        break 'site Some(response::Payload::Error(ErrorResponse {
-                            message: "No workspace yet: send Initialize first".to_string(),
-                            for_page: false,
-                        }));
+                        break 'site Some(error_payload("No workspace yet: send Initialize first"));
                     };
                     match lang_check::site_dictionary::SiteWords::coerce(
                         &req.source,
                         &req.words,
                         lang_check::site_dictionary::now(),
                     ) {
-                        None => Some(response::Payload::Error(ErrorResponse {
-                            message: format!("{:?} is not a site's name", req.source),
-                            for_page: false,
-                        })),
+                        None => Some(error_payload(format!(
+                            "{:?} is not a site's name",
+                            req.source
+                        ))),
                         Some(site) => {
                             // Used now either way; kept only if the workspace
                             // takes the file. When it does not, the page is told
@@ -1178,21 +1140,15 @@ async fn main() -> Result<()> {
                                 Ok(_) => Some(response::Payload::Ok(checker::OkResponse {})),
                                 Err(e) => {
                                     warn!(id = request_id, "SiteDictionary: not kept: {e}");
-                                    Some(response::Payload::Error(ErrorResponse {
-                                        message: format!(
-                                            "The site's dictionary is in use but could not be kept: {e}"
-                                        ),
-                                        for_page: false,
-                                    }))
+                                    Some(error_payload(format!(
+                                        "The site's dictionary is in use but could not be kept: {e}"
+                                    )))
                                 }
                             }
                         }
                     }
                 }
-                None => Some(response::Payload::Error(ErrorResponse {
-                    message: "Empty payload".to_string(),
-                    for_page: false,
-                })),
+                None => Some(error_payload("Empty payload")),
             };
 
             let elapsed = handler_start.elapsed().as_millis() as u64;
@@ -1225,10 +1181,9 @@ async fn main() -> Result<()> {
                 );
                 let response = Response {
                     id: request_id,
-                    payload: Some(response::Payload::Error(ErrorResponse {
-                        message: format!("The core failed while handling this request: {e}"),
-                        for_page: false,
-                    })),
+                    payload: Some(error_payload(format!(
+                        "The core failed while handling this request: {e}"
+                    ))),
                 };
                 if let Err(e) = send_response(&stdout_for_panic, response).await {
                     error!(id = request_id, "Failed to report the panic: {e}");
@@ -1264,16 +1219,10 @@ fn list_config_files(root: &Path, documents: Option<&[String]>) -> ListConfigFil
             )
         },
     );
-    let relative = |p: &Path| -> String {
-        p.strip_prefix(root)
-            .unwrap_or(p)
-            .to_string_lossy()
-            .replace('\\', "/")
-    };
     let own_excludes = OwnExcludes::new(&config, root);
     let skipped = (selection.rejected.iter())
         .map(|(path, by)| SkippedFile {
-            path: relative(path),
+            path: relative(path, root),
             rejected_by: by.key().to_string(),
             exclude_pattern: (*by == RejectedBy::Exclude)
                 .then(|| own_excludes.covering(path))
@@ -1284,7 +1233,11 @@ fn list_config_files(root: &Path, documents: Option<&[String]>) -> ListConfigFil
         .collect();
     ListConfigFilesResponse {
         config_path: Config::file_in(root).map_or_default(|p| p.to_string_lossy().into_owned()),
-        selected: selection.selected.iter().map(|p| relative(p)).collect(),
+        selected: selection
+            .selected
+            .iter()
+            .map(|p| relative(p, root))
+            .collect(),
         skipped,
         include: config.include,
         exclude: config.exclude,

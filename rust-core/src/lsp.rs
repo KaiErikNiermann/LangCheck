@@ -264,14 +264,6 @@ impl Backend {
             warn!("{warning}");
             *self.pending_warning.lock().await = Some(warning);
         }
-        info!(
-            harper = config.engines.harper.enabled,
-            languagetool = config.engines.languagetool.enabled,
-            vale = config.engines.vale.enabled,
-            proselint = config.engines.proselint.enabled,
-            hunspell = config.engines.hunspell.enabled,
-            "LSP: engines configured"
-        );
 
         if let Some(dictionary) = load_dictionary(root, &config) {
             next.dictionary = Arc::new(dictionary);

@@ -1,6 +1,18 @@
 //! Facts about the protobuf wire format that both stdio front ends (the
 //! server, and the browser's native host in front of it) need.
 
+use crate::checker::{ErrorResponse, response};
+
+/// The answer to a request that failed. A message meant for the person at the page is
+/// written out where it is sent.
+#[must_use]
+pub fn error_payload(message: impl Into<String>) -> response::Payload {
+    response::Payload::Error(ErrorResponse {
+        message: message.into(),
+        for_page: false,
+    })
+}
+
 /// The id of a request that does not decode as a whole, read from its first field.
 ///
 /// Answering a broken request under its own id lets the client fail that call

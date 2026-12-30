@@ -36,7 +36,8 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
-use crate::checker::{ErrorResponse, Request, Response, request, response};
+use crate::checker::{Request, Response, request, response};
+use crate::wire::error_payload;
 
 /// The name browsers know the host by (`connectNative(HOST_NAME)`).
 pub const HOST_NAME: &str = "language_check";
@@ -327,13 +328,10 @@ where
 }
 
 /// The id of a request the host refused, for the error it sends back.
-const fn error_response(id: u64, message: String) -> Response {
+fn error_response(id: u64, message: String) -> Response {
     Response {
         id,
-        payload: Some(response::Payload::Error(ErrorResponse {
-            message,
-            for_page: false,
-        })),
+        payload: Some(error_payload(message)),
     }
 }
 
@@ -1041,10 +1039,7 @@ mod tests {
     fn large_responses_split_into_segments_that_rejoin() {
         let response = Response {
             id: 3,
-            payload: Some(response::Payload::Error(ErrorResponse {
-                message: "x".repeat(2 * SEGMENT_CHARS),
-                for_page: false,
-            })),
+            payload: Some(error_payload("x".repeat(2 * SEGMENT_CHARS))),
         };
         let parts = segments(&response);
         assert!(parts.len() > 1);
