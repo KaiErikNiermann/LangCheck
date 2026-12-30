@@ -20,6 +20,7 @@ import { languagecheck } from '../proto/checker';
 import { parseConfigKeys, spanForKey, type KeySpan } from './keys';
 import type { Logger } from '../shared/logger';
 import { uriKey } from '../shared/documents';
+import { Debouncer } from '../checking/scheduler';
 
 /** What a probe found, in the order a rollup should prefer. */
 export type ConfigStatus = 'skipped' | 'ok' | 'degraded' | 'down' | 'pending';
@@ -108,7 +109,7 @@ type ProbeFn = (
 export class ConfigStatusView implements vscode.Disposable {
     private readonly decorations: Record<Exclude<ConfigStatus, 'skipped'>, vscode.TextEditorDecorationType>;
     private readonly diagnostics: vscode.DiagnosticCollection;
-    private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+    private readonly debouncer = new Debouncer();
     private readonly snapshots = new Map<string, ConfigStatusSnapshot>();
     private readonly subscriptions: vscode.Disposable[] = [];
     /** Guards against a slow probe overwriting a newer one's result. */
@@ -191,20 +192,12 @@ export class ConfigStatusView implements vscode.Disposable {
     }
 
     private schedule(document: vscode.TextDocument, delay = PROBE_DEBOUNCE_MS): void {
-        const uri = uriKey(document.uri);
-        const existing = this.timers.get(uri);
-        if (existing) clearTimeout(existing);
-        this.timers.set(uri, setTimeout(() => {
-            this.timers.delete(uri);
-            void this.run(document);
-        }, delay));
+        this.debouncer.schedule(uriKey(document.uri), delay, () => void this.run(document));
     }
 
     private forget(document: vscode.TextDocument): void {
         const uri = uriKey(document.uri);
-        const timer = this.timers.get(uri);
-        if (timer) clearTimeout(timer);
-        this.timers.delete(uri);
+        this.debouncer.cancel(uri);
         this.snapshots.delete(uri);
         this.inFlight.delete(uri);
         this.resolvedSpellLanguage.delete(uri);
@@ -490,8 +483,7 @@ export class ConfigStatusView implements vscode.Disposable {
     }
 
     public dispose(): void {
-        for (const timer of this.timers.values()) clearTimeout(timer);
-        this.timers.clear();
+        this.debouncer.cancelAll();
         for (const decoration of Object.values(this.decorations)) decoration.dispose();
         this.diagnostics.dispose();
         this.rendered.dispose();
