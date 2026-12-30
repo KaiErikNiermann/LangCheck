@@ -232,11 +232,7 @@ mod tests {
         let ranges = vec![ProseRange {
             start_byte: 12, // "The cat sat on the mat. The dog ran home.\n"
             end_byte: 54,
-            exclusions: vec![],
-            language: None,
-            language_span: None,
-            signs: Vec::new(),
-            format: None,
+            ..ProseRange::default()
         }];
         let from_ranges = ProseInsights::analyze_ranges(doc, &ranges);
         let prose_only = ProseInsights::analyze(&doc[12..54]);

@@ -69,10 +69,7 @@ pub fn merge_ranges(words: &[(usize, usize)], text: &str, syntax: gap::Syntax) -
                 start_byte: chunk_start,
                 end_byte: chunk_end,
                 exclusions: std::mem::take(&mut exclusions),
-                language: None,
-                language_span: None,
-                signs: Vec::new(),
-                format: None,
+                ..ProseRange::default()
             });
             chunk_start = start;
         }
@@ -83,10 +80,7 @@ pub fn merge_ranges(words: &[(usize, usize)], text: &str, syntax: gap::Syntax) -
         start_byte: chunk_start,
         end_byte: chunk_end,
         exclusions,
-        language: None,
-        language_span: None,
-        signs: Vec::new(),
-        format: None,
+        ..ProseRange::default()
     });
 
     ranges
@@ -666,11 +660,7 @@ mod tests {
         let mut ranges = [ProseRange {
             start_byte: 0,
             end_byte: text.len(),
-            exclusions: Vec::new(),
-            language: None,
-            language_span: None,
-            signs: Vec::new(),
-            format: None,
+            ..ProseRange::default()
         }];
         install_skip_exclusions(&mut ranges, &[(3, 7)], text.as_bytes());
         assert_eq!(ranges[0].exclusions, vec![(3, 7)]);
@@ -685,11 +675,7 @@ mod tests {
         let mut ranges = [ProseRange {
             start_byte: 0,
             end_byte: text.len(),
-            exclusions: Vec::new(),
-            language: None,
-            language_span: None,
-            signs: Vec::new(),
-            format: None,
+            ..ProseRange::default()
         }];
         install_skip_exclusions(&mut ranges, &[(3, 5)], text.as_bytes());
         // Grows left over '\n' (byte 2) and right over '\n' (byte 5).
@@ -700,11 +686,7 @@ mod tests {
         ProseRange {
             start_byte: start,
             end_byte: end,
-            exclusions: Vec::new(),
-            language: None,
-            language_span: None,
-            signs: Vec::new(),
-            format: None,
+            ..ProseRange::default()
         }
     }
 
@@ -807,10 +789,7 @@ mod tests {
             start_byte: 0,
             end_byte: 100,
             exclusions: vec![(10, 30), (10, 25), (20, 40), (50, 60)],
-            language: None,
-            language_span: None,
-            signs: Vec::new(),
-            format: None,
+            ..ProseRange::default()
         }];
         dedup_exclusions(&mut ranges);
         assert_eq!(ranges[0].exclusions, vec![(10, 40), (50, 60)]);
@@ -822,10 +801,7 @@ mod tests {
             start_byte: 0,
             end_byte: 100,
             exclusions: vec![(10, 20), (20, 30)],
-            language: None,
-            language_span: None,
-            signs: Vec::new(),
-            format: None,
+            ..ProseRange::default()
         }];
         dedup_exclusions(&mut ranges);
         assert_eq!(ranges[0].exclusions, vec![(10, 30)]);
@@ -837,10 +813,7 @@ mod tests {
             start_byte: 10,
             end_byte: 50,
             exclusions: vec![(10, 50)],
-            language: None,
-            language_span: None,
-            signs: Vec::new(),
-            format: None,
+            ..ProseRange::default()
         };
         assert!(is_fully_excluded(&r));
     }
@@ -851,10 +824,7 @@ mod tests {
             start_byte: 10,
             end_byte: 50,
             exclusions: vec![(10, 30), (35, 50)],
-            language: None,
-            language_span: None,
-            signs: Vec::new(),
-            format: None,
+            ..ProseRange::default()
         };
         assert!(!is_fully_excluded(&r));
     }
@@ -864,11 +834,7 @@ mod tests {
         let r = ProseRange {
             start_byte: 10,
             end_byte: 50,
-            exclusions: vec![],
-            language: None,
-            language_span: None,
-            signs: Vec::new(),
-            format: None,
+            ..ProseRange::default()
         };
         assert!(!is_fully_excluded(&r));
     }
@@ -880,10 +846,7 @@ mod tests {
             start_byte: 0,
             end_byte: text.len(),
             exclusions,
-            language: None,
-            language_span: None,
-            signs: Vec::new(),
-            format: None,
+            ..ProseRange::default()
         };
         split_oversized(vec![range], text, limit)
             .iter()
@@ -963,10 +926,7 @@ mod tests {
                 start_byte: 0,
                 end_byte: text.len(),
                 exclusions: vec![math],
-                language: None,
-                language_span: None,
-                signs: Vec::new(),
-                format: None,
+                ..ProseRange::default()
             }],
             text,
             16,
@@ -987,10 +947,7 @@ mod tests {
                 start_byte: 0,
                 end_byte: text.len(),
                 exclusions: vec![(6, 9), (22, 25), (40, 43)],
-                language: None,
-                language_span: None,
-                signs: Vec::new(),
-                format: None,
+                ..ProseRange::default()
             }],
             text,
             20,
@@ -1019,9 +976,7 @@ mod tests {
                 end_byte: text.len(),
                 exclusions: Vec::new(),
                 language: Some("fr".to_string()),
-                language_span: None,
-                signs: Vec::new(),
-                format: None,
+                ..ProseRange::default()
             }],
             text,
             24,

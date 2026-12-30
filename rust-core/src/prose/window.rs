@@ -50,11 +50,7 @@ mod tests {
         ProseRange {
             start_byte,
             end_byte,
-            exclusions: Vec::new(),
-            language: None,
-            language_span: None,
-            signs: Vec::new(),
-            format: None,
+            ..ProseRange::default()
         }
     }
 

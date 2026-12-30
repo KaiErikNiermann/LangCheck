@@ -51,10 +51,7 @@ pub fn extract(
                 start_byte: capture.node.start_byte(),
                 end_byte: capture.node.end_byte(),
                 exclusions,
-                language: None,
-                language_span: None,
-                signs: Vec::new(),
-                format: None,
+                ..ProseRange::default()
             });
         }
     }

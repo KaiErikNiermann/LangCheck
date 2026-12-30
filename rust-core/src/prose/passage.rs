@@ -149,10 +149,7 @@ mod tests {
             start_byte: 0,
             end_byte: document.len(),
             exclusions: exclusions.to_vec(),
-            language: None,
-            language_span: None,
-            signs: Vec::new(),
-            format: None,
+            ..ProseRange::default()
         }
         .passage(document)
     }

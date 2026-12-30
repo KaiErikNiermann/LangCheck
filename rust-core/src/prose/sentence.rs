@@ -188,8 +188,7 @@ impl<'t> Sentences<'t> {
             exclusions: Vec::new(),
             language: tag.map(str::to_string),
             language_span: language.map(|(_, span)| span),
-            signs: Vec::new(),
-            format: None,
+            ..ProseRange::default()
         });
     }
 

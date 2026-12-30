@@ -1406,11 +1406,7 @@ mod fixing {
         let range = prose::ProseRange {
             start_byte: 0,
             end_byte: text.len(),
-            exclusions: Vec::new(),
-            language: None,
-            language_span: None,
-            signs: Vec::new(),
-            format: None,
+            ..prose::ProseRange::default()
         };
         let finding = Diagnostic {
             start_byte: u32::try_from(start).unwrap(),

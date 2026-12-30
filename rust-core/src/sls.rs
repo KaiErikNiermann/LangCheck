@@ -200,11 +200,7 @@ fn merge_ranges(mut ranges: Vec<(usize, usize)>) -> Vec<ProseRange> {
             merged.push(ProseRange {
                 start_byte: cur_start,
                 end_byte: cur_end,
-                exclusions: vec![],
-                language: None,
-                language_span: None,
-                signs: Vec::new(),
-                format: None,
+                ..ProseRange::default()
             });
             cur_start = start;
             cur_end = end;
@@ -213,11 +209,7 @@ fn merge_ranges(mut ranges: Vec<(usize, usize)>) -> Vec<ProseRange> {
     merged.push(ProseRange {
         start_byte: cur_start,
         end_byte: cur_end,
-        exclusions: vec![],
-        language: None,
-        language_span: None,
-        signs: Vec::new(),
-        format: None,
+        ..ProseRange::default()
     });
 
     merged

@@ -183,10 +183,7 @@ mod tests {
             start_byte: 0,
             end_byte: TEXT.len(),
             exclusions: vec![(skip, skip_end)],
-            language: None,
-            language_span: None,
-            signs: Vec::new(),
-            format: None,
+            ..ProseRange::default()
         }
     }
 
@@ -320,11 +317,7 @@ mod tests {
         let range = ProseRange {
             start_byte: 0,
             end_byte: mid_char.0.len(),
-            exclusions: Vec::new(),
-            language: None,
-            language_span: None,
-            signs: Vec::new(),
-            format: None,
+            ..ProseRange::default()
         };
         assert_eq!(
             adopt(
