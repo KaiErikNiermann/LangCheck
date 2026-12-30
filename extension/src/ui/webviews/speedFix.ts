@@ -130,11 +130,11 @@ export class SpeedFixPanel {
                     break;
                 case 'ignore':
                     await this.deps.actions.ignore(message.payload.diagnosticId);
-                    this.panel?.reveal(vscode.ViewColumn.Beside, false);
+                    this.reveal();
                     break;
                 case 'addDictionary':
                     await executeCommand(COMMANDS.addToDictionary, message.payload.word);
-                    this.panel?.reveal(vscode.ViewColumn.Beside, false);
+                    this.reveal();
                     break;
                 case 'goToLocation': {
                     const editor = this.deps.fixTarget.findEditor();
@@ -196,12 +196,7 @@ export class SpeedFixPanel {
         if (editor) {
             const diagnostics = this.deps.store.get(uriKey(editor.document.uri));
             if (diagnostics && diagnostics.length > 0) {
-                this.deps.fixTarget.uri = uriKey(editor.document.uri);
-                const fileName = path.basename(editor.document.uri.fsPath);
-                const payload: SpeedFixDiagnostic[] = diagnostics.map((d, i) =>
-                    toSpeedFixDiagnostic(d, this.deps.store.idOf(uriKey(editor.document.uri), i), editor.document, fileName));
-                this.panel.webview.postMessage({ type: 'setDiagnostics', payload });
-                this.sendWorkspaceProgress();
+                this.showFindings(editor.document, diagnostics);
                 return;
             }
         }
@@ -213,7 +208,19 @@ export class SpeedFixPanel {
             return;
         }
 
-        this.panel.webview.postMessage({ type: 'setDiagnostics', payload: [] });
+        this.showFindings(undefined, []);
+    }
+
+    /** Send the panel the findings of `document`, which its fixes are then applied to. */
+    private showFindings(document: vscode.TextDocument | undefined, findings: readonly ExtendedDiagnostic[]): void {
+        let payload: SpeedFixDiagnostic[] = [];
+        if (document) {
+            const uri = uriKey(document.uri);
+            this.deps.fixTarget.uri = uri;
+            const fileName = path.basename(document.uri.fsPath);
+            payload = findings.map((d, i) => toSpeedFixDiagnostic(d, this.deps.store.idOf(uri, i), document, fileName));
+        }
+        this.panel?.webview.postMessage({ type: 'setDiagnostics', payload });
         this.sendWorkspaceProgress();
     }
 
@@ -225,20 +232,13 @@ export class SpeedFixPanel {
             const uri = vscode.Uri.parse(uriStr);
             const doc = await vscode.workspace.openTextDocument(uri);
             await vscode.window.showTextDocument(doc, vscode.ViewColumn.One, false);
-            this.deps.fixTarget.uri = uriStr;
-
-            const fileName = path.basename(doc.uri.fsPath);
-            const payload: SpeedFixDiagnostic[] = diags.map((d, i) =>
-                toSpeedFixDiagnostic(d, this.deps.store.idOf(uriKey(doc.uri), i), doc, fileName));
-            this.panel?.webview.postMessage({ type: 'setDiagnostics', payload });
-            this.sendWorkspaceProgress();
-            this.panel?.reveal(vscode.ViewColumn.Beside, false);
+            this.showFindings(doc, diags);
+            this.reveal();
             return;
         }
 
         // No more files with diagnostics — all done across workspace
-        this.panel?.webview.postMessage({ type: 'setDiagnostics', payload: [] });
-        this.sendWorkspaceProgress();
+        this.showFindings(undefined, []);
     }
 
     private sendWorkspaceProgress(): void {
