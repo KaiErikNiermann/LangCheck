@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -33,11 +34,20 @@ const launchArgs = ['--disable-extensions'];
 const declineUserDataDir = path.join(here, '.vscode-test', 'user-data-decline');
 
 /**
+ * Where the core keeps its dictionaries and indexes during a run, new each time.
+ * With the user's own, a German pack somebody had installed stood in for the one a
+ * test takes away, and the packs the tests install stayed on the machine. Read on
+ * Linux only.
+ */
+const dataHome = path.join(here, '.vscode-test', 'data-home');
+rmSync(dataHome, { recursive: true, force: true });
+
+/**
  * The core's own log, at debug unless the run says otherwise. It reaches the
  * "Language Check" output channel, which VS Code keeps under the user data
  * directory's `logs/`: a failed run then has both sides of every request.
  */
-const env = { RUST_LOG: process.env.RUST_LOG ?? 'debug' };
+const env = { RUST_LOG: process.env.RUST_LOG ?? 'debug', XDG_DATA_HOME: dataHome };
 
 export default defineConfig([
     {
