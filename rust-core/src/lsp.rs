@@ -34,7 +34,7 @@ use crate::orchestrator::Orchestrator;
 use crate::prose::{self, is_spelling_category};
 use crate::sls::SchemaRegistry;
 use crate::suppression::{InlineDirectives, retain_visible};
-use crate::text_util::{safe_prefix, safe_slice};
+use crate::text_util::{line_start, safe_prefix, safe_slice};
 use crate::workspace_state::SharedState;
 
 // ── LSP settings ────────────────────────────────────────────────────────────
@@ -833,10 +833,11 @@ fn byte_to_position(text: &str, byte_offset: usize) -> Position {
     // multi-byte character must not panic the handler.
     let prefix = safe_prefix(text, byte_offset);
     let line = prefix.matches('\n').count() as u32;
-    let last_newline = prefix.rfind('\n').map_or(0, |i| i + 1);
     // LSP characters are UTF-16 code units unless another encoding was
     // negotiated, and this server negotiates none.
-    let character = prefix[last_newline..].encode_utf16().count() as u32;
+    let character = prefix[line_start(prefix, prefix.len())..]
+        .encode_utf16()
+        .count() as u32;
     Position { line, character }
 }
 

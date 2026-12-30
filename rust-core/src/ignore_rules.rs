@@ -1,6 +1,7 @@
 use std::ops::Range;
 
 use crate::checker::Diagnostic;
+use crate::text_util::line_start;
 
 /// Type of ignore directive.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -471,9 +472,7 @@ fn advance_n_lines(text: &str, start: usize, n: usize) -> usize {
 
 /// Extract the line containing byte offset `pos` from `text`.
 fn line_at(text: &str, pos: usize) -> &str {
-    let start = text[..pos].rfind('\n').map_or(0, |nl| nl + 1);
-    let end = text[pos..].find('\n').map_or(text.len(), |nl| pos + nl);
-    &text[start..end]
+    &text[line_start(text, pos)..line_end_at(text, pos)]
 }
 
 /// Resolve the effective language at a byte offset.

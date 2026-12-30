@@ -4,6 +4,8 @@
 //! word touching it: `<b>word</b>` holds a whole word, `w<b>or</b>d` pieces of one.
 //! What decides is the text on the markup's other side.
 
+use crate::text_util::line_start;
+
 /// Elements shown as something of their own: `s` in `<code>f()</code>s` is no word.
 const SHOWN_AS_IS: &[&str] = &["code", "kbd", "math", "samp", "svg", "var"];
 
@@ -236,7 +238,7 @@ fn reference_len(text: &str) -> Option<usize> {
 /// `` [`foo`](page.md) is ``. A sign with nothing before it opens a line (`== Heading`).
 pub(super) fn follows_code(text: &str, pos: usize) -> bool {
     let before = text[..pos].trim_end_matches([' ', '\t']);
-    let line = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
+    let line = &before[line_start(before, before.len())..];
     let line = match line
         .strip_suffix(')')
         .and_then(|link| link.rsplit_once("]("))
@@ -273,7 +275,7 @@ pub(super) fn is_in_key(text: &str, pos: usize) -> bool {
 
 fn follows_reference(text: &str, pos: usize) -> bool {
     let before = text[..pos].trim_end_matches([' ', '\t']);
-    let line = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
+    let line = &before[line_start(before, before.len())..];
     let last = line.rsplit([' ', '\t']).next().unwrap_or_default();
     // Typst's `@key`.
     if last.len() > 1 && last.starts_with('@') {

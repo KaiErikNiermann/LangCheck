@@ -6,6 +6,7 @@
 use std::ops::Range;
 
 use crate::checker::Diagnostic;
+use crate::text_util::line_start;
 
 const NO_BREAK_SPACE: char = '\u{a0}';
 
@@ -180,7 +181,7 @@ fn latex_sets_it(text: &str, diagnostic: &Diagnostic) -> bool {
 /// The lines around `at` that no blank line parts from it.
 fn paragraph_around(text: &str, at: usize) -> Range<usize> {
     let is_blank = |line: &&str| line.trim().is_empty();
-    let line_start = text[..at].rfind('\n').map_or(0, |newline| newline + 1);
+    let line_start = line_start(text, at);
     let above: usize = text[..line_start]
         .split_inclusive('\n')
         .rev()
