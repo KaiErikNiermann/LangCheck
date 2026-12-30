@@ -22,7 +22,7 @@ use lang_check::path_filter::PathFilter;
 use lang_check::selection::{files_under, select_files, under_root};
 use lang_check::sls::SchemaRegistry;
 use lang_check::suppression::{InlineDirectives, SuppressionContext, retain_visible};
-use lang_check::text_util::{list_lines, safe_slice, snap_range};
+use lang_check::text_util::{line_start, list_lines, safe_prefix, safe_slice, snap_range};
 use lang_check::unknown_words::{UnknownWord, UnknownWords};
 use lang_check::word_list_problem::WordListProblem;
 use lang_check::{checker::Diagnostic, checker::Severity, config, orchestrator, prose, rules};
@@ -1368,21 +1368,38 @@ fn list_selected_files(target: &Path, show_skipped: bool, bare: bool) -> Result<
     Ok(())
 }
 
+/// The line and column of an offset, both from 1, the column in characters.
+///
+/// Engines give the offsets, so one may be inside a character: that is its place.
 fn get_line_col(text: &str, byte_offset: usize) -> (usize, usize) {
-    let mut line = 1;
-    let mut col = 1;
-    for (i, c) in text.char_indices() {
-        if i == byte_offset {
-            break;
-        }
-        if c == '\n' {
-            line += 1;
-            col = 1;
-        } else {
-            col += 1;
+    let before = safe_prefix(text, byte_offset);
+    let line = before.matches('\n').count() + 1;
+    let column = before[line_start(before, before.len())..].chars().count() + 1;
+    (line, column)
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::get_line_col;
+
+    #[test]
+    fn a_place_is_a_line_and_a_character() {
+        let text = "é b\nç d\n";
+        for (offset, place) in [
+            (0, (1, 1)),
+            // Inside the `é`: once the end of the file.
+            (1, (1, 1)),
+            (2, (1, 2)),
+            (4, (1, 4)),
+            (5, (2, 1)),
+            (6, (2, 1)),
+            (8, (2, 3)),
+            (10, (3, 1)),
+            (99, (3, 1)),
+        ] {
+            assert_eq!(get_line_col(text, offset), place, "at {offset}");
         }
     }
-    (line, col)
 }
 
 /// The documentation against the CLI it describes.

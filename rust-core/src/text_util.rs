@@ -32,6 +32,14 @@ pub fn capitalized(text: &str) -> String {
     })
 }
 
+/// Where the line that holds the offset `at` starts.
+///
+/// An offset inside a character, or past the end, is taken back to a boundary.
+#[must_use]
+pub fn line_start(text: &str, at: usize) -> usize {
+    safe_prefix(text, at).rfind('\n').map_or(0, |end| end + 1)
+}
+
 /// Slice a `&str` at byte offsets, snapping each bound to the nearest char
 /// boundary so the operation never panics on multi-byte UTF-8.
 ///
@@ -109,7 +117,33 @@ pub fn composed(text: &str) -> Cow<'_, str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{min_suggestion_distance, safe_prefix, safe_slice, safe_suffix, snap_range};
+    use super::{
+        capitalized, line_start, list_lines, min_suggestion_distance, safe_prefix, safe_slice,
+        safe_suffix, snap_range,
+    };
+
+    #[test]
+    fn a_word_lists_lines_keep_their_numbers() {
+        let text = "\u{feff}one\n\n# a comment\n  two words \r\n   # another\nlast";
+        let lines: Vec<_> = list_lines(text).collect();
+        assert_eq!(lines, [(1, "one"), (4, "two words"), (6, "last")]);
+    }
+
+    #[test]
+    fn capitalized_takes_any_first_letter() {
+        for (given, expected) in [("", ""), ("word", "Word"), ("été", "Été"), ("ßa", "SSa")] {
+            assert_eq!(capitalized(given), expected);
+        }
+    }
+
+    #[test]
+    fn a_line_starts_after_the_break_before_it() {
+        let text = "é\nab\n";
+        // By offset: 0-1 are `é`, 2 its line's break, 3-5 `ab` and its break, 6 the end.
+        for (at, start) in [(0, 0), (1, 0), (2, 0), (3, 3), (5, 3), (6, 6), (99, 6)] {
+            assert_eq!(line_start(text, at), start, "at {at}");
+        }
+    }
 
     #[test]
     fn ascii_slice_is_exact() {
