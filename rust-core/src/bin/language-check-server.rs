@@ -68,17 +68,6 @@ const fn runs_in_background(config: &Config) -> bool {
     !config.engines.languagetool.enabled
 }
 
-/// Whether no engine failed when it was last asked.
-///
-/// An answer produced while one was failing is incomplete. Stored, it would be served
-/// for as long as the document and config stay the same, and the engine not asked again.
-fn answered_by_all(orchestrator: &Orchestrator) -> bool {
-    orchestrator
-        .engine_health_report()
-        .iter()
-        .all(|health| health.consecutive_failures == 0)
-}
-
 /// Files read and checked at once by background indexing.
 const INDEXING_CONCURRENCY: usize = 4;
 
@@ -138,13 +127,14 @@ async fn process_file_for_indexing(
                 &lang_check::orchestrator::CheckContext::for_path(Some(file_path.as_path())),
             )
             .await;
-        // Half an answer is not stored: it would be served as the whole one.
-        let healthy = answered_by_all(&orch);
+        // Half an answer is not stored: it would be served as the whole one, for as
+        // long as the document and config stay the same.
+        let complete = orch.answered_in_full();
         drop(orch);
         batch
             .inspect_err(|e| warn!(file = %file_path.display(), "Indexing batch failed: {e}"))
             .ok()
-            .filter(|_| healthy)
+            .filter(|_| complete)
     } else {
         None
     };
@@ -757,6 +747,8 @@ async fn main() -> Result<()> {
                             };
 
                             let served_from_cache = cached.is_some();
+                            // Whether what is found is the whole answer, which alone is stored.
+                            let mut complete = false;
                             if let Some(stored) = cached {
                                 debug!(
                                     id = request_id,
@@ -771,14 +763,18 @@ async fn main() -> Result<()> {
                                 // how much of it to run concurrently.
                                 let batch = {
                                     let mut orchestrator = orchestrator_arc.lock().await;
-                                    orchestrator
+                                    let batch = orchestrator
                                         .check_units_in(
                                             &owned_units,
                                             &lang_check::orchestrator::CheckContext::for_path(
                                                 file_path,
                                             ),
                                         )
-                                        .await
+                                        .await;
+                                    // Under the same lock: the next check resets it.
+                                    complete = batch.is_ok() && orchestrator.answered_in_full();
+                                    drop(orchestrator);
+                                    batch
                                 };
                                 debug!(
                                     id = request_id,
@@ -813,8 +809,6 @@ async fn main() -> Result<()> {
                                 );
                             }
 
-                            let engines_healthy = answered_by_all(&*orchestrator_arc.lock().await);
-
                             // Stored before the suppression pass, and only
                             // when the answer was freshly computed.
                             //
@@ -826,8 +820,7 @@ async fn main() -> Result<()> {
                             // re-running the engines, a LanguageTool round trip
                             // per prose range, to reach the answer already held
                             // and discard one more of it.
-                            if engines_healthy
-                                && !served_from_cache
+                            if complete
                                 && window.is_none()
                                 && let Some(idx) = &*workspace_index_arc.lock().await
                                 && let Some(file_path) = req.file_path.clone()

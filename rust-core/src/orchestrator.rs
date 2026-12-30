@@ -104,6 +104,8 @@ pub struct Orchestrator {
     config: Config,
     /// By [`Engine::id`], in a fixed order for the report.
     engine_health: BTreeMap<String, EngineHealthTracker>,
+    /// See [`Self::answered_in_full`].
+    answered_in_full: bool,
     results: ResultCache,
     /// The files the engines read, as they were when the engines were started, see
     /// [`crate::file_stamp::of_engine_files`].
@@ -120,6 +122,7 @@ impl Orchestrator {
             engine_files: crate::file_stamp::of_engine_files(&config),
             config,
             engine_health: BTreeMap::new(),
+            answered_in_full: true,
         };
 
         orchestrator.initialize_engines();
@@ -196,6 +199,16 @@ impl Orchestrator {
         &self.config
     }
 
+    /// Whether no engine failed on any passage of the last [`Self::check_units_in`].
+    ///
+    /// Not the same as every engine being healthy: one that fails on a single
+    /// passage is, and one that failed a while ago may not have been needed
+    /// this time.
+    #[must_use]
+    pub const fn answered_in_full(&self) -> bool {
+        self.answered_in_full
+    }
+
     /// Returns health status for each engine that has been tracked.
     #[must_use]
     pub fn engine_health_report(&self) -> Vec<EngineHealth> {
@@ -252,6 +265,7 @@ impl Orchestrator {
         context: &CheckContext,
     ) -> Result<Vec<Vec<Diagnostic>>> {
         self.follow_engine_files();
+        self.answered_in_full = true;
         // First-seen order, so a single-language document keeps its one batch
         // and the common case is unchanged.
         let mut groups: Vec<(&str, Vec<usize>)> = Vec::new();
@@ -426,6 +440,7 @@ impl Orchestrator {
             for (reasons, result) in failures.iter_mut().zip(&results) {
                 if let Err(e) = result {
                     reasons.push(format!("{engine_name}: {e}"));
+                    self.answered_in_full = false;
                 }
             }
             if failed > 0 && failed < misses.len() {

@@ -784,6 +784,31 @@ fn a_windowed_check_is_not_stored_as_the_files_result() {
     child.kill().ok();
 }
 
+/// A provider that fails on one passage is healthy, having answered for the others.
+/// Stored, the answer without that passage would be served and it not asked again.
+#[cfg(unix)]
+#[test]
+fn a_result_an_engine_failed_on_in_part_is_not_stored() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join(".languagecheck.yaml"),
+        "engines:\n  harper: true\n  external:\n    - name: picky\n      command: /bin/sh\n      \
+         args: [-c, 'grep -q poison && exit 3; echo null']\n",
+    )
+    .unwrap();
+    let mut child = server();
+    initialize(&mut child, dir.path(), &dir.path().join("index.db"));
+    let file = dir.path().join("doc.md");
+    let file = file.to_str().expect("utf-8 path");
+    let mut from_cache = |id, text: &str| {
+        check(&mut child, id, text, None, Some(file));
+        check(&mut child, id + 1, text, None, Some(file)).served_from_cache
+    };
+    assert!(!from_cache(10, "A good day.\n\nThe poison is here.\n"));
+    assert!(from_cache(20, "A good day.\n\nThe garden is here.\n"));
+    child.kill().ok();
+}
+
 /// What a host page's own spellchecker marked, as the web client sends it.
 fn foreign(text: &str, word: &str) -> lang_check::checker::ForeignFinding {
     let start = text.find(word).expect("the word is in the text");
