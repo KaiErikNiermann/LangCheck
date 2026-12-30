@@ -72,4 +72,26 @@ mod external {
             assert_eq!(rule_ids(&found), ["external.one.r", "external.two.r"]);
         }
     }
+
+    #[tokio::test]
+    async fn a_failing_provider_does_not_take_the_health_of_another() {
+        let mut orchestrator = orchestrator(&format!(
+            "  external:\n{}{}",
+            provider("broken", "exit 3"),
+            provider("fine", &finds(0, 2)),
+        ));
+        orchestrator.check(WORDY, "en-US").await.unwrap();
+        let health: Vec<_> = orchestrator
+            .engine_health_report()
+            .into_iter()
+            .map(|h| (h.name, h.status))
+            .collect();
+        assert_eq!(
+            health,
+            [
+                ("external.broken".to_string(), "degraded".to_string()),
+                ("external.fine".to_string(), "ok".to_string()),
+            ]
+        );
+    }
 }

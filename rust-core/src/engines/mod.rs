@@ -26,7 +26,15 @@ use tracing::{debug, warn};
 
 #[async_trait::async_trait]
 pub trait Engine {
+    /// What kind of engine this is, which is what its rule ids start with.
     fn name(&self) -> &'static str;
+    /// What tells this engine from the others in a config.
+    ///
+    /// The name will do for a built-in one. Every external provider has the
+    /// same name, and every plugin, so those add the one the config gives them.
+    fn id(&self) -> String {
+        self.name().to_string()
+    }
     async fn check(&mut self, text: &str, language_id: &str) -> Result<Vec<Diagnostic>>;
     /// Downcast hooks for the two engines whose markup support is configured.
     ///
@@ -889,6 +897,10 @@ impl Engine for ExternalEngine {
         "external"
     }
 
+    fn id(&self) -> String {
+        format!("external.{}", self.name)
+    }
+
     fn supported_languages(&self) -> Vec<String> {
         self.languages.clone()
     }
@@ -995,6 +1007,10 @@ impl Engine for WasmEngine {
 
     fn name(&self) -> &'static str {
         "wasm"
+    }
+
+    fn id(&self) -> String {
+        format!("wasm.{}", self.name)
     }
 
     async fn check(&mut self, text: &str, language_id: &str) -> Result<Vec<Diagnostic>> {

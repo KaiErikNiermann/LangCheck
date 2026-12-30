@@ -10,7 +10,7 @@ use crate::packs::PackRegistry;
 use crate::prose::{Passage, ProseUnit};
 use crate::rules::RuleNormalizer;
 use anyhow::Result;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use tracing::{debug, warn};
 
@@ -102,7 +102,8 @@ pub struct Orchestrator {
     engines: Vec<Box<dyn Engine + Send>>,
     normalizer: RuleNormalizer,
     config: Config,
-    engine_health: HashMap<String, EngineHealthTracker>,
+    /// By [`Engine::id`], in a fixed order for the report.
+    engine_health: BTreeMap<String, EngineHealthTracker>,
     results: ResultCache,
     /// The files the engines read, as they were when the engines were started, see
     /// [`crate::file_stamp::of_engine_files`].
@@ -118,7 +119,7 @@ impl Orchestrator {
             results: ResultCache::new(config.performance.result_cache_entries),
             engine_files: crate::file_stamp::of_engine_files(&config),
             config,
-            engine_health: HashMap::new(),
+            engine_health: BTreeMap::new(),
         };
 
         orchestrator.initialize_engines();
@@ -175,7 +176,10 @@ impl Orchestrator {
         self.config = config;
         self.engine_files = crate::file_stamp::of_engine_files(&self.config);
         self.initialize_engines();
-        // Preserve health state across config changes — don't clear engine_health
+        // An engine still running keeps its health. One that is gone would keep
+        // its last failure for good, as nothing asks it again.
+        let running: Vec<String> = self.engines.iter().map(|engine| engine.id()).collect();
+        self.engine_health.retain(|id, _| running.contains(id));
     }
 
     /// Start the engines anew when a file one of them reads has changed: a style of Vale's, a
@@ -335,7 +339,7 @@ impl Orchestrator {
         let installable = crate::packs::catalogue::find(&spell_language).is_some();
 
         for (place, engine) in self.engines.iter_mut().enumerate() {
-            let engine_name = engine.name();
+            let engine_name = &engine.id();
 
             // Skip engines that don't support the configured language
             if !engine_supports_language(engine.as_ref(), &spell_language) {
@@ -428,10 +432,7 @@ impl Orchestrator {
                     "Some texts went unchecked; their diagnostics are missing"
                 );
             }
-            let tracker = self
-                .engine_health
-                .entry(engine_name.to_string())
-                .or_default();
+            let tracker = self.engine_health.entry(engine_name.clone()).or_default();
             match first_error {
                 Some(e) if failed == results.len() => {
                     tracker.consecutive_failures += 1;
@@ -989,6 +990,26 @@ mod tests {
         let health = orchestrator.engine_health_report();
         assert_eq!(health.len(), 1);
         assert_eq!(health[0].status, "ok");
+    }
+
+    #[tokio::test]
+    async fn an_engine_switched_off_takes_its_health_along() {
+        let mut config = Config::default();
+        config.engines.hunspell.enabled = true;
+        let mut orchestrator = Orchestrator::new(config.clone());
+        // Fails under Hunspell's name.
+        orchestrator.engines = vec![Box::new(FailingEngine)];
+        orchestrator.check("alpha", "en-US").await.unwrap();
+        let failures = |orchestrator: &Orchestrator| -> Vec<u32> {
+            let report = orchestrator.engine_health_report();
+            report.iter().map(|h| h.consecutive_failures).collect()
+        };
+
+        orchestrator.update_config(config.clone());
+        assert_eq!(failures(&orchestrator), [1], "still running");
+        config.engines.hunspell.enabled = false;
+        orchestrator.update_config(config);
+        assert_eq!(failures(&orchestrator), [] as [u32; 0]);
     }
 
     /// `(orchestrator, how many texts have reached the engine)`
