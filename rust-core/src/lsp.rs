@@ -93,6 +93,13 @@ struct PerformanceSettings {
     max_file_size: Option<usize>,
 }
 
+/// Put `given` in `slot`, if the client gave one.
+fn set<T>(slot: &mut T, given: Option<T>) {
+    if let Some(value) = given {
+        *slot = value;
+    }
+}
+
 /// The files the client is asked to report changes to. The word lists a config names are
 /// looked at with every check.
 const WATCHED: &[&str] = &[
@@ -302,36 +309,49 @@ impl Backend {
         let writing = self.state.writer().await;
         let mut next = (*writing.current()).clone();
         let mut config = (*next.config).clone();
-        if let Some(ref eng) = settings.engines {
-            if let Some(v) = eng.harper {
-                config.engines.harper.enabled = v;
-            }
-            if let Some(v) = eng.languagetool {
-                config.engines.languagetool.enabled = v;
-            }
-            if let Some(ref v) = eng.languagetool_url {
-                config.engines.languagetool.url.clone_from(v);
-            }
-            if let Some(v) = eng.vale {
-                config.engines.vale.enabled = v;
-            }
-            if let Some(v) = eng.proselint {
-                config.engines.proselint.enabled = v;
-            }
-            if let Some(v) = eng.hunspell {
-                config.engines.hunspell.enabled = v;
-            }
-            if let Some(ref v) = eng.spell_language {
-                config.engines.spell_language.clone_from(v);
-            }
+        // Taken apart without `..`, so that a setting added to one of these and not
+        // applied here does not compile.
+        if let Some(given) = settings.engines.clone() {
+            let EngineSettings {
+                harper,
+                languagetool,
+                languagetool_url,
+                vale,
+                proselint,
+                hunspell,
+                spell_language,
+            } = given;
+            let engines = &mut config.engines;
+            set(&mut engines.harper.enabled, harper);
+            set(&mut engines.languagetool.enabled, languagetool);
+            set(&mut engines.languagetool.url, languagetool_url);
+            set(&mut engines.vale.enabled, vale);
+            set(&mut engines.proselint.enabled, proselint);
+            set(&mut engines.hunspell.enabled, hunspell);
+            set(&mut engines.spell_language, spell_language);
         }
-        if let Some(ref names) = settings.names {
-            if let Some(v) = names.enabled {
-                config.names.enabled = Some(v);
-            }
-            if let Some(v) = names.aggressiveness {
-                config.names.aggressiveness = Some(v);
-            }
+        if let Some(given) = settings.names.clone() {
+            let NameSettings {
+                enabled,
+                aggressiveness,
+            } = given;
+            let names = &mut config.names;
+            names.enabled = enabled.or(names.enabled);
+            names.aggressiveness = aggressiveness.or(names.aggressiveness);
+        }
+        if let Some(given) = settings.performance.clone() {
+            let PerformanceSettings {
+                high_performance_mode,
+                debounce_ms,
+                max_file_size,
+            } = given;
+            let performance = &mut config.performance;
+            set(
+                &mut performance.high_performance_mode,
+                high_performance_mode,
+            );
+            set(&mut performance.debounce_ms, debounce_ms);
+            set(&mut performance.max_file_size, max_file_size);
         }
         if let Some(ref dicts) = settings.dictionaries {
             // Added to the workspace's own, as the VS Code extension's are: either side may
@@ -341,17 +361,6 @@ impl Backend {
             own.disabled
                 .extend(dicts.disabled.iter().flatten().cloned());
             own.paths.extend(dicts.paths.iter().flatten().cloned());
-        }
-        if let Some(ref perf) = settings.performance {
-            if let Some(v) = perf.high_performance_mode {
-                config.performance.high_performance_mode = v;
-            }
-            if let Some(v) = perf.debounce_ms {
-                config.performance.debounce_ms = v;
-            }
-            if let Some(v) = perf.max_file_size {
-                config.performance.max_file_size = v;
-            }
         }
         next.morphology = config
             .morphology
