@@ -1390,6 +1390,79 @@ mod tests {
         }
     }
 
+    /// Finds every `target` in a text, and fails on one with an `x` when `fails`.
+    /// All of these have the same name, as all external providers do.
+    struct LetterEngine {
+        target: char,
+        fails: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl Engine for LetterEngine {
+        fn name(&self) -> &'static str {
+            "external"
+        }
+
+        fn id(&self) -> String {
+            format!("external.{}", self.target)
+        }
+
+        async fn check(&mut self, text: &str, _language_id: &str) -> Result<Vec<Diagnostic>> {
+            anyhow::ensure!(!(self.fails && text.contains('x')), "cannot read {text}");
+            let found = text.match_indices(self.target).map(|(start, found)| {
+                let start = u32::try_from(start).unwrap();
+                let end = start + u32::try_from(found.len()).unwrap();
+                let mut d = at((start, end), &self.id(), WARNING, &[]);
+                d.unified_id = String::new();
+                d
+            });
+            Ok(found.collect())
+        }
+    }
+
+    proptest::proptest! {
+        /// The cache may save work and nothing else: over any run of edits, each check
+        /// finds what it would have found with no cache.
+        #[test]
+        fn a_cached_check_finds_what_an_uncached_one_does(
+            engines in proptest::collection::vec(("[ab]", proptest::bool::ANY), 1..4),
+            edits in proptest::collection::vec(
+                proptest::collection::vec("[abx]{1,2}", 1..5), 1..6),
+        ) {
+            let start = |entries: usize| {
+                let mut config = Config::default();
+                config.performance.result_cache_entries = entries;
+                let mut orchestrator = Orchestrator::new(config);
+                orchestrator.engines = engines
+                    .iter()
+                    .map(|(target, fails)| {
+                        let target = target.chars().next().unwrap();
+                        Box::new(LetterEngine { target, fails: *fails }) as Box<dyn Engine + Send>
+                    })
+                    .collect();
+                orchestrator
+            };
+            // Three entries are few enough that answers are also evicted.
+            let mut checkers = [0, 3, 64].map(start);
+            let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+            for texts in &edits {
+                let units: Vec<ProseUnit> = texts
+                    .iter()
+                    .map(|text| ProseUnit {
+                        passage: text.as_str().into(),
+                        language: "en-US".to_string(),
+                    })
+                    .collect();
+                let [uncached, small, large] = checkers.each_mut().map(|checker| {
+                    let found = runtime.block_on(checker.check_units(&units)).unwrap();
+                    (found, checker.answered_in_full())
+                });
+                proptest::prop_assert_eq!(&uncached, &small);
+                proptest::prop_assert_eq!(&uncached, &large);
+            }
+        }
+    }
+
     #[tokio::test]
     async fn a_failure_does_not_mask_another_engines_findings() {
         // One engine down must not hide what a working one found, so the
