@@ -356,18 +356,22 @@ impl IgnoreParser {
     fn parse_directive_content(
         content: &str,
     ) -> Option<(DirectiveKind, Vec<String>, Option<BeginOptions>)> {
-        match_str!(content {
-            "lang-check-disable-next-line{rest}" => {
+        let (name, rest) = content
+            .split_once(char::is_whitespace)
+            .unwrap_or((content, ""));
+        match name {
+            "lang-check-disable-next-line" => {
                 Some((DirectiveKind::DisableNextLine, parse_rule_ids(rest), None))
             }
-            "lang-check-disable{rest}" => Some((DirectiveKind::Disable, parse_rule_ids(rest), None)),
-            "lang-check-enable{_}" => Some((DirectiveKind::Enable, Vec::new(), None)),
-            "lang-check-begin{rest}" => {
-                Some((DirectiveKind::Begin, Vec::new(), Some(parse_begin_options(rest))))
+            "lang-check-disable" => Some((DirectiveKind::Disable, parse_rule_ids(rest), None)),
+            "lang-check-enable" => Some((DirectiveKind::Enable, Vec::new(), None)),
+            "lang-check-begin" => {
+                let options = parse_begin_options(rest);
+                Some((DirectiveKind::Begin, Vec::new(), Some(options)))
             }
-            "lang-check-end{_}" => Some((DirectiveKind::End, Vec::new(), None)),
+            "lang-check-end" => Some((DirectiveKind::End, Vec::new(), None)),
             _ => None,
-        })
+        }
     }
 }
 
@@ -758,6 +762,23 @@ mod tests {
             resolved.regions[0].options.exclude_pattern,
             Some("TODO".to_string())
         );
+    }
+
+    #[test]
+    fn a_directive_name_is_a_whole_word() {
+        for name in [
+            "lang-check-disabled",
+            "lang-check-disable-nextline",
+            "lang-check-disable-next-lines",
+            "lang-check-enabled-by-nobody",
+            "lang-check-beginner",
+            "lang-check-endless",
+        ] {
+            assert_eq!(IgnoreParser::parse_directives(&format!("% {name} x")), []);
+        }
+        let read = IgnoreParser::parse_directives("% lang-check-disable\ta.rule\n%lang-check-end");
+        assert_eq!(read.len(), 2, "{read:?}");
+        assert_eq!(read[0].rule_ids, ["a.rule"]);
     }
 
     #[test]
