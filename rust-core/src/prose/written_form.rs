@@ -5,6 +5,8 @@
 
 use std::ops::Range;
 
+use str_match_util::match_str;
+
 use crate::checker::Diagnostic;
 use crate::text_util::line_start;
 
@@ -145,11 +147,11 @@ fn enabled_argument(after: &str) -> Option<bool> {
         .trim_start()
         .strip_prefix(':')?
         .trim_start();
-    if value.starts_with("false") {
-        Some(false)
-    } else {
-        value.starts_with("true").then_some(true)
-    }
+    match_str!(value {
+        "false{_}" => Some(false),
+        "true{_}" => Some(true),
+        _ => None,
+    })
 }
 
 /// Whether a finding is about one of a pair of quotes written the `LaTeX` way.

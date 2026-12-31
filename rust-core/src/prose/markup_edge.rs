@@ -4,6 +4,8 @@
 //! word touching it: `<b>word</b>` holds a whole word, `w<b>or</b>d` pieces of one.
 //! What decides is the text on the markup's other side.
 
+use str_match_util::match_str;
+
 use crate::text_util::line_start;
 
 /// Elements shown as something of their own: `s` in `<code>f()</code>s` is no word.
@@ -143,19 +145,19 @@ const fn is_line_break(tag: &str) -> bool {
 }
 
 fn edge_of_reference(name: &str) -> Edge {
-    let Some(number) = name.strip_prefix('#') else {
-        return if SEPARATORS.contains(&name) {
-            Edge::Separates
-        } else if QUOTES.contains(&name) {
-            Edge::Transparent
-        } else {
-            Edge::Joins
-        };
-    };
-    let code = number.strip_prefix(['x', 'X']).map_or_else(
-        || number.parse().ok(),
-        |hex| u32::from_str_radix(hex, 16).ok(),
-    );
+    let code = match_str!(name {
+        "#x{hex}" | "#X{hex}" => u32::from_str_radix(hex, 16).ok(),
+        "#{decimal}" => decimal.parse().ok(),
+        _ => {
+            return if SEPARATORS.contains(&name) {
+                Edge::Separates
+            } else if QUOTES.contains(&name) {
+                Edge::Transparent
+            } else {
+                Edge::Joins
+            };
+        }
+    });
     match code.and_then(char::from_u32) {
         Some('\'' | '\u{2018}'..='\u{201A}') => Edge::Transparent,
         // The soft hyphen and the zero-width joiners stand inside words.
@@ -177,36 +179,36 @@ fn tag_name(markup: &str) -> Option<&str> {
 
 /// The tag, comment or reference `text` starts with, and what follows it.
 fn split_first(text: &str) -> Option<(&str, &str)> {
-    let len = if text.starts_with("<!--") {
-        text.find("-->")? + "-->".len()
-    } else if text.starts_with('<') {
-        tag_name(text)?;
-        tag_len(text)?
-    } else {
-        reference_len(text)?
-    };
+    let len = match_str!(text {
+        "<!--{_}" => text.find("-->")? + "-->".len(),
+        "<{_}" => {
+            tag_name(text)?;
+            tag_len(text)?
+        }
+        _ => reference_len(text)?,
+    });
     Some(text.split_at(len))
 }
 
 /// What precedes the tag, comment or reference `text` ends with, and that itself.
 fn split_last(text: &str) -> Option<(&str, &str)> {
-    let start = if text.ends_with("-->") {
-        text.rfind("<!--")?
-    } else if text.ends_with('>') {
+    let start = match_str!(text {
+        "{_}-->" => text.rfind("<!--")?,
         // A quoted attribute may hold a `<` of its own.
-        text.rmatch_indices('<')
+        "{_}>" => text
+            .rmatch_indices('<')
             .take(MAX_ATTRIBUTE_ANGLES)
             .map(|(at, _)| at)
             .find(|&at| {
                 let tag = &text[at..];
                 tag_name(tag).is_some() && tag_len(tag) == Some(tag.len())
-            })?
-    } else if text.ends_with(';') {
-        let at = text.rfind('&')?;
-        (reference_len(&text[at..])? == text.len() - at).then_some(at)?
-    } else {
-        return None;
-    };
+            })?,
+        "{_};" => {
+            let at = text.rfind('&')?;
+            (reference_len(&text[at..])? == text.len() - at).then_some(at)?
+        }
+        _ => return None,
+    });
     Some(text.split_at(start))
 }
 
