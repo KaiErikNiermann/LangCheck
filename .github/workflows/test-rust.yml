@@ -65,3 +65,9 @@ jobs:
       - name: Run tests
         # Every failure at once: another try takes minutes.
         run: cargo test --no-fail-fast
+
+      - name: Test the match_str! macro
+        # A crate of its own, which the run above builds and does not test.
+        if: runner.os == 'Linux'
+        working-directory: rust-core/lang-check-str-match
+        run: cargo test

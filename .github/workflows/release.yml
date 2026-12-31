@@ -384,10 +384,41 @@ jobs:
           name: wasm-plugins
           path: plugins/wordiness-check/wordiness-check.wasm
 
+  # crates.io takes the crate after the release is public, which is too late to learn
+  # that it will not: a `lang-check-str-match` that was not published, say.
+  crate-dry-run:
+    name: Dry-run the crates.io publish
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust-core
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install protoc
+        shell: bash
+        working-directory: .
+        run: |
+          eval "$RETRY_FN"
+          PROTOC_VERSION="28.3"
+          retry curl -fsSL "https://github.com/protocolbuffers/protobuf/releases/download/v${PROTOC_VERSION}/protoc-${PROTOC_VERSION}-linux-x86_64.zip" -o /tmp/protoc.zip
+          sudo unzip -o /tmp/protoc.zip -d /usr/local bin/protoc 'include/*'
+          protoc --version
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca  # stable
+        with:
+          toolchain: stable
+
+      - name: Copy proto into crate
+        run: mkdir -p proto && cp ../proto/checker.proto proto/
+
+      - name: Publish, without the upload
+        run: cargo publish --dry-run --allow-dirty
+
   create-release:
     name: Create GitHub Release
     runs-on: ubuntu-latest
-    needs: [build-binaries, build-vsix, smoke-test, nvim-smoke-test, build-wasm-plugins]
+    needs: [build-binaries, build-vsix, smoke-test, nvim-smoke-test, build-wasm-plugins, crate-dry-run]
     steps:
       - uses: actions/checkout@v7
 

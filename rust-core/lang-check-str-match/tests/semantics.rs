@@ -2,8 +2,8 @@
 
 use std::borrow::Cow;
 
-use proptest::prelude::*;
 use lang_check_str_match::match_str;
+use proptest::prelude::*;
 
 /// Every string over `alphabet` of up to `longest` characters.
 fn strings(alphabet: &[char], longest: usize) -> Vec<String> {

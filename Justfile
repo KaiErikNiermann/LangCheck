@@ -29,6 +29,10 @@ test-rust:
 test-match-str:
     cd rust-core/lang-check-str-match && cargo test
 
+# Check formatting and clippy of the match_str! macro
+lint-match-str:
+    cd rust-core/lang-check-str-match && cargo fmt --check && cargo clippy --all-targets -- -D warnings
+
 # Run clippy
 clippy:
     cd rust-core && cargo clippy -- -D warnings
@@ -55,7 +59,7 @@ miri:
         extract_text 'prose::shared::tests' to_byte
 
 # Run all rust checks
-check-rust: fmt-check clippy test-rust test-match-str deny
+check-rust: fmt-check clippy lint-match-str test-rust test-match-str deny
 
 # --- TypeScript ---
 

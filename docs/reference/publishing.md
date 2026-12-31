@@ -26,6 +26,8 @@ It depends on `lang-check-str-match`, the `match_str!` macro in `rust-core/lang-
 1. Bump `version` in `rust-core/lang-check-str-match/Cargo.toml` and in the dependency in `rust-core/Cargo.toml`.
 2. Commit, then run `just publish-macro` (`just publish-macro-dry` shows whether it would go through).
 
+The release workflow dry-runs the upload of `lang-check` before it makes the GitHub release, and stops there if the macro's version is missing.
+
 ## Open VSX (VSCodium)
 
 VSCodium, Code — OSS and other non-Microsoft builds cannot query the Microsoft

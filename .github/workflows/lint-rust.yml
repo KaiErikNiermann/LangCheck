@@ -47,5 +47,9 @@ jobs:
       - name: Clippy
         run: cargo clippy -- -D warnings
 
+      - name: Formatting and Clippy of the match_str! macro
+        working-directory: rust-core/lang-check-str-match
+        run: cargo fmt --check && cargo clippy --all-targets -- -D warnings
+
       - name: Advisories, licenses & dependency check
         run: cargo install cargo-deny --version 0.22.0 --locked && cargo deny check

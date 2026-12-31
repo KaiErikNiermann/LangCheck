@@ -26,6 +26,8 @@
           ./rust-core/Cargo.lock
           ./rust-core/build.rs
           ./rust-core/src
+          ./rust-core/lang-check-str-match/Cargo.toml
+          ./rust-core/lang-check-str-match/src
           # Cargo refuses a manifest whose declared bench target is missing.
           ./rust-core/benches
           ./rust-core/data
