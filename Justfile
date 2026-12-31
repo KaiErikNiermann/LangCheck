@@ -25,6 +25,10 @@ build-rust-release:
 test-rust:
     cd rust-core && cargo test
 
+# Run the tests of the match_str! macro, a crate `cargo test` in rust-core leaves out
+test-match-str:
+    cd rust-core/str-match-util && cargo test
+
 # Run clippy
 clippy:
     cd rust-core && cargo clippy -- -D warnings
@@ -51,7 +55,7 @@ miri:
         extract_text 'prose::shared::tests' to_byte
 
 # Run all rust checks
-check-rust: fmt-check clippy test-rust deny
+check-rust: fmt-check clippy test-rust test-match-str deny
 
 # --- TypeScript ---
 

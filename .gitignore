@@ -1,5 +1,6 @@
 # Rust
 /rust-core/target/
+/rust-core/str-match-util/target/
 
 # Node
 /extension/node_modules/
