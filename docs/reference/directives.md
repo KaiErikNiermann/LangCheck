@@ -15,6 +15,8 @@ All directives work inside these comment styles:
 | Block comment | `/* directive */` |
 | LaTeX | `% directive` |
 
+A directive that cannot do what it says is reported where it stands, as `languagecheck.bad-directive`: a misspelled name (`lang-check-disable-nextline`), a slice that cannot be read (`check[x:2]`, which then covers nothing), a pattern that is no regular expression.
+
 ## Basic Directives
 
 ### Disable / Enable

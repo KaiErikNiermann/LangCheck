@@ -99,6 +99,26 @@ pub struct ResolvedDirectives {
     pub regions: Vec<DirectiveRegion>,
 }
 
+/// The names a directive can have.
+///
+/// A name before any that is as near to a misspelling of it (see [`meant`]).
+const NAMES: [&str; 5] = [
+    "lang-check-disable-next-line",
+    "lang-check-disable",
+    "lang-check-enable",
+    "lang-check-begin",
+    "lang-check-end",
+];
+
+/// Something in a directive that cannot do what it was written for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectiveProblem {
+    /// Where in the document the name or option stands.
+    pub byte_range: Range<usize>,
+    /// What is wrong with it, as a sentence.
+    pub message: String,
+}
+
 /// Parses `lang-check-disable` / `lang-check-enable` / `lang-check-disable-next-line`
 /// and `lang-check-begin` / `lang-check-end` directives from document text.
 pub struct IgnoreParser;
@@ -108,17 +128,8 @@ impl IgnoreParser {
     #[must_use]
     pub fn parse_directives(text: &str) -> Vec<IgnoreDirective> {
         let mut directives = Vec::new();
-        // A directive inside a fenced block is an example of a directive.
-        // Documentation that shows `lang-check-disable` would otherwise
-        // switch checking off for everything after the fence, which is the
-        // same way a fenced `lang: fr` marker used to turn a whole page
-        // French.
-        let mut fences = crate::text_util::FenceTracker::new();
 
-        for (line_start, line) in line_byte_offsets(text) {
-            if fences.consume(line) {
-                continue;
-            }
+        for (line_start, line) in unfenced_lines(text) {
             let line_end = line_start + line.len();
 
             if let Some((kind, rule_ids, options)) = Self::extract_directive(line) {
@@ -133,6 +144,33 @@ impl IgnoreParser {
         }
 
         directives
+    }
+
+    /// What in the directives of `text` does nothing, or not what it says.
+    #[must_use]
+    pub fn problems(text: &str) -> Vec<DirectiveProblem> {
+        let mut problems = Vec::new();
+        for (line_start, line) in unfenced_lines(text) {
+            let found = crate::text_util::in_comment(line, |content| {
+                let (name, rest) = split_name(content);
+                if name == "lang-check-begin" {
+                    return Some(option_problems(rest));
+                }
+                let message = format!(
+                    "`{name}` is no directive, so it does nothing. Is `{}` meant?",
+                    meant(name)?
+                );
+                Some(vec![(name.to_string(), message)])
+            });
+            for (part, message) in found.into_iter().flatten() {
+                let start = line_start + line.find(&part).unwrap_or_default();
+                problems.push(DirectiveProblem {
+                    byte_range: start..start + part.len(),
+                    message,
+                });
+            }
+        }
+        problems
     }
 
     /// Resolve parsed directives into concrete byte ranges that should be ignored.
@@ -356,9 +394,7 @@ impl IgnoreParser {
     fn parse_directive_content(
         content: &str,
     ) -> Option<(DirectiveKind, Vec<String>, Option<BeginOptions>)> {
-        let (name, rest) = content
-            .split_once(char::is_whitespace)
-            .unwrap_or((content, ""));
+        let (name, rest) = split_name(content);
         match name {
             "lang-check-disable-next-line" => {
                 Some((DirectiveKind::DisableNextLine, parse_rule_ids(rest), None))
@@ -373,6 +409,84 @@ impl IgnoreParser {
             _ => None,
         }
     }
+}
+
+/// The name of a directive, and what follows it.
+fn split_name(content: &str) -> (&str, &str) {
+    content
+        .split_once(char::is_whitespace)
+        .unwrap_or((content, ""))
+}
+
+/// The directive that `name`, which is none, was probably meant to be.
+///
+/// A comment may well begin with another `lang-check-…`, a crate or a file, so only what is
+/// two slips or less from a directive counts, or goes on where one of them ends.
+fn meant(name: &str) -> Option<&'static str> {
+    if !name.starts_with("lang") || NAMES.contains(&name) {
+        return None;
+    }
+    let (slips, nearest) = NAMES
+        .map(|known| (strsim::damerau_levenshtein(name, known), known))
+        .into_iter()
+        .min_by_key(|&(slips, _)| slips)?;
+    let goes_on = ["lang-check-disable", "lang-check-enable"]
+        .iter()
+        .any(|known| name.starts_with(known));
+    (slips <= 2 || goes_on).then_some(nearest)
+}
+
+/// The options after `lang-check-begin` that do not do what they say, and why.
+fn option_problems(mut rest: &str) -> Vec<(String, String)> {
+    let mut problems = Vec::new();
+    while let Some((option, after)) = next_option(rest) {
+        rest = after;
+        let problem = match_str!(option {
+            "check[{slice}]" => match parse_line_slice(slice) {
+                Some((start, end)) if start < end => None,
+                Some(_) => Some("covers no line: it ends where it starts, or before".to_string()),
+                None => Some(unread_slice()),
+            },
+            "check[{_}" => Some(unread_slice()),
+            "match:{pattern}" | "exclude:{pattern}" => filter_problem(pattern, after),
+            _ => None,
+        });
+        if let Some(problem) = problem {
+            problems.push((option.to_string(), format!("`{option}` {problem}.")));
+        }
+    }
+    problems
+}
+
+fn unread_slice() -> String {
+    "cannot be read, so the directive covers nothing. A slice is two line numbers without \
+     spaces, as in `check[:5]` or `check[2:5]`"
+        .to_string()
+}
+
+/// What is wrong with the `pattern` of a filter that `after` follows.
+fn filter_problem(pattern: &str, after: &str) -> Option<String> {
+    let unclosed = pattern
+        .strip_prefix('/')
+        .is_some_and(|inside| closing_slash(inside).is_none());
+    if unclosed && !after.trim().is_empty() {
+        return Some("has no closing `/`, so its pattern ends at the first space".to_string());
+    }
+    let pattern = unslashed(pattern);
+    if pattern.is_empty() {
+        return Some("has no pattern, so it is the same for every line".to_string());
+    }
+    regex::Regex::new(pattern).err().map(|_| {
+        "is not a valid regular expression, so the directive suppresses nothing".to_string()
+    })
+}
+
+/// `pattern` without the slashes around it, both of which may be left out.
+fn unslashed(pattern: &str) -> &str {
+    match_str!(pattern {
+        "/{inside}/" | "/{inside}" | "{inside}/" => inside,
+        _ => pattern,
+    })
 }
 
 /// Parse optional rule IDs from the remainder of a directive.
@@ -405,9 +519,9 @@ fn parse_begin_options(mut rest: &str) -> BeginOptions {
                 opts.line_slice = Some(parse_line_slice(slice).unwrap_or(NO_LINES));
             }
             "check[{_}" => opts.line_slice = Some(NO_LINES),
-            // e.g. "match:/^>\s/", with or without the slashes
-            "match:{?/}{pattern}{?/}" => opts.match_pattern = Some(pattern.to_string()),
-            "exclude:{?/}{pattern}{?/}" => opts.exclude_pattern = Some(pattern.to_string()),
+            // e.g. "match:/^>\s/"
+            "match:{pattern}" => opts.match_pattern = Some(unslashed(pattern).to_string()),
+            "exclude:{pattern}" => opts.exclude_pattern = Some(unslashed(pattern).to_string()),
             _ => opts.rule_ids.push(token.to_string()),
         });
     }
@@ -466,6 +580,15 @@ fn parse_line_slice(slice: &str) -> Option<(usize, usize)> {
         start.parse().ok()?
     };
     Some((start, end.parse().ok()?))
+}
+
+/// The lines of `text` outside fenced blocks, each with its byte offset.
+///
+/// A directive inside a fence is an example of one. Documentation that shows
+/// `lang-check-disable` would otherwise switch checking off for everything after it.
+fn unfenced_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    let mut fences = crate::text_util::FenceTracker::new();
+    line_byte_offsets(text).filter(move |(_, line)| !fences.consume(line))
 }
 
 /// Iterate over lines in text, yielding (`byte_offset`, `line_content`) pairs.
@@ -762,6 +885,67 @@ mod tests {
             resolved.regions[0].options.exclude_pattern,
             Some("TODO".to_string())
         );
+    }
+
+    /// What is reported of `text`, as the text it stands on and a part of the message.
+    fn reported(text: &str) -> Vec<(&str, String)> {
+        IgnoreParser::problems(text)
+            .into_iter()
+            .map(|p| (&text[p.byte_range], p.message))
+            .collect()
+    }
+
+    #[test]
+    fn what_a_directive_cannot_do_is_reported_where_it_stands() {
+        for (directive, part, why) in [
+            (
+                "disabled",
+                "lang-check-disabled",
+                "`lang-check-disable` meant",
+            ),
+            (
+                "disable-nextline a.b",
+                "lang-check-disable-nextline",
+                "`lang-check-disable-next-line` meant",
+            ),
+            ("disable-file", "lang-check-disable-file", "is no directive"),
+            ("emd", "lang-check-emd", "`lang-check-end` meant"),
+            ("begin lang:de check[x:2]", "check[x:2]", "cannot be read"),
+            ("begin check[:2", "check[:2", "cannot be read"),
+            ("begin check[2:1] a.b", "check[2:1]", "covers no line"),
+            ("begin match:/[/", "match:/[/", "regular expression"),
+            ("begin exclude:// a.b", "exclude://", "no pattern"),
+            ("begin match:/a b.c", "match:/a", "no closing"),
+        ] {
+            let text = format!("Größe.\n  <!-- lang-check-{directive} -->\nText.\n");
+            let found = reported(&text);
+            assert_eq!(found.len(), 1, "{directive}: {found:?}");
+            assert_eq!(found[0].0, part);
+            assert!(found[0].1.contains(why), "{}", found[0].1);
+        }
+    }
+
+    #[test]
+    fn a_sound_directive_or_another_comment_is_not_reported() {
+        for comment in [
+            "lang-check-disable",
+            "lang-check-disable-next-line spelling.typo",
+            "lang-check-enable",
+            "lang-check-end",
+            "lang-check-begin lang:de type:latex block a.b check[:1] check[2:5]",
+            "lang-check-begin match:/^a b/ exclude:/c\\/ d/ a.b",
+            "lang-check-begin match:^> exclude:/TODO",
+            "lang: fr",
+            "@lang: fr",
+            "language settings",
+            "lang-check-str-match is the macro",
+            "lang-check-server",
+            "lang-check",
+        ] {
+            assert_eq!(reported(&format!("% {comment}\n")), [], "{comment}");
+        }
+        let fenced = "```\n<!-- lang-check-disabled -->\n```\nlang-check-disabled\n";
+        assert_eq!(reported(fenced), []);
     }
 
     #[test]

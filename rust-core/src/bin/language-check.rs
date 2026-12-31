@@ -16,7 +16,7 @@ use lang_check::hashing::IgnoreStore;
 use lang_check::morphology::AffixAnalyzer;
 use lang_check::names::NameFilter;
 use lang_check::near_words::is_near;
-use lang_check::orchestrator::{CheckContext, too_large};
+use lang_check::orchestrator::{CheckContext, bad_directives, too_large};
 use lang_check::packs::{self, PackRegistry, catalogue};
 use lang_check::path_filter::PathFilter;
 use lang_check::selection::{files_under, select_files, under_root};
@@ -654,7 +654,12 @@ async fn visible_findings(
         .await?;
     let directives = InlineDirectives::parse(text);
 
-    let mut found = Vec::new();
+    let mut found = bad_directives(orchestrator.get_config(), text);
+    retain_visible(
+        &mut found,
+        text,
+        &suppression.context(&InlineDirectives::default()),
+    );
     for (range, mut diagnostics) in ranges.iter().zip(batch) {
         range.adopt_diagnostics(text, lang, &mut diagnostics);
         retain_visible(&mut diagnostics, text, &suppression.context(&directives));

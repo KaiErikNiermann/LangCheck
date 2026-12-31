@@ -510,7 +510,13 @@ impl Backend {
             }
         };
 
-        let mut all_diagnostics: Vec<Diagnostic> = Vec::new();
+        let mut bad_directives = crate::orchestrator::bad_directives(&state.config, text);
+        let none = InlineDirectives::default();
+        retain_visible(&mut bad_directives, text, &state.suppression(&none));
+        let mut all_diagnostics: Vec<Diagnostic> = bad_directives
+            .iter()
+            .map(|d| to_lsp_diagnostic(text, d))
+            .collect();
 
         let batch = {
             let mut orch = self.orchestrator.lock().await;

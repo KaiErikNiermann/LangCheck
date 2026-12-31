@@ -559,6 +559,31 @@ fn notice(
     (notice.severity != -1).then_some(notice)
 }
 
+/// What is said of the directives in `text` that do nothing, or not what they say.
+///
+/// Nothing when the config switches the rule off. A directive does not hide these: one that
+/// was to end a disabled region stands inside it.
+#[must_use]
+pub fn bad_directives(config: &Config, text: &str) -> Vec<Diagnostic> {
+    let at = |offset: usize| u32::try_from(offset).unwrap_or(u32::MAX);
+    crate::ignore_rules::IgnoreParser::problems(text)
+        .into_iter()
+        .filter_map(|problem| {
+            let mut said = notice(
+                config,
+                "languagecheck.bad-directive",
+                Severity::Warning,
+                problem.message,
+                &config.engines.spell_language,
+                false,
+            )?;
+            said.start_byte = at(problem.byte_range.start);
+            said.end_byte = at(problem.byte_range.end);
+            Some(said)
+        })
+        .collect()
+}
+
 /// What is said of a document over `performance.max_file_size`, which is then not
 /// checked, or `None` for one within it. Nothing is said when the config switches the
 /// notice off.

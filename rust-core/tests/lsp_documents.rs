@@ -387,3 +387,25 @@ fn a_file_is_read_as_the_language_the_config_maps_it_to() {
     let found = open(&mut server, &dir.path().join("a.note"), "text", text);
     assert_eq!(found, ["seperate"]);
 }
+
+#[test]
+fn a_directive_that_does_nothing_is_reported() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = serve(dir.path(), "");
+    let path = dir.path().join("a.md");
+    let uri = file_uri(&path);
+    let text = "<!-- lang-check-disabled -->\n\nThis is fine.\n";
+    server.send(
+        &json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+            "textDocument": {
+                "uri": uri, "languageId": "markdown", "version": 1, "text": text,
+            },
+        }}),
+    );
+    let messages = server.until(|m| m["params"]["uri"] == uri.as_str());
+    let found = &messages.last().unwrap()["params"]["diagnostics"];
+    assert_eq!(found.as_array().unwrap().len(), 1, "{found}");
+    assert_eq!(found[0]["code"], "languagecheck.bad-directive");
+    let range = json!({"start": {"line": 0, "character": 5}, "end": {"line": 0, "character": 24}});
+    assert_eq!(found[0]["range"], range);
+}

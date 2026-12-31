@@ -869,6 +869,22 @@ async fn main() -> Result<()> {
                                         }),
                                 );
                             }
+                            let mut bad_directives =
+                                lang_check::orchestrator::bad_directives(&state.config, &req.text);
+                            // Each said once for a check that comes in windows.
+                            bad_directives.retain(|d| {
+                                req.window.is_none_or(|w| {
+                                    (w.start_byte..w.end_byte).contains(&d.start_byte)
+                                })
+                            });
+                            let none = InlineDirectives::default();
+                            retain_visible(
+                                &mut bad_directives,
+                                &req.text,
+                                &state.suppression(&none),
+                            );
+                            all_diagnostics.extend(bad_directives);
+
                             let engine_health =
                                 orchestrator_arc.lock().await.engine_health_report();
 

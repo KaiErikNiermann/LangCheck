@@ -146,3 +146,26 @@ fn a_document_without_directives_keeps_every_diagnostic() {
         vec![1, 3]
     );
 }
+
+/// A misspelled `lang-check-enable` stands in the very region it was to end.
+#[test]
+fn a_directive_that_does_nothing_is_reported_in_every_format() {
+    for &(lang, ext, open, close) in SYNTAXES {
+        let dir = temp_workspace();
+        let name = format!("doc.{ext}");
+        let text = format!(
+            "{open}lang-check-disable{close}\nA {TYPO} sentence.\n\n\
+             {open}lang-check-enabled{close}\nA {TYPO} sentence.\n\n\
+             {open}lang-check-enable{close}\n\n\
+             {open}lang-check-begin check[x:2]{close}\nA {TYPO} sentence.\n"
+        );
+        std::fs::write(dir.path().join(&name), text).unwrap();
+        assert_eq!(flagged_lines(dir.path(), &name, lang), [4, 9, 10], "{lang}");
+        std::fs::write(
+            dir.path().join(".languagecheck.yaml"),
+            "rules:\n  languagecheck.bad-directive:\n    severity: \"off\"\n",
+        )
+        .unwrap();
+        assert_eq!(flagged_lines(dir.path(), &name, lang), [10], "{lang}");
+    }
+}

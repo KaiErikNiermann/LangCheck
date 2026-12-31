@@ -1581,3 +1581,28 @@ fn only_the_configs_own_exclude_can_be_set_aside_for_a_check() {
     assert!(!found(15, "docs/drafts/b.md", false));
     child.kill().ok();
 }
+
+/// Whole and in windows, and again when the engines' answer comes from the index.
+#[test]
+fn a_directive_that_does_nothing_is_reported_once() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut child = server();
+    initialize(&mut child, dir.path(), &dir.path().join("index.db"));
+    let path = dir.path().join("a.md");
+    let text = "This is fine.\n\n<!-- lang-check-disabled -->\n\nThis is fine too.\n";
+    let at = u32::try_from(text.find("lang-check").unwrap()).unwrap();
+    let expected = vec![(at, at + 19, "languagecheck.bad-directive".to_string())];
+
+    for id in [2, 3] {
+        let whole = check(&mut child, id, text, None, path.to_str());
+        assert_eq!(findings(&whole), expected);
+    }
+    let end = u32::try_from(text.len()).unwrap();
+    let mut together = Vec::new();
+    for (id, window) in (4..).zip([(0, at), (at, at + 5), (at + 5, end)]) {
+        let part = check(&mut child, id, text, Some(window), path.to_str());
+        together.extend(findings(&part));
+    }
+    child.kill().ok();
+    assert_eq!(together, expected);
+}
