@@ -1,6 +1,12 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
+/// The sources of the `match_str!` macro, which decides how directives are read.
+///
+/// Not in the crates.io tarball, where the macro has a version of its own and does not change
+/// under a released core.
+const MACRO_SOURCES: &str = "lang-check-str-match/src";
+
 /// A digest of this crate's own sources, for the stored-result fingerprint.
 ///
 /// A stored check result is only reusable by a core that would compute the
@@ -29,6 +35,7 @@ fn source_digest() -> u64 {
 
     let mut files = Vec::new();
     walk(std::path::Path::new("src"), &mut files);
+    walk(std::path::Path::new(MACRO_SOURCES), &mut files);
     files.sort();
 
     let mut hasher = DefaultHasher::new();
@@ -45,6 +52,10 @@ fn main() {
     // Any source change gives the build a new identity, which is what retires
     // the results a previous build stored. See `source_digest`.
     println!("cargo:rerun-if-changed=src");
+    // A path that is not there would run this script again on every build.
+    if std::path::Path::new(MACRO_SOURCES).exists() {
+        println!("cargo:rerun-if-changed={MACRO_SOURCES}");
+    }
     println!(
         "cargo:rustc-env=LANG_CHECK_BUILD_ID={:016x}",
         source_digest()
