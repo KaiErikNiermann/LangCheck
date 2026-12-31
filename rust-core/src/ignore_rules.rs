@@ -1,5 +1,7 @@
 use std::ops::Range;
 
+use str_match_util::match_str;
+
 use crate::checker::Diagnostic;
 use crate::text_util::line_start;
 
@@ -354,30 +356,18 @@ impl IgnoreParser {
     fn parse_directive_content(
         content: &str,
     ) -> Option<(DirectiveKind, Vec<String>, Option<BeginOptions>)> {
-        if let Some(rest) = content.strip_prefix("lang-check-disable-next-line") {
-            let rule_ids = parse_rule_ids(rest);
-            return Some((DirectiveKind::DisableNextLine, rule_ids, None));
-        }
-
-        if let Some(rest) = content.strip_prefix("lang-check-disable") {
-            let rule_ids = parse_rule_ids(rest);
-            return Some((DirectiveKind::Disable, rule_ids, None));
-        }
-
-        if content.starts_with("lang-check-enable") {
-            return Some((DirectiveKind::Enable, Vec::new(), None));
-        }
-
-        if let Some(rest) = content.strip_prefix("lang-check-begin") {
-            let options = parse_begin_options(rest);
-            return Some((DirectiveKind::Begin, Vec::new(), Some(options)));
-        }
-
-        if content.starts_with("lang-check-end") {
-            return Some((DirectiveKind::End, Vec::new(), None));
-        }
-
-        None
+        match_str!(content {
+            "lang-check-disable-next-line{rest}" => {
+                Some((DirectiveKind::DisableNextLine, parse_rule_ids(rest), None))
+            }
+            "lang-check-disable{rest}" => Some((DirectiveKind::Disable, parse_rule_ids(rest), None)),
+            "lang-check-enable{_}" => Some((DirectiveKind::Enable, Vec::new(), None)),
+            "lang-check-begin{rest}" => {
+                Some((DirectiveKind::Begin, Vec::new(), Some(parse_begin_options(rest))))
+            }
+            "lang-check-end{_}" => Some((DirectiveKind::End, Vec::new(), None)),
+            _ => None,
+        })
     }
 }
 
@@ -402,40 +392,36 @@ fn parse_begin_options(rest: &str) -> BeginOptions {
     let mut opts = BeginOptions::default();
 
     for token in rest.split_whitespace() {
-        if let Some(lang) = token.strip_prefix("lang:") {
-            opts.language = Some(lang.to_string());
-        } else if let Some(dtype) = token.strip_prefix("type:") {
-            opts.doc_type = Some(dtype.to_string());
-        } else if let Some(inner) = token.strip_prefix("check[")
-            && let Some(slice) = inner.strip_suffix(']')
-            && let Some((a_str, b_str)) = slice.split_once(':')
-            && let Ok(b) = b_str.parse::<usize>()
-        {
-            let a = if a_str.is_empty() {
-                0
-            } else if let Ok(v) = a_str.parse::<usize>() {
-                v
-            } else {
-                continue;
-            };
-            opts.line_slice = Some((a, b));
-        } else if let Some(pat) = token.strip_prefix("match:") {
-            // e.g. "match:/^>\s/"
-            let pat = pat.strip_prefix('/').unwrap_or(pat);
-            let pat = pat.strip_suffix('/').unwrap_or(pat);
-            opts.match_pattern = Some(pat.to_string());
-        } else if let Some(pat) = token.strip_prefix("exclude:") {
-            let pat = pat.strip_prefix('/').unwrap_or(pat);
-            let pat = pat.strip_suffix('/').unwrap_or(pat);
-            opts.exclude_pattern = Some(pat.to_string());
-        } else if token == "block" {
-            opts.block = true;
-        } else {
-            opts.rule_ids.push(token.to_string());
-        }
+        match_str!(token {
+            "block" => opts.block = true,
+            "lang:{lang}" => opts.language = Some(lang.to_string()),
+            "type:{dtype}" => opts.doc_type = Some(dtype.to_string()),
+            "check[{slice}]" => match parse_line_slice(slice) {
+                Some((Some(a), b)) => opts.line_slice = Some((a, b)),
+                Some((None, _)) => {}
+                None => opts.rule_ids.push(token.to_string()),
+            },
+            // e.g. "match:/^>\s/", with or without the slashes
+            "match:{?/}{pattern}{?/}" => opts.match_pattern = Some(pattern.to_string()),
+            "exclude:{?/}{pattern}{?/}" => opts.exclude_pattern = Some(pattern.to_string()),
+            _ => opts.rule_ids.push(token.to_string()),
+        });
     }
 
     opts
+}
+
+/// The `a:b` or `:b` of a `check[…]`; `None` without a readable end, and a `None` start when
+/// only that is unreadable.
+fn parse_line_slice(slice: &str) -> Option<(Option<usize>, usize)> {
+    let (start, end) = slice.split_once(':')?;
+    let end = end.parse().ok()?;
+    let start = if start.is_empty() {
+        Some(0)
+    } else {
+        start.parse().ok()
+    };
+    Some((start, end))
 }
 
 /// Iterate over lines in text, yielding (`byte_offset`, `line_content`) pairs.
@@ -732,6 +718,35 @@ mod tests {
             resolved.regions[0].options.exclude_pattern,
             Some("TODO".to_string())
         );
+    }
+
+    #[test]
+    fn a_filter_needs_neither_of_its_slashes() {
+        for (token, pattern) in [
+            ("/^>/", "^>"),
+            ("^>", "^>"),
+            ("/^>", "^>"),
+            ("^>/", "^>"),
+            ("//", ""),
+            ("/", ""),
+            ("", ""),
+            ("//a//", "/a/"),
+        ] {
+            let options = parse_begin_options(&format!("match:{token} exclude:{token}"));
+            assert_eq!(options.match_pattern.as_deref(), Some(pattern), "{token}");
+            assert_eq!(options.exclude_pattern.as_deref(), Some(pattern), "{token}");
+            assert_eq!(options.rule_ids, [] as [String; 0], "{token}");
+        }
+    }
+
+    #[test]
+    fn a_slice_without_a_readable_end_is_a_rule_id() {
+        // Dropped, it would leave a region with no rule, which hides every finding.
+        for token in ["check[]", "check[5]", "check[1:]", "check[:x]", "check[:2"] {
+            let options = parse_begin_options(token);
+            assert_eq!(options.line_slice, None, "{token}");
+            assert_eq!(options.rule_ids, [token], "{token}");
+        }
     }
 
     #[test]

@@ -1,5 +1,7 @@
 use std::ops::Range;
 
+use str_match_util::match_str;
+
 /// A region of text with an explicitly annotated natural language.
 ///
 /// Parsed from scope markers like `<!-- lang: fr -->` or `// @lang: de`.
@@ -100,18 +102,16 @@ impl ScopeParser {
     }
 
     fn parse_lang_directive(s: &str) -> Option<String> {
-        // Accept: "lang: xx", "@lang: xx", "lang:xx", "@lang:xx"
-        let s = s.strip_prefix('@').unwrap_or(s);
-        let s = s.strip_prefix("lang").unwrap_or_default();
-        let s = s.strip_prefix(':').unwrap_or_default();
-        let lang = s.trim();
-
-        if lang.is_empty() || lang.len() > 10 || lang.contains(' ') {
-            return None;
-        }
-
-        Some(lang.to_string())
+        match_str!(s {
+            "{?@}lang:{lang}" if is_tag(lang.trim()) => Some(lang.trim().to_string()),
+            _ => None,
+        })
     }
+}
+
+/// Whether `lang` could be a language tag: one short word.
+fn is_tag(lang: &str) -> bool {
+    !lang.is_empty() && lang.len() <= 10 && !lang.contains(' ')
 }
 
 /// Yields `(byte_offset_of_line_start, line_str)` for each line including the trailing `\n`.

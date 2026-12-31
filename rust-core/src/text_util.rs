@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 
+use str_match_util::match_str;
 use unicode_normalization::UnicodeNormalization as _;
 
 /// `text` without the byte order mark some Windows programs start a file with. It is no
@@ -218,29 +219,12 @@ mod tests {
 /// Returns `None` when the line is not a comment, or when `parse` rejects
 /// what was inside one.
 pub fn in_comment<T>(line: &str, parse: impl Fn(&str) -> Option<T>) -> Option<T> {
-    let trimmed = line.trim();
-
-    if let Some(rest) = trimmed.strip_prefix("<!--")
-        && let Some(inner) = rest.strip_suffix("-->")
-    {
-        return parse(inner.trim());
-    }
-
-    if let Some(rest) = trimmed.strip_prefix("//") {
-        return parse(rest.trim());
-    }
-
-    if let Some(rest) = trimmed.strip_prefix("/*")
-        && let Some(inner) = rest.strip_suffix("*/")
-    {
-        return parse(inner.trim());
-    }
-
-    if let Some(rest) = trimmed.strip_prefix('%') {
-        return parse(rest.trim());
-    }
-
-    None
+    match_str!(line.trim() {
+        "<!--{comment}-->" | "//{comment}" | "/*{comment}*/" | "%{comment}" => {
+            parse(comment.trim())
+        }
+        _ => None,
+    })
 }
 
 /// Tracks whether a line falls inside a fenced code block.
