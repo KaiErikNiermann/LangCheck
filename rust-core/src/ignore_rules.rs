@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use str_match_util::match_str;
+use lang_check_str_match::match_str;
 
 use crate::checker::Diagnostic;
 use crate::text_util::line_start;

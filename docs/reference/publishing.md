@@ -21,6 +21,11 @@ cd rust-core
 cargo publish --dry-run
 ```
 
+It depends on `lang-check-str-match`, the `match_str!` macro in `rust-core/lang-check-str-match`, which the release workflow does not publish. After a change to the macro, and before the release that uses it:
+
+1. Bump `version` in `rust-core/lang-check-str-match/Cargo.toml` and in the dependency in `rust-core/Cargo.toml`.
+2. Commit, then run `just publish-macro` (`just publish-macro-dry` shows whether it would go through).
+
 ## Open VSX (VSCodium)
 
 VSCodium, Code — OSS and other non-Microsoft builds cannot query the Microsoft

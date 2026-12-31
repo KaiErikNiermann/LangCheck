@@ -3,7 +3,7 @@
 
 use std::borrow::Cow;
 
-use str_match_util::match_str;
+use lang_check_str_match::match_str;
 use unicode_normalization::UnicodeNormalization as _;
 
 /// `text` without the byte order mark some Windows programs start a file with. It is no

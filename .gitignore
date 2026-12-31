@@ -1,6 +1,6 @@
 # Rust
 /rust-core/target/
-/rust-core/str-match-util/target/
+/rust-core/lang-check-str-match/target/
 
 # Node
 /extension/node_modules/

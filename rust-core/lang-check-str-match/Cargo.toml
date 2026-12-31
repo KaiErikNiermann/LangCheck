@@ -1,10 +1,10 @@
 [package]
-name = "str-match-util"
+name = "lang-check-str-match"
 version = "0.1.0"
 edition = "2024"
-description = "match_str!: a match on strings whose arms are prefix/capture/suffix patterns"
+description = "The match_str! macro of lang-check: a match on strings by prefix and suffix"
 license = "MIT"
-publish = false
+repository = "https://github.com/KaiErikNiermann/LangCheck"
 
 [lib]
 proc-macro = true

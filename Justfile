@@ -27,7 +27,7 @@ test-rust:
 
 # Run the tests of the match_str! macro, a crate `cargo test` in rust-core leaves out
 test-match-str:
-    cd rust-core/str-match-util && cargo test
+    cd rust-core/lang-check-str-match && cargo test
 
 # Run clippy
 clippy:
@@ -459,6 +459,14 @@ _normalize-version version:
     printf '%s' "$v"
 
 # --- Publishing (dry-run) ---
+
+# Dry-run publish of the match_str! macro crate
+publish-macro-dry:
+    cd rust-core/lang-check-str-match && cargo publish --dry-run
+
+# Publish the match_str! macro crate; needed before a release that uses a new version of it
+publish-macro: test-match-str
+    cd rust-core/lang-check-str-match && cargo publish
 
 # Dry-run crate publish
 publish-crate-dry:

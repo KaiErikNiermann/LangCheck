@@ -158,6 +158,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "lang-check-str-match"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "proptest",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -333,16 +343,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.14",
-]
-
-[[package]]
-name = "str-match-util"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "proptest",
- "quote",
- "syn 2.0.119",
 ]
 
 [[package]]

@@ -13,7 +13,7 @@ use syn::{Expr, Ident, LitStr, Token};
 /// A `match` on a string, with patterns that take off a prefix and a suffix.
 ///
 /// ```
-/// # use str_match_util::match_str;
+/// # use lang_check_str_match::match_str;
 /// fn language(directive: &str) -> Option<&str> {
 ///     match_str!(directive {
 ///         "{?@}lang:{lang}" | "language={lang}" if !lang.is_empty() => Some(lang),

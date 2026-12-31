@@ -4,7 +4,7 @@
 //! word touching it: `<b>word</b>` holds a whole word, `w<b>or</b>d` pieces of one.
 //! What decides is the text on the markup's other side.
 
-use str_match_util::match_str;
+use lang_check_str_match::match_str;
 
 use crate::text_util::line_start;
 

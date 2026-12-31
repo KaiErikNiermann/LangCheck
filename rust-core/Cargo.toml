@@ -78,7 +78,7 @@ thiserror = "2"
 httpdate = "1"
 serde_ignored = "0.1"
 serde_path_to_error = "0.1"
-str-match-util = { path = "str-match-util" }
+lang-check-str-match = { path = "lang-check-str-match", version = "0.1.0" }
 
 [dev-dependencies]
 insta = { version = "1.47", features = ["yaml"] }
