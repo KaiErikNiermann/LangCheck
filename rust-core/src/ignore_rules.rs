@@ -259,7 +259,7 @@ impl IgnoreParser {
                         let first_line = next_line_start(text, directive.line_end);
                         let start = advance_n_lines(text, first_line, a);
                         let end = advance_n_lines(text, first_line, b);
-                        if start < text.len() {
+                        if start < end {
                             regions.push(DirectiveRegion {
                                 directive_range: Some(directive.line_start..directive.line_end),
                                 byte_range: start..end,
@@ -396,11 +396,10 @@ fn parse_begin_options(rest: &str) -> BeginOptions {
             "block" => opts.block = true,
             "lang:{lang}" => opts.language = Some(lang.to_string()),
             "type:{dtype}" => opts.doc_type = Some(dtype.to_string()),
-            "check[{slice}]" => match parse_line_slice(slice) {
-                Some((Some(a), b)) => opts.line_slice = Some((a, b)),
-                Some((None, _)) => {}
-                None => opts.rule_ids.push(token.to_string()),
-            },
+            "check[{slice}]" => {
+                opts.line_slice = Some(parse_line_slice(slice).unwrap_or(NO_LINES));
+            }
+            "check[{_}" => opts.line_slice = Some(NO_LINES),
             // e.g. "match:/^>\s/", with or without the slashes
             "match:{?/}{pattern}{?/}" => opts.match_pattern = Some(pattern.to_string()),
             "exclude:{?/}{pattern}{?/}" => opts.exclude_pattern = Some(pattern.to_string()),
@@ -411,17 +410,21 @@ fn parse_begin_options(rest: &str) -> BeginOptions {
     opts
 }
 
-/// The `a:b` or `:b` of a `check[…]`; `None` without a readable end, and a `None` start when
-/// only that is unreadable.
-fn parse_line_slice(slice: &str) -> Option<(Option<usize>, usize)> {
+/// The slice of a `check[…]` that cannot be read.
+///
+/// Such a region covers nothing. Without a slice it would run to its `lang-check-end` or
+/// the end of the file, and hide every finding on the way.
+const NO_LINES: (usize, usize) = (0, 0);
+
+/// The `a:b` or `:b` of a `check[…]`.
+fn parse_line_slice(slice: &str) -> Option<(usize, usize)> {
     let (start, end) = slice.split_once(':')?;
-    let end = end.parse().ok()?;
     let start = if start.is_empty() {
-        Some(0)
+        0
     } else {
-        start.parse().ok()
+        start.parse().ok()?
     };
-    Some((start, end))
+    Some((start, end.parse().ok()?))
 }
 
 /// Iterate over lines in text, yielding (`byte_offset`, `line_content`) pairs.
@@ -740,12 +743,23 @@ mod tests {
     }
 
     #[test]
-    fn a_slice_without_a_readable_end_is_a_rule_id() {
-        // Dropped, it would leave a region with no rule, which hides every finding.
-        for token in ["check[]", "check[5]", "check[1:]", "check[:x]", "check[:2"] {
-            let options = parse_begin_options(token);
-            assert_eq!(options.line_slice, None, "{token}");
-            assert_eq!(options.rule_ids, [token], "{token}");
+    fn a_slice_that_cannot_be_read_covers_nothing() {
+        for slice in [
+            "check[x:2]",
+            "check[-1:2]",
+            "check[1:x]",
+            "check[1:]",
+            "check[2]",
+            "check[]",
+            "check[:2",
+            "check[2:1]",
+        ] {
+            for options in [slice.to_string(), format!("spelling.typo {slice} lang:de")] {
+                let text = format!("% lang-check-begin {options}\nBad line\nBad line\n");
+                let directives = IgnoreParser::parse_directives(&text);
+                let regions = IgnoreParser::resolve_all(&text, &directives).regions;
+                assert_eq!(regions, [], "{options}");
+            }
         }
     }
 
