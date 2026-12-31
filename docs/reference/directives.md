@@ -144,6 +144,8 @@ Normal text is still checked.
 <!-- lang-check-end -->
 ```
 
+The pattern ends at the first `/` with a space or the end of the comment after it, so it may have spaces and slashes in it. Write `\/` for a slash before a space.
+
 #### Exclude Filter (`exclude:/PATTERN/`)
 
 Skip lines matching the given regex — the directive does not apply to them:

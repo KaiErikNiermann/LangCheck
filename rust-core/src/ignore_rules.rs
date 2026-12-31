@@ -381,17 +381,18 @@ fn parse_rule_ids(rest: &str) -> Vec<String> {
 
 /// Parse the options after `lang-check-begin`.
 ///
-/// Tokens are space-separated. Recognized option prefixes:
+/// Options are space-separated (see [`next_option`]). Recognized prefixes:
 /// - `lang:xx` → language override
 /// - `type:xx` → document type override
 /// - `check[a:b]` or `check[:b]` → line slice (0-indexed, like `[start:end]`)
 /// - `match:/PATTERN/` → regex include filter
 /// - `exclude:/PATTERN/` → regex exclude filter
 /// - anything else → treated as a rule ID
-fn parse_begin_options(rest: &str) -> BeginOptions {
+fn parse_begin_options(mut rest: &str) -> BeginOptions {
     let mut opts = BeginOptions::default();
 
-    for token in rest.split_whitespace() {
+    while let Some((token, after)) = next_option(rest) {
+        rest = after;
         match_str!(token {
             "block" => opts.block = true,
             "lang:{lang}" => opts.language = Some(lang.to_string()),
@@ -408,6 +409,42 @@ fn parse_begin_options(rest: &str) -> BeginOptions {
     }
 
     opts
+}
+
+/// The first option of `rest`, and what follows it.
+///
+/// One word, or for `match:/` and `exclude:/` everything up to the slash that closes the
+/// pattern, which may have spaces in it.
+fn next_option(rest: &str) -> Option<(&str, &str)> {
+    let rest = rest.trim_start();
+    let closed = match_str!(rest {
+        "match:/{pattern}" | "exclude:/{pattern}" => {
+            closing_slash(pattern).map(|at| rest.len() - pattern.len() + at + 1)
+        }
+        _ => None,
+    });
+    let end = closed
+        .or_else(|| rest.find(char::is_whitespace))
+        .unwrap_or(rest.len());
+    (end > 0).then(|| rest.split_at(end))
+}
+
+/// Where the first slash is that ends a word, and has no backslash before it.
+///
+/// Not one after another filter has begun: that closes the other pattern, not this one.
+fn closing_slash(pattern: &str) -> Option<usize> {
+    let mut escaped = false;
+    for (at, c) in pattern.char_indices() {
+        let after = &pattern[at + c.len_utf8()..];
+        if c == '/' && !escaped && (after.is_empty() || after.starts_with(char::is_whitespace)) {
+            return Some(at);
+        }
+        if c.is_whitespace() && (after.starts_with("match:") || after.starts_with("exclude:")) {
+            return None;
+        }
+        escaped = c == '\\' && !escaped;
+    }
+    None
 }
 
 /// The slice of a `check[…]` that cannot be read.
@@ -740,6 +777,36 @@ mod tests {
             assert_eq!(options.exclude_pattern.as_deref(), Some(pattern), "{token}");
             assert_eq!(options.rule_ids, [] as [String; 0], "{token}");
         }
+    }
+
+    #[test]
+    fn a_filter_pattern_may_have_spaces_and_slashes_in_it() {
+        for (option, pattern) in [
+            ("/^teh foo/", "^teh foo"),
+            ("/a  b\tc/", "a  b\tc"),
+            ("/a/b c/", "a/b c"),
+            (r"/a\/ b/", r"a\/ b"),
+            (r"/a \\/", r"a \\"),
+            ("/日本 é/", "日本 é"),
+        ] {
+            let options =
+                parse_begin_options(&format!("match:{option} a.rule exclude:{option} lang:de"));
+            assert_eq!(options.match_pattern.as_deref(), Some(pattern), "{option}");
+            assert_eq!(
+                options.exclude_pattern.as_deref(),
+                Some(pattern),
+                "{option}"
+            );
+            assert_eq!(options.rule_ids, ["a.rule"], "{option}");
+            assert_eq!(options.language.as_deref(), Some("de"), "{option}");
+        }
+        // Never closed: one word, as without slashes.
+        let options = parse_begin_options("match:/^a b.rule");
+        assert_eq!(options.match_pattern.as_deref(), Some("^a"));
+        assert_eq!(options.rule_ids, ["b.rule"]);
+        let options = parse_begin_options("match:/^a exclude:/b c/");
+        assert_eq!(options.match_pattern.as_deref(), Some("^a"));
+        assert_eq!(options.exclude_pattern.as_deref(), Some("b c"));
     }
 
     #[test]
