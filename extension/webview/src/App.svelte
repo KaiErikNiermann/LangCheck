@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import Key from './Key.svelte';
 
   interface Diagnostic {
     id: string;
@@ -58,13 +59,13 @@
 
   /** Every key the panel answers to, as the `?` dialog lists them. */
   const ALL_KEYS = [
-    { keys: ['\u2191', '\u2193', 'j', 'k'], label: 'Select an action' },
+    { keys: ['ArrowUp', 'ArrowDown', 'j', 'k'], label: 'Select an action' },
     { keys: ['Enter'], label: 'Apply the selected action' },
     { keys: ['1\u20139', '0'], label: 'Apply that suggestion' },
     { keys: ['A'], label: 'Add to dictionary (misspellings)' },
     { keys: ['I'], label: 'Ignore' },
     { keys: ['S', 'Space'], label: 'Skip' },
-    { keys: ['\u2190', '\u2192', 'h', 'l'], label: 'Previous / next issue' },
+    { keys: ['ArrowLeft', 'ArrowRight', 'h', 'l'], label: 'Previous / next issue' },
     { keys: ['R'], label: 'Refresh' },
     { keys: ['W'], label: 'Switch between file and workspace' },
     { keys: ['?'], label: 'Show or hide this list' },
@@ -372,9 +373,9 @@
       </div>
       <ul class="shortcuts">
         {#each HEADER_KEYS as { key, label }}
-          <li class="shortcut"><kbd>{key}</kbd> {label}</li>
+          <li class="shortcut"><Key {key} /> {label}</li>
         {/each}
-        <li><button class="help-btn" onclick={() => help.showModal()} type="button"><kbd>?</kbd> keys</button></li>
+        <li><button class="help-btn" onclick={() => help.showModal()} type="button"><Key key="?" /> keys</button></li>
       </ul>
     </div>
   </header>
@@ -385,7 +386,7 @@
     <h2 id="help-title" class="help-title">Keys</h2>
     <dl class="help-keys">
       {#each ALL_KEYS as { keys, label }}
-        <dt>{#each keys as key}<kbd>{key}</kbd>{/each}</dt>
+        <dt>{#each keys as key}<Key {key} />{/each}</dt>
         <dd>{label}</dd>
       {/each}
     </dl>
@@ -406,7 +407,7 @@
         <div class="all-done-text">{scope === 'workspace' ? 'All done! No more issues across the workspace.' : 'All done! No more issues to fix.'}</div>
       {/if}
       <button class="nav-btn" onclick={() => vscode.postMessage({ type: 'close' })} type="button">
-        <kbd class="key-badge">Esc</kbd> Close
+        <Key key="Esc" /> Close
       </button>
     </div>
   {:else if diagnostics.length > 0}
@@ -465,10 +466,10 @@
 
       <!-- Navigation -->
       <div class="nav-buttons">
-        <button class="nav-btn" onclick={skip} type="button"><kbd>S</kbd>Skip</button>
-        <button class="nav-btn" onclick={prev} disabled={currentIndex === 0} type="button"><kbd>&larr;</kbd>Previous</button>
-        <button class="nav-btn" onclick={next} disabled={currentIndex >= diagnostics.length - 1} type="button"><kbd>&rarr;</kbd>Next</button>
-        <button class="nav-btn" onclick={refresh} type="button"><kbd>R</kbd>Refresh</button>
+        <button class="nav-btn" onclick={skip} type="button"><Key key="S" />Skip</button>
+        <button class="nav-btn" onclick={prev} disabled={currentIndex === 0} type="button"><Key key="ArrowLeft" />Previous</button>
+        <button class="nav-btn" onclick={next} disabled={currentIndex >= diagnostics.length - 1} type="button"><Key key="ArrowRight" />Next</button>
+        <button class="nav-btn" onclick={refresh} type="button"><Key key="R" />Refresh</button>
       </div>
     </div>
   {:else}
@@ -605,6 +606,9 @@
   }
 
   .shortcut, .help-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     white-space: nowrap;
   }
 
@@ -698,15 +702,6 @@
 
   .help-keys dd {
     margin: 0;
-  }
-
-  .shortcuts kbd, .help-keys kbd {
-    background: var(--vscode-keybindingLabel-background, rgba(128,128,128,0.15));
-    border: 1px solid var(--vscode-keybindingLabel-border, rgba(128,128,128,0.25));
-    border-radius: 3px;
-    padding: 1px 5px;
-    font-size: 11px;
-    font-family: var(--vscode-font-family);
   }
 
   /* ── Scope toggle ── */
@@ -860,15 +855,6 @@
     white-space: nowrap;
   }
 
-  .key-badge {
-    font-size: 11px;
-    padding: 1px 5px;
-    border-radius: 3px;
-    background: var(--vscode-keybindingLabel-background, rgba(128,128,128,0.15));
-    border: 1px solid var(--vscode-keybindingLabel-border, rgba(128,128,128,0.25));
-    font-family: var(--vscode-font-family);
-  }
-
   .more-hint {
     font-size: 11px;
     opacity: 0.4;
@@ -908,15 +894,6 @@
     cursor: default;
   }
 
-  .nav-btn kbd {
-    background: var(--vscode-keybindingLabel-background, rgba(128,128,128,0.15));
-    border: 1px solid var(--vscode-keybindingLabel-border, rgba(128,128,128,0.25));
-    border-radius: 3px;
-    padding: 1px 5px;
-    font-size: 11px;
-    font-family: var(--vscode-font-family);
-  }
-
   /* Too narrow for one row of buttons: two equal columns. */
   @container (max-width: 28rem) {
     .nav-buttons {
@@ -932,7 +909,7 @@
 
   /* No room for the key beside the word; the `?` list has every key. */
   @container (max-width: 16rem) {
-    .nav-btn kbd {
+    .nav-btn :global(kbd) {
       display: none;
     }
   }

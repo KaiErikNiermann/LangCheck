@@ -125,7 +125,17 @@ test('the buttons at the bottom are whole, down to the narrowest panel', async (
     window = await launchVSCode('uiSpeedFix', 'grammar.md');
     await waitForSquiggles(window.page);
     const panel = await openSpeedFix(window.page);
-    await expect(panel.locator('.nav-btn')).toHaveText(['SSkip', '←Previous', '→Next', 'RRefresh']);
+    await expect(panel.locator('.nav-btn')).toHaveText(['SSkip', 'Previous', 'Next', 'RRefresh']);
+    // The arrows are drawn, not typed, and in the middle of their keys.
+    const offCentre = await panel.locator('.nav-btn kbd:has(svg)').evaluateAll(keys => keys.map(key => {
+        const [box, arrow] = [key, key.querySelector('path')!].map(part => part.getBoundingClientRect());
+        return Math.max(
+            Math.abs(box!.top + box!.bottom - arrow!.top - arrow!.bottom),
+            Math.abs(box!.left + box!.right - arrow!.left - arrow!.right),
+        ) / 2;
+    }));
+    expect(offCentre).toHaveLength(2);
+    expect(Math.max(...offCentre)).toBeLessThan(0.5);
     const found: Record<string, string[]> = {};
     for (let width = 220; width <= 800; width += 10) {
         const problems = await panel.locator('.panel-root').evaluate((root, w) => {
@@ -133,6 +143,9 @@ test('the buttons at the bottom are whole, down to the narrowest panel', async (
             const main = root.querySelector('.main')!;
             const outer = main.getBoundingClientRect();
             const wrong = main.scrollWidth > main.clientWidth ? ['the content scrolls sideways'] : [];
+            // Under 16rem within the padding there is no room for them; the `?` list has them.
+            const keys = [...main.querySelectorAll(':scope .nav-btn kbd')].filter(key => key.getClientRects().length > 0).length;
+            if (keys !== (w - 40 <= 256 ? 0 : 4)) wrong.push(`${keys} keys are shown`);
             for (const button of main.querySelectorAll('.nav-btn')) {
                 const box = button.getBoundingClientRect();
                 const name = button.textContent;
