@@ -223,6 +223,26 @@ export const SPEEDFIX_SCENARIOS: readonly SpeedFixScenario[] = [
         },
     },
     {
+        name: 'an action leads to the next finding, and passes none over',
+        async run(driver, expect) {
+            const panel = await driver.open('several.md');
+            const progress = panel.locator('.progress-text');
+            const word = panel.locator('.error-text');
+            await expect(word).toHaveText('recieve');
+            await expect(progress).toHaveText('1 / 3');
+            await driver.press('i');
+            await expect(progress).toHaveText('1 / 2');
+            await expect(word).toHaveText('teh');
+            // Nor is the one before it taken up again.
+            await driver.press('l');
+            await expect(word).toHaveText('seperately');
+            await driver.press('h');
+            await driver.press('1');
+            await expect(progress).toHaveText('1 / 1');
+            await expect(word).toHaveText('seperately');
+        },
+    },
+    {
         // The first fix changes the line's length, so the second finding's
         // range moves; the second key comes before any re-check could.
         name: 'two fixes in quick succession on one line both land where they belong',

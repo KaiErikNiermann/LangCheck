@@ -74,13 +74,11 @@
       switch (message.type) {
         case 'setDiagnostics': {
           const shown = diagnostics[currentIndex];
+          currentIndex = indexAfter(diagnostics, currentIndex, message.payload);
           diagnostics = message.payload;
           allDone = false;
           if (diagnostics.length === 0) {
             allDone = true;
-          }
-          if (currentIndex >= diagnostics.length) {
-            currentIndex = Math.max(0, diagnostics.length - 1);
           }
           // A check that finds the same again must not move the selection:
           // Enter would then apply another action than the one selected.
@@ -109,6 +107,26 @@
 
     vscode.postMessage({ type: 'ready' });
   });
+
+  /**
+   * Where the finding shown at `index` of `before` is in `after`, a newer list.
+   *
+   * An action takes its finding out of the list, and the one shown by then is
+   * the next one, which moves up. So it is looked for, and of several alike the
+   * one with as many findings behind it as before is taken: what an action
+   * takes away is in front. Its line is not compared, since a fix can move it.
+   */
+  function indexAfter(before: Diagnostic[], index: number, after: Diagnostic[]): number {
+    const shown = before[index];
+    if (shown === undefined || after[0]?.fileName !== shown.fileName) return 0;
+    const expected = after.length - (before.length - index);
+    let found: number | undefined;
+    for (const [i, { ruleId, text, message }] of after.entries()) {
+      if (ruleId !== shown.ruleId || text !== shown.text || message !== shown.message) continue;
+      if (found === undefined || Math.abs(i - expected) < Math.abs(found - expected)) found = i;
+    }
+    return found ?? Math.max(0, Math.min(index, after.length - 1));
+  }
 
   /** Whether two findings are one and the same but for the id, which every check renews. */
   function sameFinding(a: Diagnostic | undefined, b: Diagnostic | undefined): boolean {
@@ -259,8 +277,8 @@
   }
 
   function advanceAfterAction() {
-    // After an action, the diagnostics list will be updated by the extension.
-    // If it was the last item, it stays; otherwise advance.
+    // At once, so that a second key acts on the next finding. The list without
+    // this one follows from the extension, and indexAfter keeps the place.
     if (currentIndex < diagnostics.length - 1) {
       currentIndex++;
     }
