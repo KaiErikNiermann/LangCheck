@@ -569,7 +569,8 @@ async fn main() -> Result<()> {
                 Some(checker::request::Payload::CheckProse(req)) => 'check: {
                     // One state for the whole check: selection, extraction,
                     // fingerprint and filters all describe the same config.
-                    let state = state.snapshot();
+                    let shared = &state;
+                    let state = shared.snapshot();
                     let file_path = req.file_path.as_deref().map(Path::new);
                     let canonical_lang = lang_check::languages::document_language(
                         &req.language_id,
@@ -861,7 +862,23 @@ async fn main() -> Result<()> {
                             // check and not to a reused one.
                             {
                                 let directives = InlineDirectives::parse(&req.text);
-                                let ctx = state.suppression(&directives);
+                                let covered = window.map_or(0..req.text.len(), |w| w.start..w.end);
+                                let ignores =
+                                    match req.file_path.as_deref().or(req.document_path.as_deref())
+                                    {
+                                        Some(document) => {
+                                            shared
+                                                .ignores_for(
+                                                    document,
+                                                    &req.text,
+                                                    &all_diagnostics,
+                                                    &covered,
+                                                )
+                                                .await
+                                        }
+                                        None => state.ignores.clone(),
+                                    };
+                                let ctx = state.suppression(&directives).with_ignore(&ignores);
                                 detected_names.extend(
                                     retain_visible(&mut all_diagnostics, &req.text, &ctx)
                                         .into_iter()

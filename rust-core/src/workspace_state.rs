@@ -14,15 +14,18 @@
 //! Writers queue on one lock, so two of them cannot each start from the same
 //! state and drop the other's change.
 
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use arc_swap::ArcSwap;
 use tokio::sync::{Mutex, MutexGuard};
 
+use crate::checker::Diagnostic;
 use crate::config::Config;
 use crate::dictionary::Dictionary;
 use crate::hashing::IgnoreStore;
+use crate::ignore_tracking::IgnoreTracker;
 use crate::morphology::AffixAnalyzer;
 use crate::names::NameFilter;
 use crate::path_filter::{OwnExcludes, PathFilter};
@@ -130,6 +133,8 @@ impl WorkspaceState {
 pub struct SharedState {
     current: ArcSwap<WorkspaceState>,
     writer: Mutex<()>,
+    /// Taken before `writer`, never while it is held.
+    ignored: Mutex<IgnoreTracker>,
 }
 
 /// Held while a writer builds the next state. Only [`SharedState::writer`]
@@ -163,6 +168,32 @@ impl SharedState {
         let result = change(&mut next);
         writing.publish(next);
         result
+    }
+
+    /// The ignores that apply to a check of `text` which found `found`, before
+    /// anything was hidden: those saved, and those an edit since the last check of
+    /// `document` has moved. `covered` is the part of `text` that was checked.
+    // The tracker is held until what it moved is published: a check in between would
+    // find neither the old place nor the new one.
+    #[allow(clippy::significant_drop_tightening)]
+    pub async fn ignores_for(
+        &self,
+        document: &str,
+        text: &str,
+        found: &[Diagnostic],
+        covered: &Range<usize>,
+    ) -> Arc<IgnoreStore> {
+        let mut tracker = self.ignored.lock().await;
+        let ignores = self.snapshot().ignores.clone();
+        let carried = tracker.follow(document, text, found, covered, &ignores);
+        if carried.is_empty() {
+            return ignores;
+        }
+        self.update(|next| {
+            Arc::make_mut(&mut next.ignores).carry(&carried);
+            next.ignores.clone()
+        })
+        .await
     }
 }
 

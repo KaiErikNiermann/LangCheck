@@ -24,7 +24,7 @@ language-check <COMMAND>
 
 - `--help` works after every command, and `language-check --version` prints the version.
 - The [configuration](config-schema.md) and your dictionary are read from the directory you run the command in. No option names another one.
-- A finding ignored in the editor is left out here too. The editor keeps those in `.languagecheck/ignores.json`.
+- A finding ignored in the editor is left out here too. The editor keeps those in `.languagecheck/ignores.json`. An ignored finding stays ignored while the text around it is edited in an editor that runs the checker, or by `language-check fix`. After a change made elsewhere, such as a `git pull`, it is reported again if the words right beside it changed.
 
 ## Checking
 

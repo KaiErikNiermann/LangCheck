@@ -1,0 +1,60 @@
+---
+source: tests/ignore_survival.rs
+expression: "measure(|| Box::new(SavedOnly)).await"
+---
+add a sentence to the paragraph:
+  still_there: 34
+  kept: 29
+  wrongly_hidden: 0
+add letters to it:
+  still_there: 0
+  kept: 0
+  wrongly_hidden: 0
+"correct it, write the same elsewhere":
+  still_there: 0
+  kept: 0
+  wrongly_hidden: 0
+delete the word beside it:
+  still_there: 31
+  kept: 0
+  wrongly_hidden: 0
+fix every other finding:
+  still_there: 35
+  kept: 27
+  wrongly_hidden: 0
+fix the next finding:
+  still_there: 67
+  kept: 58
+  wrongly_hidden: 0
+insert a word beside it:
+  still_there: 31
+  kept: 0
+  wrongly_hidden: 0
+insert a word two away:
+  still_there: 65
+  kept: 0
+  wrongly_hidden: 0
+replace the word beside it:
+  still_there: 60
+  kept: 0
+  wrongly_hidden: 0
+replace the words on both sides:
+  still_there: 26
+  kept: 0
+  wrongly_hidden: 0
+rewrite the line around it:
+  still_there: 30
+  kept: 1
+  wrongly_hidden: 0
+wrap the paragraph:
+  still_there: 35
+  kept: 1
+  wrongly_hidden: 0
+write the same again after it:
+  still_there: 32
+  kept: 0
+  wrongly_hidden: 0
+write the same again before it:
+  still_there: 33
+  kept: 0
+  wrongly_hidden: 0

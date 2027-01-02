@@ -42,13 +42,17 @@ fn texts(output: &Output) -> Vec<String> {
 
 /// Ignores the finding about `word`, as the server does for an editor.
 fn ignore(dir: &tempfile::TempDir, word: &str) {
+    ignore_in(dir, DOC, word);
+}
+
+fn ignore_in(dir: &tempfile::TempDir, doc: &str, word: &str) {
     let all = found(&run(dir, &["check", "doc.md", "-f", "json"]));
     let (_, message) = all.iter().find(|(text, _)| text == word).unwrap();
-    let start = DOC.find(word).unwrap();
+    let start = doc.find(word).unwrap();
     let mut store = IgnoreStore::load(dir.path()).unwrap();
     store.ignore(&DiagnosticFingerprint::new(
         message,
-        DOC,
+        doc,
         start,
         start + word.len(),
     ));
@@ -90,6 +94,20 @@ fn an_unreadable_store_is_said_and_ignores_nothing() {
         said.contains("Could not read the ignored findings"),
         "{said}"
     );
+}
+
+#[test]
+fn a_fix_beside_an_ignored_finding_does_not_bring_it_back() {
+    let dir = workspace();
+    let text = "I recieve a seperate letter.\n";
+    std::fs::write(dir.path().join("doc.md"), text).unwrap();
+    ignore_in(&dir, text, "recieve");
+    let output = run(&dir, &["fix", "doc.md"]);
+    assert!(output.status.success(), "{output:?}");
+    let after = std::fs::read_to_string(dir.path().join("doc.md")).unwrap();
+    assert_eq!(after, "I recieve a separate letter.\n");
+    let output = run(&dir, &["check", "doc.md", "-f", "json"]);
+    assert_eq!(texts(&output), [] as [&str; 0]);
 }
 
 #[test]

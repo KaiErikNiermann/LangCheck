@@ -87,7 +87,7 @@ impl DiagnosticFingerprint {
         format!("{before}|{after}")
     }
 
-    fn combined_hash(&self) -> u64 {
+    pub(crate) fn combined_hash(&self) -> u64 {
         let mut hasher = DefaultHasher::new();
         self.message_hash.hash(&mut hasher);
         self.context_hash.hash(&mut hasher);
@@ -96,14 +96,48 @@ impl DiagnosticFingerprint {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+/// What following ignored findings over an edit changes in the store.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct CarriedIgnores {
+    /// Where ignored findings are now.
+    pub reached: HashSet<u64>,
+    /// Where an earlier edit had left them.
+    pub left: HashSet<u64>,
+}
+
+impl CarriedIgnores {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.reached.is_empty() && self.left.is_empty()
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
 struct IgnoreStoreData {
-    fingerprints: Vec<u64>,
+    fingerprints: HashSet<u64>,
+    /// Left out while empty; a file from before this was kept has none.
+    #[serde(default, skip_serializing_if = "HashSet::is_empty")]
+    carried: HashSet<u64>,
+}
+
+impl IgnoreStoreData {
+    /// The list at `path`, empty while there is none.
+    fn read(path: &Path) -> Result<Self> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => Ok(serde_json::from_str(&text)?),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e.into()),
+        }
+    }
 }
 
 #[derive(Clone)]
 pub struct IgnoreStore {
+    /// What the user ignored. Never removed: the text may come back.
     ignored_fingerprints: HashSet<u64>,
+    /// The same findings after the text around them changed
+    /// ([`crate::ignore_tracking`]).
+    carried_fingerprints: HashSet<u64>,
     persist_path: Option<PathBuf>,
 }
 
@@ -118,6 +152,7 @@ impl IgnoreStore {
     pub fn new() -> Self {
         Self {
             ignored_fingerprints: HashSet::new(),
+            carried_fingerprints: HashSet::new(),
             persist_path: None,
         }
     }
@@ -130,7 +165,11 @@ impl IgnoreStore {
     /// the value has to be the same in the next process.
     #[must_use]
     pub fn fingerprint(&self) -> u64 {
-        let mut sorted: Vec<u64> = self.ignored_fingerprints.iter().copied().collect();
+        let mut sorted: Vec<u64> = self
+            .ignored_fingerprints
+            .union(&self.carried_fingerprints)
+            .copied()
+            .collect();
         sorted.sort_unstable();
         let joined = sorted
             .iter()
@@ -143,32 +182,49 @@ impl IgnoreStore {
     /// Load an `IgnoreStore` from a workspace root, reading `.languagecheck/ignores.json`.
     pub fn load(workspace_root: &Path) -> Result<Self> {
         let persist_path = workspace_root.join(".languagecheck").join("ignores.json");
-        let mut store = Self {
-            ignored_fingerprints: HashSet::new(),
-            persist_path: Some(persist_path.clone()),
-        };
-
-        if persist_path.exists() {
-            let data = std::fs::read_to_string(&persist_path)?;
-            let stored: IgnoreStoreData = serde_json::from_str(&data)?;
-            store.ignored_fingerprints = stored.fingerprints.into_iter().collect();
-        }
-
-        Ok(store)
+        let stored = IgnoreStoreData::read(&persist_path)?;
+        Ok(Self {
+            ignored_fingerprints: stored.fingerprints,
+            carried_fingerprints: stored.carried,
+            persist_path: Some(persist_path),
+        })
     }
 
     pub fn ignore(&mut self, fingerprint: &DiagnosticFingerprint) {
         self.ignored_fingerprints
             .insert(fingerprint.combined_hash());
-        if let Err(e) = self.persist() {
-            warn!("Failed to persist ignore store: {e}");
-        }
+        self.persist_or_warn();
     }
 
     #[must_use]
     pub fn is_ignored(&self, fingerprint: &DiagnosticFingerprint) -> bool {
-        self.ignored_fingerprints
-            .contains(&fingerprint.combined_hash())
+        self.holds(fingerprint.combined_hash())
+    }
+
+    fn holds(&self, hash: u64) -> bool {
+        self.ignored_fingerprints.contains(&hash) || self.carried_fingerprints.contains(&hash)
+    }
+
+    /// Whether nothing is ignored, so that there is nothing to follow.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.ignored_fingerprints.is_empty() && self.carried_fingerprints.is_empty()
+    }
+
+    /// Ignore findings where an edit has left them, and forget the places in
+    /// between: see [`crate::ignore_tracking`].
+    pub fn carry(&mut self, moved: &CarriedIgnores) {
+        for hash in &moved.left {
+            self.carried_fingerprints.remove(hash);
+        }
+        self.carried_fingerprints.extend(&moved.reached);
+        self.persist_or_warn();
+    }
+
+    fn persist_or_warn(&self) {
+        if let Err(e) = self.persist() {
+            warn!("Failed to persist ignore store: {e}");
+        }
     }
 
     fn persist(&self) -> Result<()> {
@@ -177,7 +233,8 @@ impl IgnoreStore {
         };
 
         let data = IgnoreStoreData {
-            fingerprints: self.ignored_fingerprints.iter().copied().collect(),
+            fingerprints: self.ignored_fingerprints.clone(),
+            carried: self.carried_fingerprints.clone(),
         };
         crate::fs_util::write_replacing(path, serde_json::to_string_pretty(&data)?.as_bytes())
     }
@@ -282,6 +339,48 @@ mod tests {
         let fp = DiagnosticFingerprint::new("test", text, 11, 15);
         // Should not panic — just verify it produces a hash
         assert!(fp.combined_hash() != 0 || fp.combined_hash() == 0);
+    }
+
+    /// The hashes are on disk, and `DefaultHasher` may change with a Rust release. If
+    /// this fails after an upgrade, every ignore saved so far has stopped working:
+    /// keep the old algorithm (`SipHash` 1-3 with zero keys), do not change the number.
+    #[test]
+    fn a_list_saved_by_an_earlier_version_still_applies() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".languagecheck")).unwrap();
+        std::fs::write(
+            dir.path().join(".languagecheck/ignores.json"),
+            "{\"fingerprints\": [16460410064141621020]}",
+        )
+        .unwrap();
+        let store = IgnoreStore::load(dir.path()).unwrap();
+        let text = "Für uns: we recieve mail and teh parcels.";
+        let at = text.find("recieve").unwrap();
+        let fp = DiagnosticFingerprint::new("Did you mean “receive”?", text, at, at + 7);
+        assert!(store.is_ignored(&fp), "{}", fp.combined_hash());
+    }
+
+    #[test]
+    fn what_was_carried_is_kept_apart_from_what_was_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let fingerprint = |text: &str| DiagnosticFingerprint::new("m", text, 0, 1);
+        let mut store = IgnoreStore::load(dir.path()).unwrap();
+        store.ignore(&fingerprint("a one"));
+        store.carry(&CarriedIgnores {
+            reached: [fingerprint("a two").combined_hash()].into(),
+            left: HashSet::new(),
+        });
+        let mut store = IgnoreStore::load(dir.path()).unwrap();
+        assert!(store.is_ignored(&fingerprint("a one")) && store.is_ignored(&fingerprint("a two")));
+        store.carry(&CarriedIgnores {
+            reached: HashSet::new(),
+            left: ["a one", "a two"]
+                .map(|t| fingerprint(t).combined_hash())
+                .into(),
+        });
+        let store = IgnoreStore::load(dir.path()).unwrap();
+        assert!(store.is_ignored(&fingerprint("a one")));
+        assert!(!store.is_ignored(&fingerprint("a two")));
     }
 
     #[test]

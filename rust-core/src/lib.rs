@@ -25,6 +25,7 @@ pub mod grammars;
 pub mod hashing;
 pub mod identifiers;
 pub mod ignore_rules;
+pub mod ignore_tracking;
 pub mod insights;
 pub mod language_words;
 pub mod languages;

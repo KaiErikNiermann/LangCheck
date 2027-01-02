@@ -13,6 +13,7 @@ use console::style;
 use indicatif::{ProgressBar, ProgressStyle};
 use lang_check::dictionary::{AddError, Added, Dictionary};
 use lang_check::hashing::IgnoreStore;
+use lang_check::ignore_tracking::IgnoreTracker;
 use lang_check::morphology::AffixAnalyzer;
 use lang_check::names::NameFilter;
 use lang_check::near_words::is_near;
@@ -30,6 +31,7 @@ use lang_check::word_list_problem::WordListProblem;
 use lang_check::{checker::Diagnostic, checker::Severity, config, orchestrator, prose, rules};
 use orchestrator::Orchestrator;
 use serde::Serialize;
+use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -414,12 +416,18 @@ async fn handle_dictionary(
     }
 }
 
+/// The ignored findings, followed over what `fix` changes.
+struct FollowedIgnores {
+    store: IgnoreStore,
+    tracker: IgnoreTracker,
+}
+
 /// Suppression sources shared by every file the CLI visits.
 ///
 /// Bundled so the per-file functions take one parameter instead of two, and so the
 /// `SuppressionContext` is built in exactly one place.
 struct CliSuppression {
-    ignores: IgnoreStore,
+    ignores: RefCell<FollowedIgnores>,
     dictionary: Dictionary,
     morphology: Option<AffixAnalyzer>,
     names: Option<NameFilter>,
@@ -454,7 +462,10 @@ impl CliSuppression {
         });
 
         Self {
-            ignores,
+            ignores: RefCell::new(FollowedIgnores {
+                store: ignores,
+                tracker: IgnoreTracker::default(),
+            }),
             dictionary,
             morphology: config.affix_analyzer(),
             names: config.name_filter(&NameConfig::default()),
@@ -462,10 +473,27 @@ impl CliSuppression {
         }
     }
 
-    const fn context<'a>(&'a self, directives: &'a InlineDirectives) -> SuppressionContext<'a> {
+    /// The ignores that apply to `text`, where `found` was found before anything was
+    /// hidden. What `fix` changes beside an ignored finding does not bring it back.
+    fn ignores_for(&self, path: &Path, text: &str, found: &[Diagnostic]) -> IgnoreStore {
+        let mut ignores = self.ignores.borrow_mut();
+        let FollowedIgnores { store, tracker } = &mut *ignores;
+        let document = path.to_string_lossy();
+        let carried = tracker.follow(&document, text, found, &(0..text.len()), store);
+        if !carried.is_empty() {
+            store.carry(&carried);
+        }
+        store.clone()
+    }
+
+    const fn context<'a>(
+        &'a self,
+        directives: &'a InlineDirectives,
+        ignores: &'a IgnoreStore,
+    ) -> SuppressionContext<'a> {
         // Without `..`, so that a source added later is not forgotten here.
         SuppressionContext {
-            ignore: Some(&self.ignores),
+            ignore: Some(ignores),
             dictionary: Some(&self.dictionary),
             morphology: self.morphology.as_ref(),
             names: self.names.as_ref(),
@@ -636,7 +664,8 @@ async fn visible_findings(
 ) -> Result<(Vec<prose::ProseRange>, Vec<Diagnostic>)> {
     if let Some(mut said) = too_large(orchestrator.get_config(), text) {
         let directives = InlineDirectives::parse(text);
-        retain_visible(&mut said, text, &suppression.context(&directives));
+        let ignores = suppression.ignores.borrow().store.clone();
+        retain_visible(&mut said, text, &suppression.context(&directives, &ignores));
         return Ok((Vec::new(), said));
     }
     let ranges = prose::extract_with_fallback(
@@ -656,17 +685,25 @@ async fn visible_findings(
         .await?;
     let directives = InlineDirectives::parse(text);
 
+    let mut by_engines = Vec::new();
+    for (range, mut diagnostics) in ranges.iter().zip(batch) {
+        range.adopt_diagnostics(text, lang, &mut diagnostics);
+        by_engines.extend(diagnostics);
+    }
+    let ignores = suppression.ignores_for(path, text, &by_engines);
+    retain_visible(
+        &mut by_engines,
+        text,
+        &suppression.context(&directives, &ignores),
+    );
+
     let mut found = bad_directives(orchestrator.get_config(), text);
     retain_visible(
         &mut found,
         text,
-        &suppression.context(&InlineDirectives::default()),
+        &suppression.context(&InlineDirectives::default(), &ignores),
     );
-    for (range, mut diagnostics) in ranges.iter().zip(batch) {
-        range.adopt_diagnostics(text, lang, &mut diagnostics);
-        retain_visible(&mut diagnostics, text, &suppression.context(&directives));
-        found.extend(diagnostics);
-    }
+    found.extend(by_engines);
     Ok((ranges, found))
 }
 
@@ -991,7 +1028,9 @@ async fn fix_file(
 
     // Written before it is reported: a reader that has gone ends the run.
     if total_fixes > 0 {
-        fs::write(path, text)?;
+        fs::write(path, &text)?;
+        // The last changes were not followed by a check.
+        suppression.ignores_for(path, &text, &[]);
     }
 
     if skipped > 0 {

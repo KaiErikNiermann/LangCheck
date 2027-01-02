@@ -1615,3 +1615,56 @@ fn a_directive_that_does_nothing_is_reported_once() {
     child.kill().ok();
     assert_eq!(together, expected);
 }
+
+/// The words reported in `text`.
+fn words_reported(child: &mut Child, id: u64, text: &str, path: &str) -> Vec<String> {
+    check(child, id, text, None, Some(path))
+        .diagnostics
+        .iter()
+        .map(|d| text[d.start_byte as usize..d.end_byte as usize].to_string())
+        .collect()
+}
+
+#[test]
+fn an_ignored_finding_stays_ignored_while_the_text_beside_it_changes() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join(".languagecheck.yaml"), "").unwrap();
+    let path = dir.path().join("a.md");
+    let path = path.to_str().unwrap();
+    let mut child = server();
+    initialize(&mut child, dir.path(), &dir.path().join("index.db"));
+
+    let text = "We recieve mail and teh parcels.";
+    let answer = check(&mut child, 10, text, None, Some(path));
+    let first = &answer.diagnostics[0];
+    let ignore = request::Payload::Ignore(lang_check::checker::IgnoreRequest {
+        message: first.message.clone(),
+        text: text.into(),
+        start_byte: first.start_byte,
+        end_byte: first.end_byte,
+        ..Default::default()
+    });
+    ask(&mut child, 11, ignore);
+    assert_eq!(words_reported(&mut child, 12, text, path), ["teh"]);
+
+    // A fix, then words typed by hand; the same slip elsewhere is another finding.
+    for (id, text, reported) in [
+        (13, "We recieve mail and the parcels.", &[][..]),
+        (14, "They recieve big mail and the parcels.", &[]),
+        (
+            15,
+            "They recieve big mail and the parcels they recieve.",
+            &["recieve"],
+        ),
+    ] {
+        assert_eq!(words_reported(&mut child, id, text, path), reported);
+    }
+    child.kill().ok();
+
+    // Kept for the next session, which has not seen any of it happen.
+    let mut child = server();
+    initialize(&mut child, dir.path(), &dir.path().join("index.db"));
+    let text = "They recieve big mail and the parcels.";
+    assert_eq!(words_reported(&mut child, 16, text, path), [] as [&str; 0]);
+    child.kill().ok();
+}

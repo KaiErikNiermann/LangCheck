@@ -533,13 +533,18 @@ impl Backend {
             warn!(uri = %uri, "Check error: {e}");
             Vec::new()
         });
+        let mut found = Vec::new();
         for (range, mut diags) in ranges.iter().zip(batch) {
             range.adopt_diagnostics(text, canonical, &mut diags);
-
-            retain_visible(&mut diags, text, &state.suppression(&directives));
-
-            all_diagnostics.extend(diags.iter().map(|d| to_lsp_diagnostic(text, d)));
+            found.extend(diags);
         }
+        let ignores = self
+            .state
+            .ignores_for(uri.as_str(), text, &found, &(0..text.len()))
+            .await;
+        let context = state.suppression(&directives).with_ignore(&ignores);
+        retain_visible(&mut found, text, &context);
+        all_diagnostics.extend(found.iter().map(|d| to_lsp_diagnostic(text, d)));
 
         self.client
             .publish_diagnostics(uri.clone(), all_diagnostics, None)
