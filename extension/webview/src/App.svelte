@@ -38,6 +38,9 @@
   let allDone = $state(false);
   let scope: Scope = $state('file');
   let filesWithIssues = $state(0);
+  /** How many files of the workspace were not checked yet, and whether they are being checked. */
+  let unchecked = $state(0);
+  let checkingRest = $state(false);
   /** The config key that leaves the file out, if one does. */
   let rejectedBy: string | null = $state(null);
   let help: HTMLDialogElement;
@@ -105,7 +108,7 @@
           scope = message.payload;
           break;
         case 'setWorkspaceProgress':
-          filesWithIssues = message.payload.filesWithIssues;
+          ({ filesWithIssues, unchecked, checking: checkingRest } = message.payload);
           break;
       }
     });
@@ -393,6 +396,11 @@
     <div class="all-done">
       {#if rejectedBy !== null}
         <div class="all-done-text">This file is not checked: "{rejectedBy}" in the config leaves it out.</div>
+      {:else if scope === 'workspace' && checkingRest}
+        <div class="all-done-text">Checking the other files of the workspace...</div>
+      {:else if scope === 'workspace' && unchecked > 0}
+        <div class="all-done-text">No more issues in the files checked so far. Not checked yet: {unchecked}</div>
+        <button class="nav-btn" onclick={() => vscode.postMessage({ type: 'checkRest' })} type="button">Check the rest</button>
       {:else}
         <div class="all-done-icon">&#10024;</div>
         <div class="all-done-text">{scope === 'workspace' ? 'All done! No more issues across the workspace.' : 'All done! No more issues to fix.'}</div>

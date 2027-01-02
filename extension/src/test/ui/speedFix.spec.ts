@@ -81,6 +81,8 @@ test('a narrow panel keeps the ? button and hides the rest of the legend', async
 
 test('nothing in the header overlaps, down to the narrowest panel', async () => {
     window = await launchVSCode('uiSpeedFix', 'grammar.md');
+    // This file alone, so that workspace scope has none left after it.
+    fs.appendFileSync(path.join(window.workspace, '.languagecheck.yaml'), 'include: [grammar.md]\n');
     await waitForSquiggles(window.page);
     const panel = await openSpeedFix(window.page);
     const header = panel.locator('.header');

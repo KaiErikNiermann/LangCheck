@@ -5,6 +5,8 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 
 import type { CheckResults } from '../../checking/results';
+import { Debouncer } from '../../checking/scheduler';
+import type { WorkspaceFileSource } from '../../checking/fileSource';
 import { COMMANDS, executeCommand } from '../../commands/ids';
 import { getSetting } from '../../config/settings';
 import { isSpelling, isStillThere, ruleIdOf, type ExtendedDiagnostic, type DiagId } from '../../diagnostics/diagnostic';
@@ -13,7 +15,7 @@ import type { DiagnosticStore } from '../../diagnostics/store';
 import { displayOriginalText, speedFixSuggestionLabel } from '../../shared/inlayLabels';
 import { createBesidePanel, webviewHtml } from './html';
 import type { SpeedFixDiagnostic, SpeedFixScope, WebviewToExtensionMessage } from './protocol';
-import { uriKey } from '../../shared/documents';
+import { uriKey, type UriKey } from '../../shared/documents';
 
 /** What the panel's buttons do, which belongs to the diagnostic actions, not to the panel. */
 export interface SpeedFixActions {
@@ -44,7 +46,16 @@ export interface SpeedFixDeps {
     readonly fixTarget: FixTarget;
     readonly results: Pick<CheckResults, 'rejectedBy'>;
     readonly actions: SpeedFixActions;
+    /** What workspace scope goes through. A web page cannot check its other files, and has none. */
+    readonly files?: SpeedFixFiles;
 }
+
+export interface SpeedFixFiles extends WorkspaceFileSource {
+    check(files: readonly vscode.Uri[]): Thenable<unknown>;
+}
+
+/** How long files that come and go are gathered into one listing, which walks the workspace. */
+const FILES_DELAY_MS = 500;
 
 /** Build the SpeedFix webview payload for one diagnostic, precomputing the
  *  display labels so all formatting lives in `inlayLabels`. */
@@ -86,6 +97,15 @@ export class SpeedFixPanel {
     private panelListeners: vscode.Disposable[] = [];
     /** File or workspace: whether finishing one document moves on to the next. */
     private scope: SpeedFixScope = 'file';
+    /** The files the config selects, as last listed in workspace scope. */
+    private selected: readonly vscode.Uri[] = [];
+    /** Counts the listings, so that a slow one does not replace a later one. */
+    private listing = 0;
+    private readonly debouncer = new Debouncer();
+    /** Whether the files not checked yet are being checked. */
+    private checkingRest = false;
+    /** Whether the next file is being opened, which findings that land meanwhile must not do again. */
+    private advancing = false;
 
     constructor(private readonly deps: SpeedFixDeps) {}
 
@@ -114,6 +134,7 @@ export class SpeedFixPanel {
                     // Track which file SpeedFix is targeting
                     const targetEditor = originEditor ?? vscode.window.activeTextEditor;
                     this.deps.fixTarget.uri = targetEditor ? uriKey(targetEditor.document.uri) : null;
+                    this.updateFiles();
                     // If we already have diagnostics, send them immediately
                     this.update();
                     // If no diagnostics exist yet, auto-run a check using the
@@ -166,6 +187,10 @@ export class SpeedFixPanel {
                 case 'setScope':
                     this.scope = message.payload;
                     this.update();
+                    if (this.scope === 'workspace') await this.checkRest();
+                    break;
+                case 'checkRest':
+                    await this.checkRest();
                     break;
                 case 'close':
                     this.panel?.dispose();
@@ -173,12 +198,14 @@ export class SpeedFixPanel {
             }
         }));
 
+        if (this.deps.files) this.panelListeners.push(this.deps.files.watch(() => this.updateFiles()));
         this.panelListeners.push(vscode.window.onDidChangeActiveTextEditor(editor => this.follow(editor)));
 
         // Ends with the panel, so it needs no disposing of its own.
         this.panel.onDidDispose(() => {
             this.panel = null;
             this.deps.fixTarget.uri = null;
+            this.debouncer.cancelAll();
             for (const listener of this.panelListeners) listener.dispose();
             this.panelListeners = [];
         });
@@ -200,6 +227,51 @@ export class SpeedFixPanel {
         if (findings) this.update();
     }
 
+    /** List the files again, soon: some came or went, or the config selects others. */
+    updateFiles(): void {
+        if (!this.panel || this.scope !== 'workspace') return;
+        this.debouncer.schedule('files', FILES_DELAY_MS, () => {
+            void this.listFiles().then(() => this.sendWorkspaceProgress());
+        });
+    }
+
+    private async listFiles(): Promise<void> {
+        const listing = ++this.listing;
+        let selected: readonly vscode.Uri[] = [];
+        try {
+            const files = await this.deps.files?.list();
+            if (files?.sorted) selected = files.selected;
+        } catch {
+            // The core went away. Its successor has the files listed again.
+        }
+        if (listing === this.listing) this.selected = selected;
+    }
+
+    /** The files the config selects that were not checked since it was last read. */
+    private unchecked(): vscode.Uri[] {
+        return this.selected.filter(uri => !this.deps.store.has(uriKey(uri)));
+    }
+
+    /**
+     * Check the files of the workspace that were not checked yet: only those
+     * with findings in the store are gone through.
+     */
+    private async checkRest(): Promise<void> {
+        if (!this.deps.files || this.checkingRest) return;
+        this.checkingRest = true;
+        this.sendLoading(true);
+        try {
+            await this.listFiles();
+            this.sendWorkspaceProgress();
+            const files = this.unchecked();
+            if (files.length > 0) await this.deps.files.check(files);
+        } finally {
+            this.checkingRest = false;
+            this.sendLoading(false);
+            this.sendWorkspaceProgress();
+        }
+    }
+
     sendLoading(loading: boolean): void {
         this.panel?.webview.postMessage({ type: 'loading', payload: loading });
     }
@@ -209,9 +281,10 @@ export class SpeedFixPanel {
      *
      * In the group it is in: `Beside` is beside the active group, which is the
      * panel's own after a key pressed in it, and moved it one further each time.
+     * Not when it has the keyboard: taking it again loses a key pressed meanwhile.
      */
     reveal(): void {
-        this.panel?.reveal();
+        if (!this.panel?.active) this.panel?.reveal();
     }
 
     update(): void {
@@ -248,26 +321,51 @@ export class SpeedFixPanel {
             const fileName = path.basename(document.uri.fsPath);
             payload = findings.map((d, i) => toSpeedFixDiagnostic(d, this.deps.store.idOf(uri, i), document, fileName));
         }
+        // The findings last: without any, the panel says what the others tell it.
+        this.sendWorkspaceProgress();
         this.panel?.webview.postMessage({ type: 'setRejectedBy', payload: rejectedBy ?? null });
         this.panel?.webview.postMessage({ type: 'setDiagnostics', payload });
-        this.sendWorkspaceProgress();
     }
 
     /** In workspace mode, find and open the next file that has diagnostics. */
     private async advance(currentUri?: string): Promise<void> {
-        for (const [uriStr, diags] of this.deps.store) {
-            if (uriStr === currentUri || diags.length === 0) continue;
-
-            const uri = vscode.Uri.parse(uriStr);
-            const doc = await vscode.workspace.openTextDocument(uri);
-            await vscode.window.showTextDocument(doc, vscode.ViewColumn.One, false);
-            this.showFindings(doc, diags);
-            this.reveal();
-            return;
+        if (this.advancing) return;
+        this.advancing = true;
+        try {
+            for (const [uri, found] of [...this.deps.store]) {
+                if (uri === currentUri || found.length === 0) continue;
+                const document = await this.show(uri);
+                // What was found may be out of date by now, and the panel closed.
+                const findings = this.deps.store.get(uri);
+                if (!document || !findings?.length) continue;
+                this.showFindings(document, findings);
+                this.reveal();
+                // A fix is refused until the findings are known to be of this text.
+                if (!this.deps.store.isCurrent(document)) void this.deps.actions.check(document);
+                return;
+            }
+        } finally {
+            this.advancing = false;
         }
 
         // No more files with diagnostics — all done across workspace
         this.showFindings(undefined, []);
+    }
+
+    /**
+     * Open `uri` in the first group. Nothing when it cannot be: it may be gone since its check.
+     *
+     * The keyboard stays where it is, or the next key pressed in the panel would
+     * be typed into the document.
+     */
+    private async show(uri: UriKey): Promise<vscode.TextDocument | undefined> {
+        try {
+            const document = await vscode.workspace.openTextDocument(vscode.Uri.parse(uri));
+            await vscode.window.showTextDocument(document, vscode.ViewColumn.One, true);
+            return document;
+        } catch {
+            return undefined;
+        }
     }
 
     private sendWorkspaceProgress(): void {
@@ -278,7 +376,7 @@ export class SpeedFixPanel {
         }
         this.panel.webview.postMessage({
             type: 'setWorkspaceProgress',
-            payload: { filesWithIssues },
+            payload: { filesWithIssues, unchecked: this.unchecked().length, checking: this.checkingRest },
         });
     }
 }

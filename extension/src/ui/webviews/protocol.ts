@@ -21,6 +21,15 @@ export interface SpeedFixDiagnostic {
 
 export type SpeedFixScope = 'file' | 'workspace';
 
+/** How far workspace scope has come. */
+export interface SpeedFixProgress {
+    filesWithIssues: number;
+    /** How many of the files that the config selects were not checked yet. */
+    unchecked: number;
+    /** Whether they are being checked now. */
+    checking: boolean;
+}
+
 // Messages from extension → SpeedFix webview
 export type ExtensionToWebviewMessage =
     | { type: 'setDiagnostics'; payload: SpeedFixDiagnostic[] }
@@ -30,7 +39,7 @@ export type ExtensionToWebviewMessage =
     /** The config key that leaves the file out, sent before its empty list of findings. */
     | { type: 'setRejectedBy'; payload: string | null }
     | { type: 'setScope'; payload: SpeedFixScope }
-    | { type: 'setWorkspaceProgress'; payload: { filesWithIssues: number } };
+    | { type: 'setWorkspaceProgress'; payload: SpeedFixProgress };
 
 // Messages from SpeedFix webview → extension
 export type WebviewToExtensionMessage =
@@ -44,7 +53,9 @@ export type WebviewToExtensionMessage =
     | { type: 'next' }
     | { type: 'refresh' }
     | { type: 'close' }
-    | { type: 'setScope'; payload: SpeedFixScope };
+    | { type: 'setScope'; payload: SpeedFixScope }
+    /** Check the files of the workspace that were not checked yet. */
+    | { type: 'checkRest' };
 
 // ── Inspector ──
 

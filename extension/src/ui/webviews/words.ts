@@ -4,7 +4,7 @@
  */
 import * as vscode from 'vscode';
 
-import type { WorkspaceFiles } from '../../checking/workspaceFiles';
+import type { WorkspaceFileSource } from '../../checking/fileSource';
 import { COMMANDS, executeCommand } from '../../commands/ids';
 import { filePattern } from '../../config/filePatterns';
 import { parseFileScope } from '../../config/parsing';
@@ -19,11 +19,7 @@ export interface WordsDeps {
     readonly store: DiagnosticStore;
     /** The config's text, `''` without one. */
     readonly configText: () => string;
-    /** The files that can be checked, and a call for each time there may be others. */
-    readonly files: {
-        list(): Promise<WorkspaceFiles>;
-        watch(changed: () => void): vscode.Disposable;
-    };
+    readonly files: WorkspaceFileSource;
     readonly addWords: (words: readonly string[]) => Promise<AddedWords>;
 }
 

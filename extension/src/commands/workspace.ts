@@ -1,7 +1,8 @@
 /** Checking every file of the workspace, and going through the words that turns up. */
 import * as vscode from 'vscode';
 
-import { workspaceFiles, type SkippedFile, type WorkspaceFiles } from '../checking/workspaceFiles';
+import type { SkippedFile, WorkspaceFiles } from '../checking/fileSource';
+import { workspaceFiles } from '../checking/workspaceFiles';
 import type { App } from '../services';
 import { basename } from '../shared/paths';
 import { COMMANDS, type CommandHandlers } from './ids';

@@ -7,7 +7,7 @@ A fast, extensible grammar and style checker for Markdown, HTML, LaTeX, and more
 - **Instant local checking** — built-in Harper engine gives sub-second feedback with no network dependency
 - **Multi-engine support** — optionally add LanguageTool for deep grammar analysis, external tools like Vale, or custom WASM plugins
 - **Smart prose extraction** — tree-sitter parsing skips code blocks, math environments, and markup so you only get relevant diagnostics
-- **SpeedFix panel** — keyboard-driven batch review (`Alt+F`): press `1`–`9` for suggestions, `a` to add to dictionary, `i` to ignore, `Space` to skip
+- **SpeedFix panel** — keyboard-driven batch review (`Alt+F`): press `1`–`9` for suggestions, `a` to add to dictionary, `i` to ignore, `Space` to skip. In Workspace scope (`w`) it checks and goes through every file the config selects
 - **Inline suggestions** — inlay hints, ghost text completions, and quick-fix code actions
 - **Prose insights** — word count, sentence count, and readability index in the status bar
 - **Inspector** — debug view showing AST structure, extraction ranges, and check latency

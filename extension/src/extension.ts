@@ -18,7 +18,7 @@ import { Reloader } from './checking/reload';
 import { CheckTriggers } from './checking/triggers';
 import { watchWorkspaceFiles, workspaceFiles } from './checking/workspaceFiles';
 import { registerCommands } from './commands';
-import { COMMANDS, registerCommand } from './commands/ids';
+import { COMMANDS, executeCommand, registerCommand } from './commands/ids';
 import { ConfigStatusView } from './config/gutter';
 import { ConfigWatchers } from './config/watchers';
 import { bootstrapCore } from './core/binary';
@@ -60,8 +60,13 @@ export async function activate(context: vscode.ExtensionContext) {
     // of any kind: the core would read one it has no grammar for as Markdown.
     const checkFromPanel = (document: vscode.TextDocument): Promise<number> =>
         isCheckable(document) ? checker.check(document) : Promise.resolve(0);
+    const files = { list: () => workspaceFiles(core), watch: watchWorkspaceFiles };
     const speedFix: SpeedFixPanel = new SpeedFixPanel({
         context, store, results, fixTarget,
+        files: {
+            ...files,
+            check: uris => executeCommand(COMMANDS.checkFiles, uris.map(uri => vscode.workspace.asRelativePath(uri))),
+        },
         actions: speedFixActions(() => actions, () => ({ check: checkFromPanel })),
     });
     // What every diagnostics change refreshes, in this order.
@@ -69,7 +74,7 @@ export async function activate(context: vscode.ExtensionContext) {
     const words = new WordsPanel({
         context, store,
         configText: () => configState.seen.state === 'present' ? configState.seen.text : '',
-        files: { list: () => workspaceFiles(core), watch: watchWorkspaceFiles },
+        files,
         addWords: added => addWords(
             { core, store, suppression, checker }, added, vscode.window.visibleTextEditors.map(e => e.document).filter(d => isCheckable(d))),
     });
@@ -111,6 +116,7 @@ export async function activate(context: vscode.ExtensionContext) {
             inlayHintEmitter.fire();
             // Also after the config changed, which may select other files.
             words.updateFiles();
+            speedFix.updateFiles();
         },
     });
     const checker = new Checker({

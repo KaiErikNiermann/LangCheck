@@ -950,6 +950,8 @@ export interface WebviewPanel {
     readonly viewType: string;
     title: string;
     readonly visible: boolean;
+    /** Whether it has the keyboard, which the page cannot tell of another tab: never. */
+    readonly active: boolean;
     reveal(viewColumn?: ViewColumn, preserveFocus?: boolean): void;
     readonly onDidDispose: Event<void>;
     dispose(): void;
@@ -992,6 +994,7 @@ function webviewPanel(viewType: string, title: string, channel: WebviewChannel):
         get visible() {
             return open;
         },
+        active: false,
         webview: {
             html: '',
             options: {},
