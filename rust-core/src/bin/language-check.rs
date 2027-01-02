@@ -22,7 +22,9 @@ use lang_check::path_filter::PathFilter;
 use lang_check::selection::{files_under, select_files, under_root};
 use lang_check::sls::SchemaRegistry;
 use lang_check::suppression::{InlineDirectives, SuppressionContext, retain_visible};
-use lang_check::text_util::{line_start, list_lines, safe_prefix, safe_slice, snap_range};
+use lang_check::text_util::{
+    inserted_text, line_start, list_lines, safe_prefix, safe_slice, snap_range,
+};
 use lang_check::unknown_words::{UnknownWord, UnknownWords};
 use lang_check::word_list_problem::WordListProblem;
 use lang_check::{checker::Diagnostic, checker::Severity, config, orchestrator, prose, rules};
@@ -1066,8 +1068,10 @@ fn apply_fixes(
             continue;
         }
 
-        let start = d.start_byte as usize;
+        // An insertion goes in after the finding and leaves it as it is.
+        let inserted = inserted_text(&d.suggestions[0]);
         let end = d.end_byte as usize;
+        let start = inserted.map_or(d.start_byte as usize, |_| end);
 
         // Context-aware validation: verify the fix range is still within a prose range
         // (guards against offset drift from prior replacements in this pass)
@@ -1083,7 +1087,7 @@ fn apply_fixes(
         // Validate replacement doesn't alter the text in unexpected ways
         // (e.g. replacing across a boundary that now spans multiple words)
         let original = &text[lo..hi];
-        let replacement = d.suggestions[0].as_str();
+        let replacement = inserted.unwrap_or(&d.suggestions[0]);
         if original == replacement {
             continue;
         }

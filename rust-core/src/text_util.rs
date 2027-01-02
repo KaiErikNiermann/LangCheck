@@ -116,11 +116,31 @@ pub fn composed(text: &str) -> Cow<'_, str> {
     }
 }
 
+/// How a suggestion says that `text` goes in after the finding, where any other
+/// suggestion replaces it. [`inserted_text`] reads it back.
+#[must_use]
+pub fn insertion(text: &str) -> String {
+    format!("Insert \"{text}\"")
+}
+
+/// The text that `suggestion` inserts after the finding, or `None` for one that
+/// replaces it. Plugins and providers may write curly quotes.
+#[must_use]
+pub fn inserted_text(suggestion: &str) -> Option<&str> {
+    suggestion
+        .strip_prefix("Insert")?
+        .strip_prefix(char::is_whitespace)?
+        .trim_start()
+        .strip_prefix(['"', '\u{201c}'])?
+        .strip_suffix(['"', '\u{201d}'])
+        .filter(|text| !text.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        capitalized, line_start, list_lines, min_suggestion_distance, safe_prefix, safe_slice,
-        safe_suffix, snap_range,
+        capitalized, inserted_text, insertion, line_start, list_lines, min_suggestion_distance,
+        safe_prefix, safe_slice, safe_suffix, snap_range,
     };
 
     #[test]
@@ -128,6 +148,22 @@ mod tests {
         let text = "\u{feff}one\n\n# a comment\n  two words \r\n   # another\nlast";
         let lines: Vec<_> = list_lines(text).collect();
         assert_eq!(lines, [(1, "one"), (4, "two words"), (6, "last")]);
+    }
+
+    #[test]
+    fn an_insertion_is_told_from_a_replacement() {
+        assert_eq!(inserted_text(&insertion(",")), Some(","));
+        assert_eq!(inserted_text("Insert  \u{201c}, \u{201d}"), Some(", "));
+        for replacement in [
+            "",
+            "Insert",
+            "Insert it",
+            "Inserted \",\"",
+            "Insert \"\"",
+            "Insert \"",
+        ] {
+            assert_eq!(inserted_text(replacement), None, "{replacement}");
+        }
     }
 
     #[test]

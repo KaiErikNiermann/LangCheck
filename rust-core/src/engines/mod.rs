@@ -242,7 +242,7 @@ impl Engine for HarperEngine {
                         }
                         harper_core::linting::Suggestion::InsertAfter(chars) => {
                             let content: String = chars.into_iter().collect();
-                            format!("Insert \"{content}\"")
+                            crate::text_util::insertion(&content)
                         }
                         // Empty string replacement = delete the diagnostic range
                         harper_core::linting::Suggestion::Remove => String::new(),

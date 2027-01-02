@@ -34,7 +34,7 @@ use crate::orchestrator::Orchestrator;
 use crate::prose::{self, is_spelling_category};
 use crate::sls::SchemaRegistry;
 use crate::suppression::{InlineDirectives, retain_visible};
-use crate::text_util::{line_start, safe_prefix, safe_slice};
+use crate::text_util::{inserted_text, line_start, safe_prefix, safe_slice};
 use crate::workspace_state::SharedState;
 
 // ── LSP settings ────────────────────────────────────────────────────────────
@@ -710,15 +710,22 @@ impl LanguageServer for Backend {
             // Apply suggestion actions
             if let Some(suggestions) = obj.get("suggestions").and_then(|v| v.as_array()) {
                 for s in suggestions {
-                    if let Some(text) = s.as_str() {
+                    if let Some(suggestion) = s.as_str() {
+                        let inserted = inserted_text(suggestion);
                         let edit = TextEdit {
-                            range: diag.range,
-                            new_text: text.to_string(),
+                            range: inserted.map_or(diag.range, |_| Range {
+                                start: diag.range.end,
+                                end: diag.range.end,
+                            }),
+                            new_text: inserted.unwrap_or(suggestion).to_string(),
                         };
                         let mut changes = HashMap::new();
                         changes.insert(uri.clone(), vec![edit]);
                         actions.push(CodeActionOrCommand::CodeAction(CodeAction {
-                            title: format!("Replace with \"{text}\""),
+                            title: inserted.map_or_else(
+                                || format!("Replace with \"{suggestion}\""),
+                                |_| suggestion.to_string(),
+                            ),
                             kind: Some(CodeActionKind::QUICKFIX),
                             diagnostics: Some(vec![diag.clone()]),
                             edit: Some(WorkspaceEdit {

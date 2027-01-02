@@ -409,3 +409,56 @@ fn a_directive_that_does_nothing_is_reported() {
     let range = json!({"start": {"line": 0, "character": 5}, "end": {"line": 0, "character": 24}});
     assert_eq!(found[0]["range"], range);
 }
+
+/// The findings the server publishes next for `path`, as they are sent.
+fn published_findings(server: &Server, path: &Path) -> Vec<Value> {
+    let uri = file_uri(path);
+    let messages = server.until(|m| {
+        m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri.as_str()
+    });
+    messages.last().unwrap()["params"]["diagnostics"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+fn send_open(server: &mut Server, path: &Path, text: &str) -> Vec<Value> {
+    server.send(
+        &json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+            "textDocument": {
+                "uri": file_uri(path), "languageId": "markdown", "version": 1, "text": text,
+            },
+        }}),
+    );
+    published_findings(server, path)
+}
+
+/// The actions offered on `finding`.
+fn actions(server: &mut Server, id: u64, path: &Path, finding: &Value) -> Vec<Value> {
+    server.send(
+        &json!({"jsonrpc": "2.0", "id": id, "method": "textDocument/codeAction", "params": {
+            "textDocument": { "uri": file_uri(path) },
+            "range": finding["range"],
+            "context": { "diagnostics": [finding] },
+        }}),
+    );
+    let messages = server.until(|m| m["id"] == id);
+    messages.last().unwrap()["result"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn an_action_that_inserts_leaves_the_word_as_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.md");
+    let mut server = serve(dir.path(), "");
+    let found = send_open(&mut server, &path, "However we went to the shop.\n");
+    let offered = actions(&mut server, 7, &path, &found[0]);
+    assert_eq!(offered[0]["title"], "Insert \",\"");
+    let edit = &offered[0]["edit"]["changes"][file_uri(&path)][0];
+    let end = json!({ "line": 0, "character": 7 });
+    assert_eq!(edit["newText"], ",");
+    assert_eq!(edit["range"], json!({ "start": end, "end": end }));
+}

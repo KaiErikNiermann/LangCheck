@@ -91,3 +91,13 @@ fn an_unreadable_store_is_said_and_ignores_nothing() {
         "{said}"
     );
 }
+
+#[test]
+fn fix_inserts_what_is_missing_and_keeps_the_word_before_it() {
+    let dir = workspace();
+    std::fs::write(dir.path().join("doc.md"), "However we went to the shop.\n").unwrap();
+    let output = run(&dir, &["fix", "doc.md"]);
+    assert!(output.status.success(), "{output:?}");
+    let after = std::fs::read_to_string(dir.path().join("doc.md")).unwrap();
+    assert_eq!(after, "However, we went to the shop.\n");
+}
