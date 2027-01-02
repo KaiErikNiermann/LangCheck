@@ -31,10 +31,10 @@ use lang_check::word_list_problem::WordListProblem;
 use lang_check::{checker::Diagnostic, checker::Severity, config, orchestrator, prose, rules};
 use orchestrator::Orchestrator;
 use serde::Serialize;
-use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// What a shell reports for a program stopped by SIGPIPE: 128 and the signal's number.
 const OUTPUT_CLOSED: i32 = 141;
@@ -427,7 +427,7 @@ struct FollowedIgnores {
 /// Bundled so the per-file functions take one parameter instead of two, and so the
 /// `SuppressionContext` is built in exactly one place.
 struct CliSuppression {
-    ignores: RefCell<FollowedIgnores>,
+    ignores: Mutex<FollowedIgnores>,
     dictionary: Dictionary,
     morphology: Option<AffixAnalyzer>,
     names: Option<NameFilter>,
@@ -462,7 +462,7 @@ impl CliSuppression {
         });
 
         Self {
-            ignores: RefCell::new(FollowedIgnores {
+            ignores: Mutex::new(FollowedIgnores {
                 store: ignores,
                 tracker: IgnoreTracker::default(),
             }),
@@ -473,10 +473,14 @@ impl CliSuppression {
         }
     }
 
+    fn followed(&self) -> MutexGuard<'_, FollowedIgnores> {
+        self.ignores.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The ignores that apply to `text`, where `found` was found before anything was
     /// hidden. What `fix` changes beside an ignored finding does not bring it back.
     fn ignores_for(&self, path: &Path, text: &str, found: &[Diagnostic]) -> IgnoreStore {
-        let mut ignores = self.ignores.borrow_mut();
+        let mut ignores = self.followed();
         let FollowedIgnores { store, tracker } = &mut *ignores;
         let document = path.to_string_lossy();
         let carried = tracker.follow(&document, text, found, &(0..text.len()), store);
@@ -664,7 +668,7 @@ async fn visible_findings(
 ) -> Result<(Vec<prose::ProseRange>, Vec<Diagnostic>)> {
     if let Some(mut said) = too_large(orchestrator.get_config(), text) {
         let directives = InlineDirectives::parse(text);
-        let ignores = suppression.ignores.borrow().store.clone();
+        let ignores = suppression.followed().store.clone();
         retain_visible(&mut said, text, &suppression.context(&directives, &ignores));
         return Ok((Vec::new(), said));
     }
