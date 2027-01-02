@@ -67,7 +67,7 @@ test('a narrow panel keeps the ? button and hides the rest of the legend', async
     await waitForSquiggles(window.page);
     // Only the two editors share the window, so its width sets the panel's.
     // Before the panel opens: with it focused, the palette's keys reach it.
-    await runCommand(window.page, 'View: Close Secondary Side Bar');
+    await runCommand(window.page, 'View: Toggle Secondary Side Bar Visibility');
     await runCommand(window.page, 'View: Close Primary Side Bar');
     await resize(1600);
     const panel = await openSpeedFix(window.page);

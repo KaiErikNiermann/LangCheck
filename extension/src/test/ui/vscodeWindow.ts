@@ -85,6 +85,8 @@ export async function runCommand(page: Page, title: string): Promise<void> {
     // and what is typed before the palette has focus goes to the webview.
     await page.locator('.quick-input-widget input:focus').waitFor();
     await page.keyboard.type(title);
+    // Enter does nothing while the list is still being searched.
+    await page.locator('.quick-input-widget .monaco-list-row.focused', { hasText: title }).waitFor();
     await page.keyboard.press('Enter');
 }
 

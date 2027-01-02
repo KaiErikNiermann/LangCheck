@@ -42,7 +42,7 @@ test('a narrow panel scrolls its tabs rather than squeezing or clipping them', a
     window = await launchVSCode('uiInspector', 'doc.md');
     await waitForSquiggles(window.page);
     // Before the panel opens: with it focused, the palette's keys reach it.
-    await runCommand(window.page, 'View: Close Secondary Side Bar');
+    await runCommand(window.page, 'View: Toggle Secondary Side Bar Visibility');
     await runCommand(window.page, 'View: Close Primary Side Bar');
     await window.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(700, 700));
     const panel = await openInspector(window.page);
