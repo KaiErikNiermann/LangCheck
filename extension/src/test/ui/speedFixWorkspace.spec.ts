@@ -5,6 +5,7 @@
  * drafts/c.md have one misspelling each, and docs/clean.md has none.
  */
 import { expect, test, type FrameLocator } from '@playwright/test';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import { launchVSCode, openSpeedFix, runCommand, waitForSquiggles, type LaunchOptions, type VSCodeWindow } from './vscodeWindow';
@@ -60,4 +61,13 @@ test('it follows a switch to another file', async () => {
     await expect(word(panel)).toHaveText('beleive');
     await tab('a.md').click();
     await expect(word(panel)).toHaveText('recieve');
+});
+
+test('a file the config leaves out is said not to be checked', async () => {
+    window = await launchVSCode('uiSpeedFixWorkspace', 'drafts/c.md');
+    const panel = await openSpeedFix(window.page);
+    await expect(done(panel)).toHaveText('This file is not checked: "include" in the config leaves it out.', { timeout: 30_000 });
+    // Checked from then on, once the config selects it.
+    fs.writeFileSync(path.join(window.workspace, '.languagecheck.yaml'), 'engines:\n  harper: true\n');
+    await expect(word(panel)).toHaveText('seperate', { timeout: 30_000 });
 });

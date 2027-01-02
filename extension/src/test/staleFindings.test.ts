@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type * as vscode from 'vscode';
 
+import { CheckResults } from '../checking/results';
 import { DiagnosticActions, type DiagnosticActionDeps } from '../diagnostics/actions';
 import { isStillThere, type ExtendedDiagnostic } from '../diagnostics/diagnostic';
 import { FixTarget } from '../diagnostics/fixTarget';
@@ -27,7 +28,8 @@ function speedFix(document: vscode.TextDocument, diagnostic: ExtendedDiagnostic)
     const panel = new SpeedFixPanel({
         context: { extensionPath: '/ext', extension: { packageJSON: {} } } as unknown as vscode.ExtensionContext,
         store, fixTarget,
-        actions: { applyFix: () => Promise.resolve(), ignore: () => Promise.resolve(), check: () => Promise.resolve(0) },
+        results: new CheckResults(),
+            actions: { applyFix: () => Promise.resolve(), ignore: () => Promise.resolve(), check: () => Promise.resolve(0) },
     });
     store.onChange(() => panel.update());
     panel.open();

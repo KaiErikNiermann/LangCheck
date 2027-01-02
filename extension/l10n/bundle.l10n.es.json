@@ -145,5 +145,6 @@
   "Always left out, such as those in node_modules: {0}": "Siempre omitidos, como los de node_modules: {0}",
   "This checks {0} files. The config excludes {1} of them.": "Esto comprueba {0} archivos. La configuración excluye {1} de ellos.",
   "The config still excludes files you ticked, so later checks leave them out again: {0}": "La configuración sigue excluyendo archivos marcados, así que las próximas comprobaciones los omitirán de nuevo: {0}",
-  "Cancel": "Cancelar"
+  "Cancel": "Cancelar",
+  "This file is not checked: \"{0}\" in the config leaves it out.": "Este archivo no se comprueba: \"{0}\" en la configuración lo deja fuera."
 }

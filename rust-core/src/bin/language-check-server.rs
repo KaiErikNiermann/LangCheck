@@ -596,9 +596,13 @@ async fn main() -> Result<()> {
                         state.selects(path)
                             || (req.set_exclude_aside && state.only_own_exclude_rejects(path))
                     };
-                    if place.is_some_and(|path| !checks(&path)) {
+                    if let Some(path) = place.filter(|path| !checks(path)) {
                         debug!(id = request_id, file = ?file_path, document = ?document_path, "CheckProse: not selected by config");
-                        break 'check Some(response::Payload::CheckProse(CheckResponse::default()));
+                        let rejected_by = state.rejected_by(&path).map_or("", RejectedBy::key);
+                        break 'check Some(response::Payload::CheckProse(CheckResponse {
+                            rejected_by: rejected_by.into(),
+                            ..Default::default()
+                        }));
                     }
 
                     if let Some(mut said) =
@@ -895,6 +899,7 @@ async fn main() -> Result<()> {
                                 extraction: Some(extraction_info),
                                 engine_health,
                                 window: req.window,
+                                rejected_by: String::new(),
                             }))
                         }
                         Err(e) => Some(error_payload(format!("Extraction error: {e}"))),

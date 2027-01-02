@@ -177,6 +177,7 @@ export function startClient(context: vscode.ExtensionContext, connection: CoreCl
     const speedFix: SpeedFixPanel = new SpeedFixPanel({
         context,
         store,
+        results,
         fixTarget,
         actions: speedFixActions(
             () => actions,

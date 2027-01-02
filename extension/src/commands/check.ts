@@ -5,11 +5,12 @@ import type { Checker, CheckOutcome } from '../checking/checker';
 import type { CheckResults } from '../checking/results';
 import type { InspectorPanel } from '../ui/webviews/inspector';
 import type { SpeedFixPanel } from '../ui/webviews/speedFix';
+import { uriKey } from '../shared/documents';
 import { COMMANDS, type CommandHandlers } from './ids';
 
 /** What the check and panel commands use: VS Code's App provides it, and so does the web extension. */
 export interface CheckCommandDeps {
-    readonly results: Pick<CheckResults, 'servedFromCache'>;
+    readonly results: Pick<CheckResults, 'servedFromCache' | 'rejectedBy'>;
     readonly checker: Pick<Checker, 'check'>;
     readonly speedFix: Pick<SpeedFixPanel, 'open'>;
     readonly inspector: Pick<InspectorPanel, 'open'>;
@@ -24,7 +25,10 @@ export function checkCommands(app: CheckCommandDeps) {
             if (!editor) return undefined;
             const result = await checker.check(editor.document);
             // Show feedback when invoked manually
-            if (result === 0) {
+            const rejectedBy = results.rejectedBy.get(uriKey(editor.document.uri));
+            if (rejectedBy !== undefined) {
+                vscode.window.showInformationMessage(vscode.l10n.t('This file is not checked: "{0}" in the config leaves it out.', rejectedBy));
+            } else if (result === 0) {
                 vscode.window.showInformationMessage(vscode.l10n.t('No language issues found.'));
             } else if (result > 0) {
                 vscode.window.showInformationMessage(vscode.l10n.t('Found {0} issue(s).', result));

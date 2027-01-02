@@ -38,6 +38,8 @@
   let allDone = $state(false);
   let scope: Scope = $state('file');
   let filesWithIssues = $state(0);
+  /** The config key that leaves the file out, if one does. */
+  let rejectedBy: string | null = $state(null);
   let help: HTMLDialogElement;
   let actionList: HTMLElement | undefined = $state();
 
@@ -85,6 +87,9 @@
           if (!sameFinding(shown, diagnostics[currentIndex])) selectedAction = 0;
           break;
         }
+        case 'setRejectedBy':
+          rejectedBy = message.payload;
+          break;
         case 'setLowResource':
           // Another number of suggestions shown gives the actions other places.
           if (lowResource !== message.payload) selectedAction = 0;
@@ -386,8 +391,12 @@
   {#if allDone && diagnostics.length === 0}
     <!-- All done state -->
     <div class="all-done">
-      <div class="all-done-icon">&#10024;</div>
-      <div class="all-done-text">{scope === 'workspace' ? 'All done! No more issues across the workspace.' : 'All done! No more issues to fix.'}</div>
+      {#if rejectedBy !== null}
+        <div class="all-done-text">This file is not checked: "{rejectedBy}" in the config leaves it out.</div>
+      {:else}
+        <div class="all-done-icon">&#10024;</div>
+        <div class="all-done-text">{scope === 'workspace' ? 'All done! No more issues across the workspace.' : 'All done! No more issues to fix.'}</div>
+      {/if}
       <button class="nav-btn" onclick={() => vscode.postMessage({ type: 'close' })} type="button">
         <kbd class="key-badge">Esc</kbd> Close
       </button>

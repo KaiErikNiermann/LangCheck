@@ -4,6 +4,7 @@
 import * as path from 'path';
 import * as vscode from 'vscode';
 
+import type { CheckResults } from '../../checking/results';
 import { COMMANDS, executeCommand } from '../../commands/ids';
 import { getSetting } from '../../config/settings';
 import { isSpelling, isStillThere, ruleIdOf, type ExtendedDiagnostic, type DiagId } from '../../diagnostics/diagnostic';
@@ -41,6 +42,7 @@ export interface SpeedFixDeps {
     readonly context: vscode.ExtensionContext;
     readonly store: DiagnosticStore;
     readonly fixTarget: FixTarget;
+    readonly results: Pick<CheckResults, 'rejectedBy'>;
     readonly actions: SpeedFixActions;
 }
 
@@ -231,11 +233,14 @@ export class SpeedFixPanel {
             return;
         }
 
-        this.showFindings(undefined, []);
+        this.showFindings(undefined, [], editor && this.deps.results.rejectedBy.get(uriKey(editor.document.uri)));
     }
 
-    /** Send the panel the findings of `document`, which its fixes are then applied to. */
-    private showFindings(document: vscode.TextDocument | undefined, findings: readonly ExtendedDiagnostic[]): void {
+    /**
+     * Send the panel the findings of `document`, which its fixes are then applied to.
+     * Without any, `rejectedBy` says which config key leaves the file out.
+     */
+    private showFindings(document: vscode.TextDocument | undefined, findings: readonly ExtendedDiagnostic[], rejectedBy?: string): void {
         let payload: SpeedFixDiagnostic[] = [];
         if (document) {
             const uri = uriKey(document.uri);
@@ -243,6 +248,7 @@ export class SpeedFixPanel {
             const fileName = path.basename(document.uri.fsPath);
             payload = findings.map((d, i) => toSpeedFixDiagnostic(d, this.deps.store.idOf(uri, i), document, fileName));
         }
+        this.panel?.webview.postMessage({ type: 'setRejectedBy', payload: rejectedBy ?? null });
         this.panel?.webview.postMessage({ type: 'setDiagnostics', payload });
         this.sendWorkspaceProgress();
     }

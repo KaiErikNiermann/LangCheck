@@ -1545,7 +1545,8 @@ fn a_provider_runs_in_the_workspace_and_its_script_is_followed() {
 }
 
 /// Someone can ask for one check of what their `exclude` leaves out. That
-/// reaches no further: not into `node_modules`, and not past `include`.
+/// reaches no further: not into `node_modules`, and not past `include`. Where
+/// nothing is checked, the answer says which key is why.
 #[test]
 fn only_the_configs_own_exclude_can_be_set_aside_for_a_check() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -1567,18 +1568,26 @@ fn only_the_configs_own_exclude_can_be_set_aside_for_a_check() {
         });
         match ask(&mut child, id, request).payload {
             Some(response::Payload::CheckProse(answer)) => {
-                !rules_at(&answer, text, "recieve").is_empty()
+                let any = !rules_at(&answer, text, "recieve").is_empty();
+                (any, answer.rejected_by)
             }
             other => panic!("{other:?}"),
         }
     };
-    assert!(found(10, "docs/a.md", false));
-    assert!(!found(11, "docs/drafts/b.md", false));
-    assert!(found(12, "docs/drafts/b.md", true));
-    assert!(!found(13, "node_modules/p/c.md", true));
-    assert!(!found(14, "notes/d.md", true));
+    let checked = (true, String::new());
+    let turned_away = |by: &str| (false, by.to_string());
+    assert_eq!(found(10, "docs/a.md", false), checked);
+    assert_eq!(found(11, "docs/drafts/b.md", false), turned_away("exclude"));
+    assert_eq!(found(12, "docs/drafts/b.md", true), checked);
+    assert_eq!(
+        found(13, "node_modules/p/c.md", true),
+        turned_away("exclude")
+    );
+    assert_eq!(found(14, "notes/d.md", true), turned_away("include"));
     // It held for that one check.
-    assert!(!found(15, "docs/drafts/b.md", false));
+    assert_eq!(found(15, "docs/drafts/b.md", false), turned_away("exclude"));
+    // No key turns the config away. It is never checked.
+    assert_eq!(found(16, ".languagecheck.yaml", false), turned_away(""));
     child.kill().ok();
 }
 

@@ -61,7 +61,7 @@ export async function activate(context: vscode.ExtensionContext) {
     const checkFromPanel = (document: vscode.TextDocument): Promise<number> =>
         isCheckable(document) ? checker.check(document) : Promise.resolve(0);
     const speedFix: SpeedFixPanel = new SpeedFixPanel({
-        context, store, fixTarget,
+        context, store, results, fixTarget,
         actions: speedFixActions(() => actions, () => ({ check: checkFromPanel })),
     });
     // What every diagnostics change refreshes, in this order.

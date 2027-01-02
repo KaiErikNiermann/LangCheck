@@ -58,16 +58,28 @@ impl WorkspaceState {
             .is_none_or(|root| self.config.checks(path, root))
     }
 
+    /// The config key that turns the file at `path` away, if one does.
+    ///
+    /// None does for a config file: it is never checked, whatever they say.
+    #[must_use]
+    pub fn rejected_by(&self, path: &Path) -> Option<RejectedBy> {
+        let root = self
+            .root
+            .as_ref()
+            .filter(|_| !Config::is_config_file(path))?;
+        PathFilter::new(&self.config, root).rejected_by(path)
+    }
+
     /// Whether the config's own `exclude` is all that keeps the file at `path`
     /// from being checked. A check asked for by hand can set that aside.
     #[must_use]
     pub fn only_own_exclude_rejects(&self, path: &Path) -> bool {
-        self.root.as_ref().is_some_and(|root| {
-            PathFilter::new(&self.config, root).rejected_by(path) == Some(RejectedBy::Exclude)
-                && OwnExcludes::new(&self.config, root)
+        self.rejected_by(path) == Some(RejectedBy::Exclude)
+            && self.root.as_ref().is_some_and(|root| {
+                OwnExcludes::new(&self.config, root)
                     .covering(path)
                     .is_some()
-        })
+            })
     }
 
     /// What a check of `text`, read as `language`, depends on, for looking a stored

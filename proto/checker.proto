@@ -197,6 +197,9 @@ message CheckResponse {
   // A core older than windows ignores the field and checks everything: an
   // answer without it is a whole check, whatever was asked.
   optional ByteWindow window = 5;
+  // The config key that turned the file away, when that is why nothing was
+  // checked: "include", "exclude" or "file_types". Empty for a file that was.
+  string rejected_by = 6;
 }
 
 message EngineHealth {

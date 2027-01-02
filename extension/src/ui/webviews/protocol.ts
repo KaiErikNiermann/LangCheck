@@ -27,6 +27,8 @@ export type ExtensionToWebviewMessage =
     | { type: 'setLowResource'; payload: boolean }
     | { type: 'loading'; payload: boolean }
     | { type: 'allDone' }
+    /** The config key that leaves the file out, sent before its empty list of findings. */
+    | { type: 'setRejectedBy'; payload: string | null }
     | { type: 'setScope'; payload: SpeedFixScope }
     | { type: 'setWorkspaceProgress'; payload: { filesWithIssues: number } };
 

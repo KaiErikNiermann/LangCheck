@@ -60,6 +60,7 @@ describe('webview panels', () => {
         const store = new DiagnosticStore();
         const panel = new SpeedFixPanel({
             context: ctx, store, fixTarget: new FixTarget(store),
+            results: new CheckResults(),
             actions: { applyFix: () => Promise.resolve(), ignore: () => Promise.resolve(), check: () => Promise.resolve(0) },
         });
         expect(cycle(() => { panel.open(); }, 3)).toBe(3);

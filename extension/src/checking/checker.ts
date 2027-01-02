@@ -367,6 +367,10 @@ export class Checker {
                     version,
                 });
 
+                const rejectedBy = response.checkProse.rejectedBy ?? '';
+                if (rejectedBy === '') results.rejectedBy.delete(uriKey(document.uri));
+                else results.rejectedBy.set(uriKey(document.uri), rejectedBy);
+
                 const t3 = performance.now();
                 results.servedFromCache = response.checkProse.servedFromCache === true;
                 store.publishCheck(document.uri, shown, version);

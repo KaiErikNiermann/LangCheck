@@ -49,6 +49,8 @@ export class CheckResults {
      * check of them is not needed (windows.ts).
      */
     readonly checkedWhole = new Set<string>();
+    /** The config key that turned a document away at its last check, for those that were. */
+    readonly rejectedBy = new Map<string, string>();
     /**
      * Documents someone asked to have checked although the config's own
      * `exclude` turns them away. It holds until the config is read again, also
@@ -70,6 +72,7 @@ export class CheckResults {
         this.extraction.delete(uri);
         this.names.delete(uri);
         this.checkedWhole.delete(uri);
+        this.rejectedBy.delete(uri);
     }
 
     /** Forget what the checks said about each document, before a re-check under a new config. */
@@ -78,6 +81,7 @@ export class CheckResults {
         this.names.clear();
         // A new config rebuilds the core's engines, and their result cache with them.
         this.checkedWhole.clear();
+        this.rejectedBy.clear();
         this.excludeSetAside.clear();
     }
 }
