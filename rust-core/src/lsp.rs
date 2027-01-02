@@ -552,6 +552,39 @@ impl Backend {
     }
 }
 
+/// What `langCheck.ignoreDiagnostic` is asked about: a finding as it was published.
+#[derive(serde::Deserialize)]
+struct FindingToIgnore {
+    uri: Url,
+    message: String,
+    range: Range,
+}
+
+impl Backend {
+    async fn ignore(&self, finding: &FindingToIgnore) {
+        let Some(text) = self
+            .documents
+            .get(finding.uri.as_str())
+            .map(|document| document.text.clone())
+        else {
+            return;
+        };
+        let Range { start, end } = finding.range;
+        if let (Some(start), Some(end)) =
+            (position_to_byte(&text, start), position_to_byte(&text, end))
+        {
+            let fingerprint = DiagnosticFingerprint::new(&finding.message, &text, start, end);
+            let problem = self
+                .state
+                .update(|next| Arc::make_mut(&mut next.ignores).ignore(&fingerprint))
+                .await;
+            if let Some(problem) = problem {
+                self.warn_client(problem).await;
+            }
+        }
+    }
+}
+
 // ── LanguageServer impl ─────────────────────────────────────────────────────
 
 #[tower_lsp::async_trait]
@@ -767,6 +800,20 @@ impl LanguageServer for Backend {
                     }));
                 }
             }
+
+            actions.push(CodeActionOrCommand::CodeAction(CodeAction {
+                title: "Ignore this issue".into(),
+                kind: Some(CodeActionKind::QUICKFIX),
+                diagnostics: Some(vec![diag.clone()]),
+                command: Some(Command {
+                    title: "Ignore this issue".into(),
+                    command: "langCheck.ignoreDiagnostic".into(),
+                    arguments: Some(vec![serde_json::json!({
+                        "uri": uri, "message": diag.message, "range": diag.range,
+                    })]),
+                }),
+                ..Default::default()
+            }));
         }
 
         if actions.is_empty() {
@@ -796,30 +843,16 @@ impl LanguageServer for Backend {
                 }
             }
             "langCheck.ignoreDiagnostic" => {
-                if let Some(args) = params.arguments.first()
-                    && let Some(obj) = args.as_object()
-                {
-                    let message = obj
-                        .get("message")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default();
-                    let context = obj
-                        .get("context")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default();
-                    let start = obj
-                        .get("start_byte")
-                        .and_then(serde_json::Value::as_u64)
-                        .map_or(0, |v| v as usize);
-                    let end = obj
-                        .get("end_byte")
-                        .and_then(serde_json::Value::as_u64)
-                        .map_or(0, |v| v as usize);
-                    let fp = DiagnosticFingerprint::new(message, context, start, end);
-                    self.state
-                        .update(|next| Arc::make_mut(&mut next.ignores).ignore(&fp))
-                        .await;
+                let asked = params
+                    .arguments
+                    .into_iter()
+                    .next()
+                    .map(serde_json::from_value);
+                if let Some(Ok(asked)) = asked {
+                    self.ignore(&asked).await;
                     self.rediagnose_all().await;
+                } else {
+                    warn!("langCheck.ignoreDiagnostic without a finding to ignore");
                 }
             }
             _ => {}
@@ -1117,7 +1150,7 @@ mod tests {
         ] {
             assert_eq!(
                 titles_for("Größenwahnn", rule_id, "spelling.typo").await,
-                ["Add \"Größenwahnn\" to dictionary"],
+                ["Add \"Größenwahnn\" to dictionary", "Ignore this issue"],
                 "{rule_id}"
             );
         }
@@ -1132,7 +1165,7 @@ mod tests {
                 "style.unknown"
             )
             .await,
-            [] as [String; 0]
+            ["Ignore this issue"]
         );
     }
 }

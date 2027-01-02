@@ -260,4 +260,5 @@ vim.keymap.set("n", "<leader>q", vim.diagnostic.setloclist)
 ```
 
 Code actions (quickfixes) are available via `vim.lsp.buf.code_action()`
-on a diagnostic.
+on a diagnostic: its suggestions, adding the word to the dictionary, and
+ignoring this one finding.

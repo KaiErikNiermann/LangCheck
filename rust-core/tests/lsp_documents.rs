@@ -35,7 +35,8 @@ fn published(server: &Server, path: &Path, text: &str) -> Vec<String> {
     let messages = server.until(|m| {
         m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == uri.as_str()
     });
-    let lines: Vec<&str> = text.lines().collect();
+    // Positions count UTF-16 units.
+    let lines: Vec<Vec<u16>> = text.lines().map(|l| l.encode_utf16().collect()).collect();
     let at = |place: &Value| {
         let part = |name: &str| usize::try_from(place[name].as_u64().unwrap()).unwrap();
         (part("line"), part("character"))
@@ -47,7 +48,7 @@ fn published(server: &Server, path: &Path, text: &str) -> Vec<String> {
         .filter(|d| d["code"] == "spelling.typo")
         .map(|d| {
             let ((line, start), (_, end)) = (at(&d["range"]["start"]), at(&d["range"]["end"]));
-            lines[line][start..end].to_owned()
+            String::from_utf16(&lines[line][start..end]).unwrap()
         })
         .collect()
 }
@@ -447,6 +448,41 @@ fn actions(server: &mut Server, id: u64, path: &Path, finding: &Value) -> Vec<Va
         .as_array()
         .unwrap()
         .clone()
+}
+
+#[test]
+fn a_finding_can_be_ignored_and_stays_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.md");
+    let mut server = serve(dir.path(), "");
+    // Positions count UTF-16 units and the core counts bytes.
+    let text = "At the café we recieve mail and teh parcels.\n";
+    let found = send_open(&mut server, &path, text);
+    let offered = actions(&mut server, 7, &path, &found[0]);
+    let ignore = offered
+        .iter()
+        .find(|a| a["title"] == "Ignore this issue")
+        .expect("an action to ignore it");
+    server.send(
+        &json!({"jsonrpc": "2.0", "id": 8, "method": "workspace/executeCommand", "params": {
+            "command": ignore["command"]["command"],
+            "arguments": ignore["command"]["arguments"],
+        }}),
+    );
+    assert_eq!(published(&server, &path, text), ["teh"]);
+
+    // The fix beside it, made in the editor.
+    let text = "At the café we recieve mail and the parcels.\n";
+    server.send(
+        &json!({"jsonrpc": "2.0", "method": "textDocument/didChange", "params": {
+            "textDocument": { "uri": file_uri(&path), "version": 2 },
+            "contentChanges": [{ "text": text }],
+        }}),
+    );
+    assert_eq!(published_findings(&server, &path), [] as [Value; 0]);
+
+    let mut server = serve(dir.path(), "");
+    assert_eq!(send_open(&mut server, &path, text), [] as [Value; 0]);
 }
 
 #[test]
