@@ -37,6 +37,27 @@ describe('DiagnosticStore.resolve', () => {
         expect(store.resolve(store.idOf(key, 0), documentAt(3))?.diagnostic.message).toBe('b');
     });
 
+    it('follows an id over what actions remove and move, until a check finds something else', () => {
+        // SpeedFix goes on to the next finding at once: a second key names it
+        // by the list that the first one's action is about to replace.
+        const store = new DiagnosticStore();
+        const [a, b, c] = [finding('a'), finding('b'), finding('c')];
+        store.publishCheck(URI, [a, b, c], 3);
+        const ids = [0, 1, 2].map((i) => store.idOf(key, i));
+        store.write(key, URI, [b, c]);
+        const moved = finding('c, moved');
+        store.write(key, URI, [b, moved], { version: 4, from: [b, c] });
+        const resolved = ids.map((id) => store.resolve(id, documentAt(4)));
+        expect(resolved.map((r) => r?.diagnostic.message)).toEqual([undefined, 'b', 'c, moved']);
+        expect(store.holds(key, resolved[2]?.generation ?? -1)).toBe(true);
+        expect(resolved[2]?.index).toBe(1);
+
+        store.publishCheck(URI, [finding('b'), finding('c, moved')], 4);
+        expect(store.resolve(ids[2]!, documentAt(4))?.index).toBe(1);
+        store.publishCheck(URI, [finding('c, moved')], 4);
+        expect(store.resolve(ids[2]!, documentAt(4))).toBeUndefined();
+    });
+
     it('refuses an id from before a clear, and an index out of range', () => {
         const store = published();
         const before = store.idOf(key, 0);

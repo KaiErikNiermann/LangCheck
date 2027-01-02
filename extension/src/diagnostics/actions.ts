@@ -45,7 +45,7 @@ function suggestionChange(document: vscode.TextDocument, diagnostic: ExtendedDia
  * text the change was made to), the new ranges are in `document`, which
  * holds the text after it. The core's byte offsets shift with a finding
  * that moved, since the ignore fingerprint is taken at them. A finding the
- * change touched is dropped.
+ * change touched is dropped. `from` is what each was before.
  */
 function rebaseOver(
     diagnostics: readonly ExtendedDiagnostic[],
@@ -53,20 +53,21 @@ function rebaseOver(
     before: string,
     change: TextChange,
     document: vscode.TextDocument,
-): ExtendedDiagnostic[] {
+): { diagnostics: ExtendedDiagnostic[]; from: ExtendedDiagnostic[] } {
     const bytes = byteDelta(before, change);
-    return diagnostics.flatMap((d, i) => {
+    const moved = diagnostics.flatMap((d, i) => {
         const span = spans[i];
-        const moved = span === undefined ? undefined : rebaseSpan(span, change);
-        if (moved === undefined) return [];
+        const now = span === undefined ? undefined : rebaseSpan(span, change);
+        if (now === undefined) return [];
         const copy = Object.assign(Object.create(Object.getPrototypeOf(d) as object) as ExtendedDiagnostic, d);
-        copy.range = new vscode.Range(document.positionAt(moved.start), document.positionAt(moved.end));
-        if (moved !== span && d.coreStartByte !== undefined && d.coreEndByte !== undefined) {
+        copy.range = new vscode.Range(document.positionAt(now.start), document.positionAt(now.end));
+        if (now !== span && d.coreStartByte !== undefined && d.coreEndByte !== undefined) {
             copy.coreStartByte = coreByte(d.coreStartByte + bytes);
             copy.coreEndByte = coreByte(d.coreEndByte + bytes);
         }
-        return [copy];
+        return [{ now: copy, from: d }];
     });
+    return { diagnostics: moved.map((m) => m.now), from: moved.map((m) => m.from) };
 }
 
 export class DiagnosticActions {
@@ -196,7 +197,8 @@ export class DiagnosticActions {
             // the edit has the newer one, and the re-check below follows it.
             if (store.holds(uriStr, generation)) {
                 if (document.version === before.version + 1 && document.getText() === applyChange(before.text, change)) {
-                    store.write(uriStr, uri, rebaseOver(others, spans, before.text, change, document), document.version);
+                    const moved = rebaseOver(others, spans, before.text, change, document);
+                    store.write(uriStr, uri, moved.diagnostics, { version: document.version, from: moved.from });
                 } else {
                     store.write(uriStr, uri, others);
                 }

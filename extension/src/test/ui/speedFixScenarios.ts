@@ -14,7 +14,7 @@
 import type { Expect, FrameLocator, Locator } from '@playwright/test';
 
 /** The fixture documents, by file name in fixtures/uiSpeedFix. */
-export type SpeedFixFixture = 'apply.md' | 'dictionary.md' | 'grammar.md' | 'ignore.md' | 'markup.md' | 'rapid.md' | 'several.md';
+export type SpeedFixFixture = 'apply.md' | 'dictionary.md' | 'grammar.md' | 'ignore.md' | 'markup.md' | 'neighbours.md' | 'rapid.md' | 'several.md';
 
 export interface SpeedFixDriver {
     /** Open `fixture`, wait for its findings, open SpeedFix and give it the keyboard. */
@@ -158,6 +158,21 @@ export const SPEEDFIX_SCENARIOS: readonly SpeedFixScenario[] = [
             await new Promise((resolve) => setTimeout(resolve, RECHECK_SETTLE_MS));
             await expect(panel.locator('.all-done-text')).toBeVisible();
             expect(await driver.editorText()).toContain('recieve');
+        },
+    },
+    {
+        name: 'fixing the next finding does not bring back the one ignored before it',
+        async run(driver, expect) {
+            const panel = await driver.open('neighbours.md');
+            await expect(panel.locator('.error-text')).toHaveText('recieve');
+            await driver.press('i');
+            await expect(panel.locator('.error-text')).toHaveText('teh');
+            await driver.press('1');
+            // The line may be wrapped.
+            await expect.poll(async () => (await driver.editorText()).replaceAll(/\s+/gu, ' ')).toContain('We recieve mail and the parcels.');
+            await driver.press('r');
+            await new Promise((resolve) => setTimeout(resolve, RECHECK_SETTLE_MS));
+            await expect(panel.locator('.all-done-text')).toBeVisible();
         },
     },
     {
