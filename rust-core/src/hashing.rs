@@ -193,7 +193,7 @@ impl IgnoreStore {
     pub fn ignore(&mut self, fingerprint: &DiagnosticFingerprint) {
         self.ignored_fingerprints
             .insert(fingerprint.combined_hash());
-        self.persist_or_warn();
+        self.persist_or_warn(&HashSet::new());
     }
 
     #[must_use]
@@ -218,20 +218,28 @@ impl IgnoreStore {
             self.carried_fingerprints.remove(hash);
         }
         self.carried_fingerprints.extend(&moved.reached);
-        self.persist_or_warn();
+        self.persist_or_warn(&moved.left);
     }
 
-    fn persist_or_warn(&self) {
-        if let Err(e) = self.persist() {
+    fn persist_or_warn(&mut self, left: &HashSet<u64>) {
+        if let Err(e) = self.persist(left) {
             warn!("Failed to persist ignore store: {e}");
         }
     }
 
-    fn persist(&self) -> Result<()> {
+    /// Write the list, without the carried places that were `left`.
+    ///
+    /// Another editor may have the same workspace open and have saved to the file
+    /// since it was read, so what it holds now is taken in first.
+    fn persist(&mut self, left: &HashSet<u64>) -> Result<()> {
         let Some(path) = &self.persist_path else {
             return Ok(());
         };
 
+        let saved = IgnoreStoreData::read(path)?;
+        self.ignored_fingerprints.extend(saved.fingerprints);
+        self.carried_fingerprints
+            .extend(saved.carried.difference(left));
         let data = IgnoreStoreData {
             fingerprints: self.ignored_fingerprints.clone(),
             carried: self.carried_fingerprints.clone(),
@@ -358,6 +366,36 @@ mod tests {
         let at = text.find("recieve").unwrap();
         let fp = DiagnosticFingerprint::new("Did you mean “receive”?", text, at, at + 7);
         assert!(store.is_ignored(&fp), "{}", fp.combined_hash());
+    }
+
+    #[test]
+    fn two_editors_on_one_workspace_keep_each_others_ignores() {
+        let dir = tempfile::tempdir().unwrap();
+        let fingerprint = |text: &str| DiagnosticFingerprint::new("m", text, 0, 1);
+        let mut one = IgnoreStore::load(dir.path()).unwrap();
+        let mut two = IgnoreStore::load(dir.path()).unwrap();
+        one.ignore(&fingerprint("a one"));
+        two.ignore(&fingerprint("a two"));
+        one.ignore(&fingerprint("a three"));
+        let store = IgnoreStore::load(dir.path()).unwrap();
+        for text in ["a one", "a two", "a three"] {
+            assert!(store.is_ignored(&fingerprint(text)), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_list_that_became_unreadable_is_not_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = IgnoreStore::load(dir.path()).unwrap();
+        let path = dir.path().join(".languagecheck/ignores.json");
+        std::fs::create_dir(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "{\"fingerprints\": [1,").unwrap();
+        store.ignore(&DiagnosticFingerprint::new("m", "a one", 0, 1));
+        assert!(store.is_ignored(&DiagnosticFingerprint::new("m", "a one", 0, 1)));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "{\"fingerprints\": [1,"
+        );
     }
 
     #[test]
