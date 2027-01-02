@@ -283,7 +283,11 @@ impl Backend {
         let writing = self.state.writer().await;
         let mut next = (*writing.current()).clone();
         let (config, warning) = workspace_config(root, trusted);
-        if let Some(warning) = warning {
+        let (ignores, problem) = IgnoreStore::load_or_explain(root);
+        next.ignores = Arc::new(ignores);
+        let warnings: Vec<String> = warning.into_iter().chain(problem).collect();
+        if !warnings.is_empty() {
+            let warning = warnings.join("\n");
             warn!("{warning}");
             *self.pending_warning.lock().await = Some(warning);
         }
@@ -294,10 +298,6 @@ impl Backend {
         next.morphology = config.affix_analyzer().map(Arc::new);
         next.names = config.name_filter(&NameConfig::default()).map(Arc::new);
         info!(enabled = next.names.is_some(), "LSP: name detection");
-        match IgnoreStore::load(root) {
-            Ok(store) => next.ignores = Arc::new(store),
-            Err(e) => warn!("Could not load ignore store: {e}"),
-        }
         match SchemaRegistry::from_workspace(root) {
             Ok(schemas) => next.schemas = Arc::new(schemas),
             Err(e) => warn!("Could not load the SLS schemas: {e}"),

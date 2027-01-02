@@ -462,3 +462,17 @@ fn an_action_that_inserts_leaves_the_word_as_it_is() {
     assert_eq!(edit["newText"], ",");
     assert_eq!(edit["range"], json!({ "start": end, "end": end }));
 }
+
+#[test]
+fn an_unreadable_list_of_ignored_findings_is_said() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".languagecheck")).unwrap();
+    std::fs::write(dir.path().join(".languagecheck/ignores.json"), "{").unwrap();
+    let server = serve(dir.path(), "");
+    let messages = server.until(|m| m["method"] == "window/showMessage");
+    let said = messages.last().unwrap()["params"]["message"].to_string();
+    assert!(
+        said.contains("Could not read the ignored findings"),
+        "{said}"
+    );
+}

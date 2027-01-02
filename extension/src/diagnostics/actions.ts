@@ -13,9 +13,10 @@ import type { Logger } from '../shared/logger';
 import type { InspectorLog } from '../ui/inspectorLog';
 import type { SpeedFixPanel } from '../ui/webviews/speedFix';
 import { coreByte } from '../checking/offsets';
-import { addSuggestionEdit, ignoreRequest, insertedText, isSpellingOf, type DiagId, type ExtendedDiagnostic } from './diagnostic';
+import { addSuggestionEdit, insertedText, isSpellingOf, type DiagId, type ExtendedDiagnostic } from './diagnostic';
 import { applyChange, byteDelta, rebaseSpan, type Span, type TextChange } from './rebase';
 import type { FixTarget } from './fixTarget';
+import { ignoreFindings } from './ignore';
 import type { DiagnosticStore } from './store';
 import { findOpenDocument, offsetsOf, type UriKey, uriKey } from '../shared/documents';
 
@@ -228,7 +229,7 @@ export class DiagnosticActions {
                 inspectorLog.push('info', 'ignoreDiagnostic', `Ignoring "${ignoredText}" (${diagnostic.message})`);
                 // Send ignore request to core with full document text + original byte
                 // offsets so the fingerprint matches the one created during checkProse.
-                await core.client.sendRequest(ignoreRequest(diagnostic, editor.document, editor.document.getText()));
+                await ignoreFindings(core.client, [diagnostic], editor.document, editor.document.getText());
 
                 // Optimistic removal: remove the ignored diagnostic immediately,
                 // over the list this started from only (see applyFixNow).

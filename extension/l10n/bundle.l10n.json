@@ -12,6 +12,7 @@
   "Production release": "Production release",
   "Switched to {0} core": "Switched to {0} core",
   "Added \"{0}\" to dictionary": "Added \"{0}\" to dictionary",
+  "Ignored for this session only: {0}": "Ignored for this session only: {0}",
   "Failed to add word: {0}": "Failed to add word: {0}",
   "Select spell-check language": "Select spell-check language",
   "English (US)": "English (US)",

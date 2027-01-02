@@ -1668,3 +1668,50 @@ fn an_ignored_finding_stays_ignored_while_the_text_beside_it_changes() {
     assert_eq!(words_reported(&mut child, 16, text, path), [] as [&str; 0]);
     child.kill().ok();
 }
+
+#[test]
+fn an_unreadable_list_of_ignored_findings_is_said_and_kept() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join(".languagecheck.yaml"), "").unwrap();
+    std::fs::create_dir(dir.path().join(".languagecheck")).unwrap();
+    let list = dir.path().join(".languagecheck/ignores.json");
+    std::fs::write(&list, "{").unwrap();
+    let mut child = server();
+    let answer = initialize(&mut child, dir.path(), &dir.path().join("index.db"));
+    child.kill().ok();
+    assert!(
+        answer
+            .warnings
+            .iter()
+            .any(|w| w.contains("Could not read the ignored findings")),
+        "{:?}",
+        answer.warnings
+    );
+    assert_eq!(std::fs::read_to_string(&list).unwrap(), "{");
+}
+
+#[test]
+fn an_ignore_that_cannot_be_saved_is_said_and_holds_until_the_end() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join(".languagecheck.yaml"), "").unwrap();
+    let path = dir.path().join("a.md");
+    let path = path.to_str().unwrap();
+    let mut child = server();
+    initialize(&mut child, dir.path(), &dir.path().join("index.db"));
+    let text = "We recieve mail.";
+    let found = check(&mut child, 10, text, None, Some(path)).diagnostics;
+    // A folder stands where the list is written.
+    std::fs::create_dir_all(dir.path().join(".languagecheck/ignores.json")).unwrap();
+    let ignore = request::Payload::Ignore(lang_check::checker::IgnoreRequest {
+        message: found[0].message.clone(),
+        text: text.into(),
+        start_byte: found[0].start_byte,
+        end_byte: found[0].end_byte,
+        ..Default::default()
+    });
+    let answer = ask(&mut child, 11, ignore);
+    let said = format!("{answer:?}");
+    assert!(said.contains("could not be saved"), "{said}");
+    assert_eq!(words_reported(&mut child, 12, text, path), [] as [&str; 0]);
+    child.kill().ok();
+}

@@ -4,8 +4,9 @@ import * as vscode from 'vscode';
 import { deactivateRule } from '../config/edits';
 import { readConfigToEdit, resolveConfigForEdit, writeConfigText } from '../config/file';
 import type { WorkspaceConfigState } from '../config/state';
-import { ignoreRequest, ruleIdOf, type DiagId } from '../diagnostics/diagnostic';
+import { ruleIdOf, type DiagId } from '../diagnostics/diagnostic';
 import { addWords } from '../diagnostics/dictionary';
+import { ignoreFindings } from '../diagnostics/ignore';
 import { offsetsOf, type UriKey, uriKey } from '../shared/documents';
 import { spanned } from '../shared/ignoreSpan';
 import type { Checker } from '../checking/checker';
@@ -88,11 +89,7 @@ export function diagnosticsCommands(app: DiagnosticsCommandDeps) {
 
             const text = document.getText();
             const generation = store.generationOf(uri);
-            for (const { index } of chosen) {
-                const diagnostic = diagnostics[index];
-                if (!diagnostic) continue;
-                await core.client.sendRequest(ignoreRequest(diagnostic, document, text));
-            }
+            await ignoreFindings(core.client, chosen.flatMap(({ index }) => diagnostics[index] ?? []), document, text);
 
             // Only over the list this started from: a check that landed
             // while the core was answering has the newer one.

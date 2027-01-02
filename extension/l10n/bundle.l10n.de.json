@@ -12,6 +12,7 @@
   "Production release": "Produktionsversion",
   "Switched to {0} core": "Zu {0}-Core gewechselt",
   "Added \"{0}\" to dictionary": "\"{0}\" zum Wörterbuch hinzugefügt",
+  "Ignored for this session only: {0}": "Nur für diese Sitzung ignoriert: {0}",
   "Failed to add word: {0}": "Wort konnte nicht hinzugefügt werden: {0}",
   "Select spell-check language": "Rechtschreibprüfungssprache auswählen",
   "English (US)": "Englisch (US)",

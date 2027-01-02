@@ -190,10 +190,27 @@ impl IgnoreStore {
         })
     }
 
-    pub fn ignore(&mut self, fingerprint: &DiagnosticFingerprint) {
+    /// The store of the workspace, or an empty one that saves nowhere and what to
+    /// tell the user about it.
+    #[must_use]
+    pub fn load_or_explain(workspace_root: &Path) -> (Self, Option<String>) {
+        match Self::load(workspace_root) {
+            Ok(store) => (store, None),
+            Err(e) => (
+                Self::new(),
+                Some(format!(
+                    "Could not read the ignored findings (.languagecheck/ignores.json), so all of them are reported and new ones are not kept: {e}"
+                )),
+            ),
+        }
+    }
+
+    /// Ignore a finding. Returns what to tell the user when that could not be
+    /// saved: it is ignored until the program ends.
+    pub fn ignore(&mut self, fingerprint: &DiagnosticFingerprint) -> Option<String> {
         self.ignored_fingerprints
             .insert(fingerprint.combined_hash());
-        self.persist_or_warn(&HashSet::new());
+        self.persist_or_warn(&HashSet::new())
     }
 
     #[must_use]
@@ -221,10 +238,12 @@ impl IgnoreStore {
         self.persist_or_warn(&moved.left);
     }
 
-    fn persist_or_warn(&mut self, left: &HashSet<u64>) {
-        if let Err(e) = self.persist(left) {
-            warn!("Failed to persist ignore store: {e}");
-        }
+    fn persist_or_warn(&mut self, left: &HashSet<u64>) -> Option<String> {
+        let e = self.persist(left).err()?;
+        warn!("Failed to persist ignore store: {e}");
+        Some(format!(
+            "The ignored findings could not be saved to .languagecheck/ignores.json: {e}"
+        ))
     }
 
     /// Write the list, without the carried places that were `left`.

@@ -476,17 +476,15 @@ async fn main() -> Result<()> {
                         "Name detection"
                     );
 
-                    match IgnoreStore::load(&root_path) {
-                        Ok(loaded_store) => next.ignores = Arc::new(loaded_store),
-                        Err(e) => warn!("Could not load ignore store: {e}"),
-                    }
-
                     // Each part below is optional to checking, so a part that
                     // does not come up is a warning in the answer and the rest
                     // carries on. A broken schema used to fail Initialize
                     // outright -- skipping the index with it -- and the editor
                     // never read the error.
                     let mut warnings = Vec::new();
+                    let (ignores, problem) = IgnoreStore::load_or_explain(&root_path);
+                    next.ignores = Arc::new(ignores);
+                    warnings.extend(problem);
                     next.schemas = match SchemaRegistry::from_workspace(&root_path) {
                         Ok(schema_registry) => {
                             info!(count = schema_registry.len(), "Loaded SLS schemas");
@@ -1053,11 +1051,18 @@ async fn main() -> Result<()> {
                             req.end_byte as usize,
                         )
                     };
-                    state
+                    // An error here says it was not saved: it is ignored all the same.
+                    let problem = state
                         .update(|next| Arc::make_mut(&mut next.ignores).ignore(&fingerprint))
                         .await;
-
-                    Some(response::Payload::Ok(checker::OkResponse {}))
+                    Some(
+                        problem.map_or(response::Payload::Ok(checker::OkResponse {}), |message| {
+                            response::Payload::Error(ErrorResponse {
+                                message,
+                                for_page: false,
+                            })
+                        }),
+                    )
                 }
                 Some(checker::request::Payload::AddDictionaryWord(req)) => {
                     debug!(id = request_id, word = %req.word, "AddDictionaryWord");
