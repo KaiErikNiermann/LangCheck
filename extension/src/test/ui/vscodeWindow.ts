@@ -148,16 +148,33 @@ export async function editorText(page: Page): Promise<string> {
     return text.replace(/\u00a0/g, ' ');
 }
 
+/**
+ * Click into the first editor, and have it stay the active one.
+ *
+ * A webview looks for the focus every 250 ms and reports it then, and VS Code
+ * makes its group the active one even if the focus has left it since. The
+ * editor clicked would have the keyboard and not be active: what is typed goes
+ * to it, and Ctrl+S to the panel. So a report still to come is waited for, by
+ * the clock of the page that sends it.
+ */
+export async function clickEditor(page: Page): Promise<void> {
+    const webviews = page.locator('iframe.webview.ready');
+    if (await webviews.count() > 0) {
+        await webviews.first().contentFrame().locator('html').evaluate(() => new Promise(resolve => setTimeout(resolve, 300)));
+    }
+    await page.locator('.editor-group-container .view-lines').first().click();
+}
+
 /** Type at the end of the first editor, as a user would, moving focus there. */
 export async function typeAtEnd(page: Page, text: string): Promise<void> {
-    await page.locator('.editor-group-container .view-lines').first().click();
+    await clickEditor(page);
     await page.keyboard.press('Control+End');
     await page.keyboard.type(text);
 }
 
 /** Replace everything in the first editor by typing, moving focus there. */
 export async function replaceText(page: Page, text: string): Promise<void> {
-    await page.locator('.editor-group-container .view-lines').first().click();
+    await clickEditor(page);
     await page.keyboard.press('Control+a');
     await page.keyboard.type(text);
 }

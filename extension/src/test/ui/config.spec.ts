@@ -9,7 +9,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 
 import { CONFIG_SCENARIOS, type ConfigDriver } from './configScenarios';
-import { launchVSCode, runCommand, waitForSquiggles, type VSCodeWindow } from './vscodeWindow';
+import { clickEditor, launchVSCode, runCommand, waitForSquiggles, type VSCodeWindow } from './vscodeWindow';
 
 let window: VSCodeWindow;
 
@@ -34,7 +34,7 @@ const driver: ConfigDriver = {
     },
     async setConfig(text) {
         await window.page.locator('.tab', { hasText: '.languagecheck.yaml' }).click();
-        await window.page.locator('.editor-group-container .view-lines').first().click();
+        await clickEditor(window.page);
         // Pasted, not typed: typed YAML gets the editor's auto-indent.
         await window.app.evaluate(({ clipboard }, t) => { clipboard.writeText(t); }, text);
         await window.page.keyboard.press('Control+A');

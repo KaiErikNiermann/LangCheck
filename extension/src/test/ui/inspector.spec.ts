@@ -6,7 +6,7 @@
 import { expect, test } from '@playwright/test';
 
 import { INSPECTOR_SCENARIOS, type InspectorDriver } from './inspectorScenarios';
-import { clipboardText, launchVSCode, openInspector, runCommand, waitForSquiggles, type VSCodeWindow } from './vscodeWindow';
+import { clickEditor, clipboardText, launchVSCode, openInspector, runCommand, waitForSquiggles, type VSCodeWindow } from './vscodeWindow';
 
 let window: VSCodeWindow;
 
@@ -28,7 +28,7 @@ const driver: InspectorDriver = {
     },
     async checkFromEditor() {
         // The command checks the active editor, so the editor needs focus back.
-        await window.page.locator('.editor-group-container .view-lines').first().click();
+        await clickEditor(window.page);
         await runCommand(window.page, 'Language Check: Check Current Document');
     },
     clipboard: () => clipboardText(window),
