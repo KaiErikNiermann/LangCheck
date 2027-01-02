@@ -13,7 +13,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 
-import { eventually, fixture, fixtureRoot, openInEditor, writeWatched } from './helpers';
+import { eventually, fixture, fixtureRoot, openInEditor, ourDiagnostics, writeWatched } from './helpers';
 
 const BUDGET_MS = 60_000;
 const CONFIG = '.languagecheck.yaml';
@@ -204,6 +204,25 @@ suite('the files that are checked', () => {
             fs.rmSync(folder.fsPath, { recursive: true, force: true });
             await writeWatched(CONFIG, BASE);
         }
+    });
+
+    test('the findings of an untitled document go when it is closed, and not when its language is changed', async () => {
+        await closeAll();
+        const document = await vscode.workspace.openTextDocument({ language: 'markdown', content: 'We recieve it.\n' });
+        const found = () => ourDiagnostics(document.uri).length;
+        const shown = () => (found() > 0 ? true : undefined);
+        try {
+            await vscode.window.showTextDocument(document);
+            await vscode.commands.executeCommand('language-check.checkDocument');
+            await eventually('the untitled document to be checked', shown, BUDGET_MS);
+            // VS Code closes the document and opens it again.
+            await vscode.languages.setTextDocumentLanguage(document, 'html');
+            await new Promise(resolve => setTimeout(resolve, 1_000));
+            assert.ok(found() > 0, 'the findings went with a change of language');
+        } finally {
+            await vscode.commands.executeCommand('workbench.action.revertAndCloseActiveEditor');
+        }
+        await eventually('the findings of the closed document to go', () => (found() === 0 ? true : undefined), BUDGET_MS);
     });
 
     test('a link to a folder above is not followed round and round', async function () {

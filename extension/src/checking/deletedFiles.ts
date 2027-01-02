@@ -1,4 +1,4 @@
-/** Dropping what was found in a file that is not there any more. */
+/** Dropping what was found in a document that is not there any more. */
 import * as vscode from 'vscode';
 
 import type { DiagnosticStore } from '../diagnostics/store';
@@ -29,7 +29,8 @@ async function isGone(uri: vscode.Uri): Promise<boolean> {
 /**
  * Take the findings of a deleted file out of the Problems panel, a renamed
  * one's under its old name too. A file still shown in a tab keeps them until
- * that is closed: its text is there to be read, and to be saved again.
+ * that is closed: its text is there to be read, and to be saved again. Those
+ * of an untitled document go when it is closed.
  */
 export function registerDeletedFiles(subscriptions: vscode.Disposable[], { results, store }: DeletedFileDeps): void {
     const drop = (uris: vscode.Uri[]) => {
@@ -46,6 +47,12 @@ export function registerDeletedFiles(subscriptions: vscode.Disposable[], { resul
         files.onDidDelete(deleted => { drop(store.urisAt(deleted).filter(uri => !inATab(uriKey(uri)))); }),
         vscode.workspace.onDidCloseTextDocument(async ({ uri }) => {
             if (uri.scheme === 'file' && store.has(uriKey(uri)) && await isGone(uri)) drop([uri]);
+        }),
+        // By its tab, not by its document: a change of language closes and opens
+        // that as well, and it is reported closed before its tab is.
+        vscode.window.tabGroups.onDidChangeTabs(({ closed }) => {
+            drop(closed.flatMap(({ input }) => input instanceof vscode.TabInputText && input.uri.scheme === 'untitled' ? [input.uri] : [])
+                .filter(uri => store.has(uriKey(uri)) && !inATab(uriKey(uri))));
         }),
     );
 }

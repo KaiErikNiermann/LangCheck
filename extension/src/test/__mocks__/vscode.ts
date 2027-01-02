@@ -248,6 +248,7 @@ const message =
 export const __statusBarItems: { text: string; tooltip: string | undefined; backgroundColor: unknown; visible: boolean }[] = [];
 
 export const window = namespace('window', {
+    tabGroups: namespace('window.tabGroups', { all: [] as unknown[] }),
     createStatusBarItem(...args: unknown[]) {
         record('window.createStatusBarItem', args);
         const item = {

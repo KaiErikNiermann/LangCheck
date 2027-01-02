@@ -76,6 +76,7 @@ exports[`activation order > in production, when the core has to be downloaded fi
   "workspace.createFileSystemWatcher("**/*", boolean)",
   "workspace.createFileSystemWatcher.onDidDelete()",
   "workspace.onDidCloseTextDocument(function)",
+  "window.tabGroups.onDidChangeTabs(function)",
   "workspace.onDidChangeConfiguration(function)",
   "workspace.createFileSystemWatcher("**/.languagecheck.{yaml,yml,json}")",
   "workspace.createFileSystemWatcher.onDidChange()",
@@ -97,7 +98,7 @@ exports[`activation order > in production, when the core has to be downloaded fi
   "workspace.createFileSystemWatcher.onDidDelete()",
   "languages.onDidChangeDiagnostics(function)",
   "--- activated ---",
-  "--- 71 subscriptions ---",
+  "--- 72 subscriptions ---",
 ]
 `;
 
@@ -187,6 +188,7 @@ exports[`activation order > under the test host, with a local core build 1`] = `
   "workspace.createFileSystemWatcher("**/*", boolean)",
   "workspace.createFileSystemWatcher.onDidDelete()",
   "workspace.onDidCloseTextDocument(function)",
+  "window.tabGroups.onDidChangeTabs(function)",
   "workspace.onDidChangeConfiguration(function)",
   "workspace.createFileSystemWatcher("**/.languagecheck.{yaml,yml,json}")",
   "workspace.createFileSystemWatcher.onDidChange()",
@@ -209,7 +211,7 @@ exports[`activation order > under the test host, with a local core build 1`] = `
   "workspace.createFileSystemWatcher.onDidDelete()",
   "languages.onDidChangeDiagnostics(function)",
   "--- activated ---",
-  "--- 71 subscriptions ---",
+  "--- 72 subscriptions ---",
 ]
 `;
 
@@ -300,6 +302,7 @@ exports[`activation order > under the test host, with no local core build 1`] = 
   "workspace.createFileSystemWatcher("**/*", boolean)",
   "workspace.createFileSystemWatcher.onDidDelete()",
   "workspace.onDidCloseTextDocument(function)",
+  "window.tabGroups.onDidChangeTabs(function)",
   "workspace.onDidChangeConfiguration(function)",
   "workspace.createFileSystemWatcher("**/.languagecheck.{yaml,yml,json}")",
   "workspace.createFileSystemWatcher.onDidChange()",
@@ -322,7 +325,7 @@ exports[`activation order > under the test host, with no local core build 1`] = 
   "workspace.createFileSystemWatcher.onDidDelete()",
   "languages.onDidChangeDiagnostics(function)",
   "--- activated ---",
-  "--- 71 subscriptions ---",
+  "--- 72 subscriptions ---",
 ]
 `;
 
