@@ -15,7 +15,7 @@ import type { DiagnosticStore } from '../../diagnostics/store';
 import { displayOriginalText, speedFixSuggestionLabel } from '../../shared/inlayLabels';
 import { createBesidePanel, webviewHtml } from './html';
 import type { SpeedFixDiagnostic, SpeedFixScope, WebviewToExtensionMessage } from './protocol';
-import { uriKey, type UriKey } from '../../shared/documents';
+import { findOpenDocument, uriKey, type UriKey } from '../../shared/documents';
 
 /** What the panel's buttons do, which belongs to the diagnostic actions, not to the panel. */
 export interface SpeedFixActions {
@@ -149,9 +149,11 @@ export class SpeedFixPanel {
                     break;
                 }
                 case 'applyFix':
+                    await this.showHidden();
                     await this.deps.actions.applyFix(message.payload.diagnosticId, message.payload.suggestion);
                     break;
                 case 'ignore':
+                    await this.showHidden();
                     await this.deps.actions.ignore(message.payload.diagnosticId);
                     this.reveal();
                     break;
@@ -160,6 +162,7 @@ export class SpeedFixPanel {
                     this.reveal();
                     break;
                 case 'goToLocation': {
+                    await this.showHidden();
                     const editor = this.deps.fixTarget.findEditor();
                     if (!editor) break;
                     // Only a finding still where it was found: an older range selects other text.
@@ -289,6 +292,11 @@ export class SpeedFixPanel {
 
     update(): void {
         if (!this.panel) return;
+        const hidden = this.hidden();
+        if (hidden) {
+            this.showFindings(hidden, this.deps.store.get(uriKey(hidden.uri)) ?? []);
+            return;
+        }
         const editor = this.deps.fixTarget.findEditor() ?? vscode.window.activeTextEditor;
 
         if (editor) {
@@ -307,6 +315,24 @@ export class SpeedFixPanel {
         }
 
         this.showFindings(undefined, [], editor && this.deps.results.rejectedBy.get(uriKey(editor.document.uri)));
+    }
+
+    /**
+     * In workspace scope, the document the panel is on when it has findings left
+     * and the user has gone to one without any ({@link follow}). A check that lands
+     * then must not take them away from it.
+     */
+    private hidden(): vscode.TextDocument | undefined {
+        const { uri } = this.deps.fixTarget;
+        if (this.scope !== 'workspace' || uri === null || !this.deps.store.get(uri)?.length) return undefined;
+        if (vscode.window.visibleTextEditors.some(editor => uriKey(editor.document.uri) === uri)) return undefined;
+        return findOpenDocument(uri);
+    }
+
+    /** Bring that document up before acting on a finding in it. */
+    private async showHidden(): Promise<void> {
+        const document = this.hidden();
+        if (document) await this.show(uriKey(document.uri));
     }
 
     /**

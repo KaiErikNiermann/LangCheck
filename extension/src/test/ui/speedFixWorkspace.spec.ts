@@ -8,7 +8,7 @@ import { expect, test, type FrameLocator } from '@playwright/test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-import { launchVSCode, openSpeedFix, runCommand, waitForExtension, waitForSquiggles, type LaunchOptions, type VSCodeWindow } from './vscodeWindow';
+import { launchVSCode, openSpeedFix, runCommand, typeAtEnd, waitForExtension, waitForSquiggles, type LaunchOptions, type VSCodeWindow } from './vscodeWindow';
 
 let window: VSCodeWindow;
 
@@ -74,6 +74,21 @@ test('in workspace scope a switch to a clean file stays on that file', async () 
     await tab('clean.md').click();
     await new Promise(resolve => setTimeout(resolve, 2_000));
     await expect(tab('clean.md')).toHaveClass(/active/);
+});
+
+test('a check that lands leaves the user on a clean file, and a key still acts on the finding shown', async () => {
+    const panel = await openBoth('docs/clean.md');
+    await press('w');
+    await expect(progress(panel)).toContainText('(2 files)');
+    await tab('clean.md').click();
+    await typeAtEnd(window.page, ' More of it.');
+    await settle();
+    await expect(tab('clean.md')).toHaveClass(/active/);
+    await expect(word(panel)).toHaveText('recieve');
+
+    await panel.locator('.action', { hasText: 'Ignore' }).click();
+    await expect(word(panel)).toHaveText('beleive');
+    await expect(progress(panel)).toContainText('(1 file)');
 });
 
 test('a file the config leaves out is said not to be checked', async () => {
