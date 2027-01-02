@@ -468,16 +468,17 @@ export class Checker {
         if (ltHealth && ltHealth.status === 'down' && !this.ltDownNotificationShown) {
             this.ltDownNotificationShown = true;
             const hasDocker = this.deps.languageToolRestartable();
-            const actions = hasDocker
-                ? ['Restart Docker', 'Open Inspector', 'Dismiss']
-                : ['Open Inspector', 'Dismiss'];
+            const restart = vscode.l10n.t('Restart Docker');
+            const inspect = vscode.l10n.t('Open Inspector');
+            const dismiss = vscode.l10n.t('Dismiss');
+            const actions = hasDocker ? [restart, inspect, dismiss] : [inspect, dismiss];
             const action = await vscode.window.showWarningMessage(
                 vscode.l10n.t('LanguageTool engine is down: {0}', ltHealth.lastError),
                 ...actions,
             );
-            if (action === 'Restart Docker') {
+            if (action === restart) {
                 executeCommand(COMMANDS.restartLTDocker);
-            } else if (action === 'Open Inspector') {
+            } else if (action === inspect) {
                 executeCommand(COMMANDS.openInspector);
             }
         } else if (ltHealth && ltHealth.status === 'ok') {
