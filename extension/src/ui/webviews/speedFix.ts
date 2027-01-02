@@ -171,6 +171,8 @@ export class SpeedFixPanel {
             }
         }));
 
+        this.panelListeners.push(vscode.window.onDidChangeActiveTextEditor(editor => this.follow(editor)));
+
         // Ends with the panel, so it needs no disposing of its own.
         this.panel.onDidDispose(() => {
             this.panel = null;
@@ -178,6 +180,22 @@ export class SpeedFixPanel {
             for (const listener of this.panelListeners) listener.dispose();
             this.panelListeners = [];
         });
+    }
+
+    /**
+     * Go on with the file the user switched to.
+     *
+     * Not in workspace scope when it has no findings: the panel would leave it
+     * at once for the next file that has some.
+     */
+    private follow(editor: vscode.TextEditor | undefined): void {
+        if (!editor) return;
+        const uri = uriKey(editor.document.uri);
+        const findings = this.deps.store.get(uri);
+        if (this.scope === 'workspace' && !findings?.length) return;
+        this.deps.fixTarget.uri = uri;
+        // One that was not checked yet is shown when its check lands.
+        if (findings) this.update();
     }
 
     sendLoading(loading: boolean): void {

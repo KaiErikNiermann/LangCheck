@@ -1052,6 +1052,8 @@ export const window = withFallback('window', {
     },
     /** A page has no status bar: the item exists, shows nowhere. */
     onDidChangeVisibleTextEditors: host.onDidChangeVisibleEditors.event,
+    /** Never fired: a page has one editor, and it stays the active one. */
+    onDidChangeActiveTextEditor: new EventEmitter<TextEditor | undefined>().event,
     /** Only the gutter icon is drawn (by an editor with a gutter): a page has no other use for decorations yet. */
     createTextEditorDecorationType(options: { readonly gutterIconPath?: Uri | string; readonly gutterIconSize?: string; readonly rangeBehavior?: DecorationRangeBehavior }): TextEditorDecorationType {
         const key = host.nextDecorationKey();
