@@ -94,7 +94,7 @@ export class SpeedFixPanel {
         const originEditor = vscode.window.activeTextEditor;
 
         if (this.panel) {
-            this.panel.reveal(vscode.ViewColumn.Beside);
+            this.panel.reveal();
             this.update();
             return;
         }
@@ -184,9 +184,14 @@ export class SpeedFixPanel {
         this.panel?.webview.postMessage({ type: 'loading', payload: loading });
     }
 
-    /** Bring the panel back to the front without taking focus, so the user can carry on. */
+    /**
+     * Bring the panel back to the front with the keyboard, so the user can carry on.
+     *
+     * In the group it is in: `Beside` is beside the active group, which is the
+     * panel's own after a key pressed in it, and moved it one further each time.
+     */
     reveal(): void {
-        this.panel?.reveal(vscode.ViewColumn.Beside, false);
+        this.panel?.reveal();
     }
 
     update(): void {

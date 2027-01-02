@@ -104,7 +104,7 @@ export class InspectorPanel {
         const originEditor = vscode.window.activeTextEditor;
 
         if (this.panel) {
-            this.panel.reveal(vscode.ViewColumn.Beside);
+            this.panel.reveal();
             this.update();
             return;
         }

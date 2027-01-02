@@ -1,0 +1,4 @@
+# SpeedFix goes through docs/** and leaves drafts alone. The tests change include too.
+engines:
+  harper: true
+include: ["docs/**"]
