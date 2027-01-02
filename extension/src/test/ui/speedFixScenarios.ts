@@ -233,6 +233,8 @@ export const SPEEDFIX_SCENARIOS: readonly SpeedFixScenario[] = [
             await driver.press('i');
             await expect(progress).toHaveText('1 / 2');
             await expect(word).toHaveText('teh');
+            // The ignored finding is far from the others in this file: an ignore
+            // is for the words around it, and a fix among those ends it.
             // Nor is the one before it taken up again.
             await driver.press('l');
             await expect(word).toHaveText('seperately');

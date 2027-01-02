@@ -78,6 +78,14 @@ export async function waitForSquiggles(page: Page): Promise<void> {
     await page.locator('.squiggly-warning, .squiggly-error, .squiggly-info').first().waitFor({ timeout: 60_000 });
 }
 
+/**
+ * Wait until the extension runs, where there are no squiggles to wait for: the
+ * palette does not take up commands that are registered after it is opened.
+ */
+export async function waitForExtension(page: Page): Promise<void> {
+    await page.locator('.statusbar-item[aria-label*="Click to change language"]').waitFor({ timeout: 60_000 });
+}
+
 /** Run a command by its palette title, as a user would. */
 export async function runCommand(page: Page, title: string): Promise<void> {
     await page.keyboard.press('F1');

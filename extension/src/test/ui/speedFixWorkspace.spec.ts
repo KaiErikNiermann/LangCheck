@@ -8,7 +8,7 @@ import { expect, test, type FrameLocator } from '@playwright/test';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-import { launchVSCode, openSpeedFix, runCommand, waitForSquiggles, type LaunchOptions, type VSCodeWindow } from './vscodeWindow';
+import { launchVSCode, openSpeedFix, runCommand, waitForExtension, waitForSquiggles, type LaunchOptions, type VSCodeWindow } from './vscodeWindow';
 
 let window: VSCodeWindow;
 
@@ -78,6 +78,7 @@ test('in workspace scope a switch to a clean file stays on that file', async () 
 
 test('a file the config leaves out is said not to be checked', async () => {
     window = await launchVSCode('uiSpeedFixWorkspace', 'drafts/c.md');
+    await waitForExtension(window.page);
     const panel = await openSpeedFix(window.page);
     await expect(done(panel)).toHaveText('This file is not checked: "include" in the config leaves it out.', { timeout: 30_000 });
     // Checked from then on, once the config selects it.
