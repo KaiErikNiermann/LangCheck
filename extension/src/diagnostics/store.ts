@@ -22,11 +22,21 @@ export interface ResolvedDiagnostic {
     readonly generation: number;
 }
 
+/**
+ * Whether two lists hold the same findings in the same places, field by field.
+ * Spread first: VS Code's Diagnostic has a `toJSON` that leaves out our fields.
+ */
+function sameFindings(before: readonly ExtendedDiagnostic[] | undefined, after: readonly ExtendedDiagnostic[]): boolean {
+    const fields = (list: readonly ExtendedDiagnostic[]) =>
+        JSON.stringify(list.map(d => Object.entries({ ...d }).sort(([a], [b]) => a.localeCompare(b))));
+    return before?.length === after.length && fields(before) === fields(after);
+}
+
 export class DiagnosticStore implements vscode.Disposable, Iterable<[UriKey, ExtendedDiagnostic[]]> {
     private readonly collection = vscode.languages.createDiagnosticCollection('language-check');
     private readonly byUri = new Map<UriKey, ExtendedDiagnostic[]>();
     private readonly listeners: (() => void)[] = [];
-    /** Which list each document has now; bumped on every write, never reused. */
+    /** Which list each document has now; bumped on every write that changes it, never reused. */
     private readonly generations = new Map<UriKey, number>();
     private lastGeneration = 0;
     /** The document version each document's list was checked at. */
@@ -66,14 +76,20 @@ export class DiagnosticStore implements vscode.Disposable, Iterable<[UriKey, Ext
      * {@link write} for a finished check of the text at `version`, which has
      * always drawn before it records. A write leaves the version as it was:
      * what it removes does not change what the rest describe.
+     *
+     * A check that finds the same again keeps the generation, and with it the
+     * ids. Every ignore and fix is followed by a check, and a key pressed in
+     * SpeedFix as its answer lands would otherwise name a list just replaced:
+     * the fix was refused, and the panel had gone on to the next finding.
      */
     publishCheck(documentUri: vscode.Uri, diagnostics: ExtendedDiagnostic[], version: number): void {
         // The store first, then the collection, as write() does: whatever the
         // collection notifies (a code-action request, the web's card) reads
         // the store and must find the findings it is being told about.
         const uri = uriKey(documentUri);
+        const same = this.checkedVersions.get(uri) === version && sameFindings(this.byUri.get(uri), diagnostics);
         this.byUri.set(uri, diagnostics);
-        this.generations.set(uri, ++this.lastGeneration);
+        if (!same) this.generations.set(uri, ++this.lastGeneration);
         this.checkedVersions.set(uri, version);
         this.collection.set(documentUri, diagnostics);
     }

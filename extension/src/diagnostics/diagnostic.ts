@@ -119,7 +119,7 @@ declare const diagIdBrand: unique symbol;
  * position in that list, as `diag-G-N`.
  *
  * The generation is what makes an id safe to act on later: a list is
- * replaced on every check and every optimistic removal, and position N of
+ * replaced when a check finds something else and on every removal, and position N of
  * the new list is a different finding. An id from an older list resolves to
  * nothing (DiagnosticStore.resolve) instead of to whatever moved into its
  * place.

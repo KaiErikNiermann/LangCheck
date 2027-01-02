@@ -46,6 +46,23 @@ describe('DiagnosticStore.resolve', () => {
         expect(store.resolve(store.idOf(key, 5), documentAt(3))).toBeUndefined();
     });
 
+    it('keeps the ids over a check that finds the same again in the same text', () => {
+        // A key pressed as the re-check after an ignore lands: its id is from the list before.
+        const at = (character: number, suggestion: string) =>
+            ({ message: 'a', range: new vscode.Range(0, character, 0, character + 1), suggestions: [suggestion] }) as unknown as ExtendedDiagnostic;
+        const store = new DiagnosticStore();
+        store.publishCheck(URI, [at(1, 'x')], 3);
+        const id = store.idOf(key, 0);
+        store.publishCheck(URI, [at(1, 'x')], 3);
+        expect(store.resolve(id, documentAt(3))?.index).toBe(0);
+        for (const [other, version] of [[at(2, 'x'), 3], [at(1, 'y'), 3], [at(1, 'x'), 4]] as const) {
+            store.publishCheck(URI, [at(1, 'x')], 3);
+            const before = store.idOf(key, 0);
+            store.publishCheck(URI, [other], version);
+            expect(store.resolve(before, documentAt(version))).toBeUndefined();
+        }
+    });
+
     it('refuses what is not an id', () => {
         const store = published();
         expect(store.resolve('diag-0', documentAt(3))).toBeUndefined();
